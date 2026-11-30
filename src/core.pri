@@ -40,6 +40,7 @@ SOURCES += \
     $$PWD/network/protocol.cpp \
     $$PWD/messages/reactions.cpp \
     $$PWD/crypto/safetynumber.cpp \
+    $$PWD/crypto/vault.cpp \
     $$PWD/app/singleinstance.cpp \
     $$PWD/text/spellchecker.cpp \
     $$PWD/network/switchboard.cpp
@@ -70,6 +71,8 @@ HEADERS += \
     $$PWD/network/protocol.h \
     $$PWD/messages/reactions.h \
     $$PWD/crypto/safetynumber.h \
+    $$PWD/crypto/keystore.h \
+    $$PWD/crypto/vault.h \
     $$PWD/app/singleinstance.h \
     $$PWD/text/spellchecker.h \
     $$PWD/network/switchboard.h
@@ -87,6 +90,25 @@ macx {
     LIBS += -L$$(OPENSSL_DIR)/lib -llibcrypto
 } else {
     LIBS += -lcrypto
+}
+
+# Trousseau du système (clé maîtresse du coffre, cf. src/crypto/keystore.h)
+macx {
+    SOURCES += $$PWD/crypto/keystore_mac.cpp
+    LIBS += -framework Security -framework CoreFoundation
+} else: win32 {
+    SOURCES += $$PWD/crypto/keystore_win.cpp
+    LIBS += -lcrypt32
+} else {
+    # Linux : libsecret (Secret Service), facultative : sans elle, la configuration reste en clair
+    SOURCES += $$PWD/crypto/keystore_unix.cpp
+    CONFIG += link_pkgconfig
+    packagesExist(libsecret-1) {
+        PKGCONFIG += libsecret-1
+        DEFINES += P2P_KEYSTORE_LIBSECRET
+    } else {
+        message("libsecret absente (paquet libsecret-1-dev) : pas de trousseau, configuration en clair")
+    }
 }
 
 # Hunspell (correcteur orthographique), facultatif : sans lui, l'application se compile sans correction.

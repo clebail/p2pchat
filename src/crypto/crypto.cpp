@@ -29,13 +29,12 @@ bool hkdf(const QByteArray &ikm, const QByteArray &salt, const QByteArray &info,
 }
 
 constexpr int TagLen = 16;
+constexpr int NonceLen = 12;
 
-bool aead(bool enc, const QByteArray &key, quint64 counter, const QByteArray &in, QByteArray &out)
+// ChaCha20-Poly1305 : en sortie du chiffrement, chiffré + tag ; aad est authentifié sans être chiffré
+bool aead(bool enc, const QByteArray &key, const unsigned char *nonce, const QByteArray &aad, const QByteArray &in,
+          QByteArray &out)
 {
-    unsigned char nonce[12] = {0};
-    for (int i = 0; i < 8; ++i)
-        nonce[4 + i] = (counter >> (56 - 8 * i)) & 0xff;
-
     const int len = enc ? int(in.size()) : int(in.size()) - TagLen;
     if (len < 0)
         return false;
@@ -47,12 +46,15 @@ bool aead(bool enc, const QByteArray &key, quint64 counter, const QByteArray &in
     do {
         if (EVP_CipherInit_ex(ctx, EVP_chacha20_poly1305(), nullptr, nullptr, nullptr, enc) != 1)
             break;
-        if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_IVLEN, 12, nullptr) != 1)
+        if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_IVLEN, NonceLen, nullptr) != 1)
             break;
         if (EVP_CipherInit_ex(ctx, nullptr, nullptr, u(key), nonce, enc) != 1)
             break;
-        out.resize(len + (enc ? TagLen : 0));
+        int aadl = 0;
+        if (!aad.isEmpty() && EVP_CipherUpdate(ctx, nullptr, &aadl, u(aad), int(aad.size())) != 1)
+            break;
         int outl = 0;
+        out.resize(len + (enc ? TagLen : 0));
         if (len > 0 && EVP_CipherUpdate(ctx, u(out), &outl, u(in), len) != 1)
             break;
         if (!enc) {
@@ -73,7 +75,43 @@ bool aead(bool enc, const QByteArray &key, quint64 counter, const QByteArray &in
     return ok;
 }
 
+// Canal : nonce tiré du compteur de messages
+bool aead(bool enc, const QByteArray &key, quint64 counter, const QByteArray &in, QByteArray &out)
+{
+    unsigned char nonce[NonceLen] = {0};
+    for (int i = 0; i < 8; ++i)
+        nonce[4 + i] = (counter >> (56 - 8 * i)) & 0xff;
+    return aead(enc, key, nonce, {}, in, out);
+}
+
 } // namespace
+
+QByteArray Crypto::deriveKey(const QByteArray &key, const QByteArray &label, int size)
+{
+    QByteArray out(size, Qt::Uninitialized);
+    if (key.isEmpty() || !hkdf(key, QByteArrayLiteral("p2pchat-local-v1"), label, out))
+        return {};
+    return out;
+}
+
+QByteArray Crypto::seal(const QByteArray &key, const QByteArray &plain, const QByteArray &aad)
+{
+    if (key.size() != 32)
+        return {};
+    const QByteArray nonce = randomBytes(NonceLen);
+    QByteArray cipher;
+    if (nonce.size() != NonceLen || !aead(true, key, u(nonce), aad, plain, cipher))
+        return {};
+    return nonce + cipher;
+}
+
+bool Crypto::open(const QByteArray &key, const QByteArray &sealed, QByteArray &plain, const QByteArray &aad)
+{
+    plain.clear();
+    if (key.size() != 32 || sealed.size() < NonceLen + TagLen)
+        return false;
+    return aead(false, key, u(sealed), aad, sealed.mid(NonceLen), plain);
+}
 
 QByteArray Crypto::randomBytes(int n)
 {

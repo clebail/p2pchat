@@ -17,10 +17,17 @@ struct Member
 // Propres à la conversation, sous « conversations/<id>/ » (cf. conversations.h) :
 //   group/{secret, members, shareHistoryUntil, records…}, firstSeen (onion -> ms), history/clearedBefore
 // Sans identifiant de conversation : identité seule, ou ancienne disposition (migration).
+// Les secrets (secret du groupe et précédents, graines d'identité) sont chiffrés par le coffre s'il est ouvert
+// (cf. vault.h), en clair sinon ; les deux se relisent.
 class GroupStore
 {
 public:
     static constexpr int MaxMembers = 32; // maillage complet : au-delà, ce n'est plus raisonnable
+
+    // Clé de la configuration qui contient un secret ; sealSecrets chiffre ceux qui sont encore en clair (coffre
+    // ouvert : nouvelle installation, migration)
+    static bool isSecretKey(const QString &key);
+    static void sealSecrets(QSettings &settings);
 
     explicit GroupStore(QSettings &settings, const QString &conversation = {});
     QString conversation() const { return m_conversation; }

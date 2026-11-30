@@ -11,6 +11,10 @@ What P2P Chat does and how to use it is covered in the [README](README.md).
 Dependencies: Qt 6 (Widgets, Network, and `lrelease` to compile the translations) and OpenSSL 3 (libcrypto).
 Qt 5.15 works too (`qtbase5-dev qttools5-dev-tools`, then `qmake` instead of `qmake6`).
 
+On Linux, optional: libsecret, so that secrets are encrypted with a key kept in the Secret Service (GNOME Keyring,
+KWallet…). Without it, the application builds, and the configuration stays unencrypted. macOS (Keychain) and
+Windows (DPAPI) need nothing extra.
+
 Optional: Hunspell for spell checking (without it, the application builds without a spell checker). qmake finds
 it through pkg-config (Linux, Homebrew), or in `HUNSPELL_DIR` (a folder with `include/` and `lib/`, vcpkg's on
 Windows).
@@ -18,7 +22,7 @@ Windows).
 ### Linux
 
 ```bash
-sudo apt install qt6-base-dev qt6-l10n-tools libssl-dev libhunspell-dev hunspell-fr hunspell-en-us tor
+sudo apt install qt6-base-dev qt6-l10n-tools libssl-dev libsecret-1-dev libhunspell-dev hunspell-fr hunspell-en-us tor
 mkdir build && cd build && qmake6 ../p2pchat.pro && make -j
 ./p2pchat
 make install   # optional: installs into ~/.local (application menu + notification icon)
@@ -85,7 +89,8 @@ Under AddressSanitizer and UndefinedBehaviorSanitizer (memory access, leaks, und
 `tests/run-sanitizers.sh` (builds in `build-asan/`). `tests/lsan.supp` suppresses a known Qt 5 leak.
 
 They cover:
-- cryptography, invitation codes, message signatures, group state (members, keyring), history and its
+- cryptography, the vault (`tst_vault`: key created, found again, lost or wrong, with a fake keychain;
+  secrets sealed and read back), invitation codes, message signatures, group state (members, keyring), history and its
   synchronization, reconnection rules;
 - the handshake between two `PeerConnection`s connected locally (without Tor);
 - full scenarios between several members (`tst_groupnode`: mesh, relaying, reactions, catching up after an
@@ -187,8 +192,10 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 
 | File | Role |
 |---|---|
-| `crypto.*` | X25519, Ed25519, HKDF, ChaCha20-Poly1305 (OpenSSL) |
+| `crypto.*` | X25519, Ed25519, HKDF, ChaCha20-Poly1305 (OpenSSL); sealing data at rest |
 | `safetynumber.*` | Safety code between two members |
+| `vault.*` | Data at rest: master key, keys derived per use, configuration secrets sealed (`sealed:v1:…`) |
+| `keystore.h`, `keystore_unix.cpp`, `keystore_mac.cpp`, `keystore_win.cpp` | System keychain holding the master key: Secret Service (libsecret), Keychain, DPAPI |
 
 **`src/messages/`**: message content
 

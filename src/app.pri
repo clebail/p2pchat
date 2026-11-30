@@ -31,7 +31,7 @@ unix {
 }
 win32 {
     SOURCES += $$PWD/terminal/terminalsession_win.cpp $$PWD/terminal/terminalclient_win.cpp
-    LIBS += -lshell32       # CommandLineToArgvW
+    LIBS += -lshell32 -luser32   # CommandLineToArgvW, MessageBoxW
 }
 # lupdate (lancé sous Linux ou macOS) doit aussi voir les textes propres à Windows
 lupdate_only: SOURCES += $$PWD/terminal/terminalsession_win.cpp

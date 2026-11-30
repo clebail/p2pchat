@@ -18,6 +18,7 @@ SUBDIRS += \
     tst_protocol \
     tst_reactions \
     tst_safetynumber \
+    tst_vault \
     tst_singleinstance \
     tst_torservice \
     tst_spellchecker \

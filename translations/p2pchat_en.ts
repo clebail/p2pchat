@@ -1923,6 +1923,22 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <source>Copié ✔</source>
         <translation>Copied ✔</translation>
     </message>
+    <message>
+        <source>&lt;p&gt;Le trousseau du système n&apos;est pas disponible (%1).&lt;/p&gt;&lt;p&gt;Le secret de vos conversations et votre identité restent en clair dans la configuration, protégés par les droits du fichier. Ils seront chiffrés dès qu&apos;un trousseau sera disponible.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;The system keychain is not available (%1).&lt;/p&gt;&lt;p&gt;Your conversations&apos; secrets and your identity stay unencrypted in the configuration, protected by the file permissions. They will be encrypted as soon as a keychain is available.&lt;/p&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;p&gt;La configuration de P2P Chat est chiffrée, mais le trousseau du système ne fournit pas sa clé :&lt;br&gt;&lt;b&gt;%1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Sans elle, votre identité et vos conversations sont illisibles. Déverrouillez le trousseau, puis réessayez.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;P2P Chat&apos;s configuration is encrypted, but the system keychain does not provide its key:&lt;br&gt;&lt;b&gt;%1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Without it, your identity and conversations cannot be read. Unlock the keychain, then try again.&lt;/p&gt;</translation>
+    </message>
+    <message>
+        <source>Réessayer</source>
+        <translation>Try again</translation>
+    </message>
+    <message>
+        <source>Quitter</source>
+        <translation>Quit</translation>
+    </message>
 </context>
 <context>
     <name>TerminalSession</name>
@@ -2183,6 +2199,29 @@ It keeps its conversations, under its own identity, but is no longer synchronize
     <message>
         <source>adresse onion introuvable</source>
         <translation>onion address not found</translation>
+    </message>
+</context>
+<context>
+    <name>Vault</name>
+    <message>
+        <source>P2P Chat a été compilé sans trousseau</source>
+        <translation>P2P Chat was built without keychain support</translation>
+    </message>
+    <message>
+        <source>la clé du trousseau est abîmée</source>
+        <translation>the key in the keychain is damaged</translation>
+    </message>
+    <message>
+        <source>la clé de P2P Chat n&apos;est plus dans le trousseau</source>
+        <translation>P2P Chat&apos;s key is no longer in the keychain</translation>
+    </message>
+    <message>
+        <source>le trousseau n&apos;a pas gardé la clé</source>
+        <translation>the keychain did not keep the key</translation>
+    </message>
+    <message>
+        <source>la clé du trousseau n&apos;est pas celle de cette configuration</source>
+        <translation>the key in the keychain does not match this configuration</translation>
     </message>
 </context>
 </TS>

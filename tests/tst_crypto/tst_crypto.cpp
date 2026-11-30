@@ -138,6 +138,37 @@ private slots:
         QVERIFY(!c.init("dh", "psk", k1, k1)); // reflet de notre propre clé
         QVERIFY(c.init("dh", "psk", k1, k2));
     }
+
+    void sealOpensOnlyWithSameKeyAndContext()
+    {
+        const QByteArray key = Crypto::randomBytes(32), other = Crypto::randomBytes(32);
+        const QByteArray sealed = Crypto::seal(key, "données", "contexte");
+        QCOMPARE(sealed.size(), 12 + 8 + 16); // nonce + « données » (8 octets en UTF-8) + tag
+        QVERIFY(Crypto::seal(key, "données", "contexte") != sealed); // nonce aléatoire
+        QByteArray plain;
+        QVERIFY(Crypto::open(key, sealed, plain, "contexte"));
+        QCOMPARE(plain, QByteArray("données"));
+        QVERIFY(!Crypto::open(other, sealed, plain, "contexte"));
+        QVERIFY(plain.isEmpty());
+        QVERIFY(!Crypto::open(key, sealed, plain, "autre contexte"));
+        QByteArray tampered = sealed;
+        tampered[14] = char(tampered[14] ^ 1);
+        QVERIFY(!Crypto::open(key, tampered, plain, "contexte"));
+        QVERIFY(!Crypto::open(key, sealed.left(20), plain, "contexte"));
+        QVERIFY(Crypto::open(key, Crypto::seal(key, {}), plain)); // vide
+        QVERIFY(plain.isEmpty());
+        QVERIFY(Crypto::seal("courte", "x").isEmpty());
+    }
+
+    void deriveKeyDependsOnLabel()
+    {
+        const QByteArray master = Crypto::randomBytes(32);
+        QCOMPARE(Crypto::deriveKey(master, "a").size(), 32);
+        QCOMPARE(Crypto::deriveKey(master, "a"), Crypto::deriveKey(master, "a"));
+        QVERIFY(Crypto::deriveKey(master, "a") != Crypto::deriveKey(master, "b"));
+        QVERIFY(Crypto::deriveKey(master, "a") != master);
+        QVERIFY(Crypto::deriveKey({}, "a").isEmpty());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestCrypto)

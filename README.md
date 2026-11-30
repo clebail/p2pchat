@@ -314,8 +314,12 @@ conversation and in the members' status).
   flags an altered or made-up line, and “⚠ unsigned” a line in the old format. Deleting a line is not detected.
   The history is **not encrypted**: it is protected by the file permissions (600) and by disk encryption
   (FileVault / LUKS) if enabled.
-- **Sensitive files**: the configuration (group secret, identity key, keyring) and the history are readable by
-  the user only. The local server only listens on `127.0.0.1`.
+- **Secrets on disk**: the group secrets and the identity keys are encrypted in the configuration
+  (ChaCha20-Poly1305), with a random key kept by the system keychain: Keychain on macOS, Secret Service (GNOME
+  Keyring, KWallet…) on Linux, DPAPI on Windows. Without a keychain (for example a minimal Linux desktop), they stay
+  unencrypted, and P2P Chat says so once; they are encrypted as soon as a keychain is available.
+- **Sensitive files**: the configuration and the history are readable by the user only. The local server only
+  listens on `127.0.0.1`.
 
 > [!WARNING]
 > **Limits**
@@ -323,6 +327,9 @@ conversation and in the members' status).
 > - an excluded member keeps the history already received; members on a version before 11 do not follow a secret
 >   renewal and must be invited again;
 > - notifications show the text of messages;
+> - the encryption key lives in the system keychain: if it is deleted from there, or the configuration is copied
+>   to another computer, the identity and the conversations of that configuration cannot be read any more. A
+>   program running under your account can also ask the keychain for it;
 > - **shared console**: the guest sees everything displayed in the console and, with control, runs commands with
 >   the host's rights. Only give control to someone you trust. Only the chosen member can join the session
 >   (identity checked with their Ed25519 key), and nothing is accessible without the host's consent for each
