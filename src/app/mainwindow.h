@@ -169,6 +169,8 @@ private:
     QStringList words() const override;
     QStringList readMessages(const QString &groupId) const override;
     bool markReadElsewhere(const QString &groupId, const QStringList &ids) override;
+    QString notifyMode(const QString &groupId, qint64 *timestampMs) const override;
+    void setNotifyMode(const QString &groupId, const QString &mode, qint64 timestampMs) override;
     void profileChanged(bool nickname, bool avatar, const QStringList &newWords) override;
     void addWords(const QStringList &words); // dictionnaire personnel
     bool joinLinked(const Invitation &invitation, const QString &name); // false : déjà membre, ou refusé
@@ -226,7 +228,7 @@ private:
     std::unique_ptr<GroupNode> m_selfNode;
     std::unique_ptr<DeviceSync::Engine> m_sync;
     QTimer *m_syncCheck = nullptr; // conversations rejointes ici : nos postes prévenus (regroupé)
-    QTimer *m_syncRead = nullptr;  // messages lus ici : nos postes prévenus (regroupé)
+    QTimer *m_syncPublish = nullptr; // lus ici, mode de notification changé : nos postes prévenus (regroupé)
     Conversation *m_shown = nullptr;
     GroupStore *m_group = nullptr;
     GroupNode *m_node = nullptr;

@@ -663,9 +663,20 @@ QString GroupStore::notifyMode() const
     return m_settings.value(key("notify/mode"), m_settings.value("notify/mode")).toString();
 }
 
-void GroupStore::setNotifyMode(const QString &mode)
+QString GroupStore::ownNotifyMode() const
+{
+    return m_settings.value(key("notify/mode")).toString();
+}
+
+qint64 GroupStore::notifyModeTime() const
+{
+    return m_settings.value(key("notify/modeTime")).toLongLong();
+}
+
+void GroupStore::setNotifyMode(const QString &mode, qint64 timestampMs)
 {
     m_settings.setValue(key("notify/mode"), mode);
+    m_settings.setValue(key("notify/modeTime"), timestampMs ? timestampMs : QDateTime::currentMSecsSinceEpoch());
 }
 
 QJsonObject GroupStore::nameRecord() const

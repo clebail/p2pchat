@@ -35,10 +35,10 @@ void MainWindow::setupDeviceSync()
     m_syncCheck->setSingleShot(true);
     m_syncCheck->setInterval(2000);
     connect(m_syncCheck, &QTimer::timeout, this, [this] { m_sync->checkJoined(); });
-    m_syncRead = new QTimer(this);
-    m_syncRead->setSingleShot(true);
-    m_syncRead->setInterval(1500);
-    connect(m_syncRead, &QTimer::timeout, this, [this] { m_sync->publish(); });
+    m_syncPublish = new QTimer(this);
+    m_syncPublish->setSingleShot(true);
+    m_syncPublish->setInterval(1500);
+    connect(m_syncPublish, &QTimer::timeout, this, [this] { m_sync->publish(); });
 }
 
 bool MainWindow::hasOtherDevices() const
@@ -106,6 +106,20 @@ bool MainWindow::markReadElsewhere(const QString &groupId, const QStringList &id
 {
     Conversation *c = conversationByGroup(groupId);
     return c && c->markReadElsewhere(ids); // compteurs mis à jour par Conversation::changed
+}
+
+QString MainWindow::notifyMode(const QString &groupId, qint64 *timestampMs) const
+{
+    const Conversation *c = conversationByGroup(groupId);
+    if (timestampMs)
+        *timestampMs = c ? c->store().notifyModeTime() : 0;
+    return c ? c->store().ownNotifyMode() : QString();
+}
+
+void MainWindow::setNotifyMode(const QString &groupId, const QString &mode, qint64 timestampMs)
+{
+    if (Conversation *c = conversationByGroup(groupId))
+        c->store().setNotifyMode(mode, timestampMs);
 }
 
 void MainWindow::addWords(const QStringList &added)

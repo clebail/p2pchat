@@ -1532,6 +1532,13 @@ private:
         }
         QStringList words() const override { return wordList; }
         QHash<QString, QStringList> read; // lus, par conversation
+        QHash<QString, QPair<QString, qint64>> modes; // mode de notification et date, par conversation
+        QString notifyMode(const QString &g, qint64 *ts) const override
+        {
+            *ts = modes.value(g).second;
+            return modes.value(g).first;
+        }
+        void setNotifyMode(const QString &g, const QString &mode, qint64 ts) override { modes.insert(g, {mode, ts}); }
         QStringList readMessages(const QString &g) const override { return read.value(g); }
         bool markReadElsewhere(const QString &g, const QStringList &ids) override
         {
@@ -1590,6 +1597,21 @@ private slots:
         ee.publish();
         QTRY_COMPARE(ha.read.value(g1), QStringList({"m1", "m2", "m3"}));
         QVERIFY(!ha.read.contains(g2));
+
+        // Mode de notification : le choix le plus récent l'emporte ; valeur inconnue refusée
+        ha.modes.insert(g1, {"forMe", 1000});
+        he.modes.insert(g1, {"silent", 2000});
+        ea.publish();
+        ee.publish();
+        QTRY_COMPARE(ha.modes.value(g1), qMakePair(QString("silent"), qint64(2000)));
+        QCOMPARE(he.modes.value(g1), qMakePair(QString("silent"), qint64(2000)));
+        ha.modes.insert(g1, {"", 3000}); // revenu au réglage général
+        ea.publish();
+        QTRY_COMPARE(he.modes.value(g1), qMakePair(QString(), qint64(3000)));
+        he.modes.insert(g1, {"bruyant", 4000});
+        ee.publish();
+        QTest::qWait(200);
+        QCOMPARE(ha.modes.value(g1), qMakePair(QString(), qint64(3000)));
 
         // Pseudo et avatar : le plus récent l'emporte
         const qint64 later = QDateTime::currentMSecsSinceEpoch() + 1000;

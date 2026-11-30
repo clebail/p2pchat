@@ -18,7 +18,8 @@ class GroupStore;
 //   {"t":"self-state", "n"/"nt" (pseudo et date), "a"/"at" (avatar et date), "w" (dictionnaire personnel : réuni),
 //    "c":[{"g" (identifiant du groupe), "in" (membre ou parti), "ts", "n" (nom donné ici), "c" (code pour nous
 //    rejoindre, préparé pour ce poste : historique partagé), "r" (identifiants des messages lus récemment, cf.
-//    GroupStore::readMessages ; ajouté en version 17, ignoré avant)}]}
+//    GroupStore::readMessages ; ajouté en version 17, ignoré avant), "nm"/"nmt" (mode de notification de la
+//    conversation et date du choix : le plus récent l'emporte ; ajouté en version 17)}]}
 // Une conversation rejointe sur un poste l'est sur tous ; quittée sur un poste, elle l'est sur tous. Un message lu
 // sur un poste l'est sur tous (lus réunis) ; arrivé après, il n'y est ni compté ni notifié. Seules les
 // conversations avec gouvernance (identifiant de groupe) sont synchronisées.
@@ -42,6 +43,9 @@ public:
     virtual QStringList readMessages(const QString &groupId) const = 0; // lus récemment, ici ou ailleurs
     // Lus sur un autre de nos postes : à retirer des non-lus (true : il y en avait de nouveaux)
     virtual bool markReadElsewhere(const QString &groupId, const QStringList &ids) = 0;
+    // Mode de notification d'une conversation (cf. GroupStore::setNotifyMode) ; date 0 : jamais choisi
+    virtual QString notifyMode(const QString &groupId, qint64 *timestampMs) const = 0;
+    virtual void setNotifyMode(const QString &groupId, const QString &mode, qint64 timestampMs) = 0;
     // Reçus d'un autre de nos postes (déjà enregistrés pour le pseudo et l'avatar) : à annoncer, à afficher
     virtual void profileChanged(bool nickname, bool avatar, const QStringList &newWords) = 0;
 };

@@ -192,8 +192,8 @@ Conversation *MainWindow::openConversation(const QString &id)
                 onMessagesArrived(c, ids, title, text, firstTs, forMe);
             });
     connect(c, &Conversation::read, this, [this] {
-        if (m_syncRead && hasOtherDevices())
-            m_syncRead->start();
+        if (m_syncPublish && hasOtherDevices())
+            m_syncPublish->start();
     });
     connect(c, &Conversation::avatarChanged, this, [this](const QString &onion) {
         for (const auto &other : m_convs) // commun à toutes les conversations
@@ -865,8 +865,11 @@ void MainWindow::buildNotificationMenu(QMenu *menu)
                                            {Silent, tr("Aucune")}};
     for (const auto &m : modes) {
         QAction *a = menu->addAction(m.second, this, [this, value = m.first] {
-            if (m_group)
-                m_group->setNotifyMode(modeToString(value));
+            if (!m_group)
+                return;
+            m_group->setNotifyMode(modeToString(value));
+            if (m_syncPublish && hasOtherDevices())
+                m_syncPublish->start(); // même choix sur nos autres postes
         });
         a->setCheckable(true);
         a->setChecked(mode == m.first);

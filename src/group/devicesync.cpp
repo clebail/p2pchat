@@ -4,6 +4,7 @@
 #include "groupnode.h"
 #include "groupnode_p.h"
 #include "groupstore.h"
+#include "notifications.h"
 #include "protocol.h"
 
 #include <QJsonArray>
@@ -86,6 +87,12 @@ QJsonObject Engine::stateFor(const QString &onion)
             const QStringList read = m_hooks.readMessages(it.key());
             if (!read.isEmpty())
                 c.insert("r", QJsonArray::fromStringList(read));
+            qint64 modeTime = 0;
+            const QString mode = m_hooks.notifyMode(it.key(), &modeTime);
+            if (modeTime > 0) {
+                c.insert("nm", mode);
+                c.insert("nmt", double(modeTime));
+            }
         }
         convs.append(c);
     }
@@ -151,6 +158,23 @@ void Engine::apply(const QString &from, const QJsonObject &state)
             ids << r.at(j).toString();
         if (m_hooks.markReadElsewhere(g, ids))
             changed = true;
+    }
+    // Mode de notification : le choix le plus récent l'emporte
+    for (int i = 0; i < convs.size() && i < MaxConversations; ++i) {
+        const QJsonObject c = convs.at(i).toObject();
+        const QString g = c.value("g").toString();
+        const QString mode = c.value("nm").toString();
+        const qint64 ts = qint64(c.value("nmt").toDouble());
+        qint64 known = 0;
+        if (ts <= 0 || !Protocol::isHexDigest(g) || !m_hooks.joinedGroups().contains(g))
+            continue;
+        m_hooks.notifyMode(g, &known);
+        const bool valid = mode.isEmpty()
+                           || Notifications::modeToString(Notifications::modeFromString(mode)) == mode;
+        if (!valid || ts <= known)
+            continue;
+        m_hooks.setNotifyMode(g, mode, ts);
+        changed = true;
     }
 
     // Conversations : rejointes ou quittées, la décision la plus récente l'emporte

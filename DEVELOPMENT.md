@@ -176,7 +176,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `invitation.*` | Encoding / decoding the invitation code |
 | `person.*` | Linked devices: device certificate, signed by the person and by the device; revocation |
 | `devicelink.*` | Linking a device: one-time code, handing over the person, profile and conversations |
-| `devicesync.*` | Sync between linked devices: profile, conversations joined and left, read messages |
+| `devicesync.*` | Sync between linked devices: profile, conversations joined and left, read messages, notification settings |
 | `history.*` | Local history, inventory and sync batches |
 | `conversations.*` | Conversation list, their folders, migration from the old layout (single group) |
 

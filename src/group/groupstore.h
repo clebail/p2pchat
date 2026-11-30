@@ -149,9 +149,12 @@ public:
     // Nom de la conversation choisi sur ce poste (vide : les pseudos des membres)
     QString name() const;
     void setName(const QString &name);
-    // Notifications de cette conversation (cf. notifications.h) ; vide : réglage général
+    // Notifications de cette conversation (cf. notifications.h) ; vide : réglage général. Choix synchronisé entre
+    // nos postes (cf. devicesync.h) : le plus récent l'emporte (date du choix, 0 : jamais choisi)
     QString notifyMode() const;
-    void setNotifyMode(const QString &mode);
+    QString ownNotifyMode() const; // propre à la conversation, sans le réglage général
+    qint64 notifyModeTime() const;
+    void setNotifyMode(const QString &mode, qint64 timestampMs = 0); // 0 : maintenant
 
     // Historique vidé localement : rien d'antérieur n'est affiché ni re-téléchargé
     qint64 clearedBefore() const;

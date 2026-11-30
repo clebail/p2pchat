@@ -2214,7 +2214,7 @@ It keeps its conversations, under its own identity, but is no longer synchronize
     </message>
     <message>
         <source>cookie de contrôle de tor illisible</source>
-        <translation>cannot read tor's control cookie</translation>
+        <translation>cannot read tor&apos;s control cookie</translation>
     </message>
     <message>
         <source>tor a fermé la connexion de contrôle</source>
