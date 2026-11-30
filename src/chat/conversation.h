@@ -58,6 +58,7 @@ public:
     // ---- Non-lus (la fenêtre décide quand en ajouter : conversation cachée ou fenêtre en arrière-plan).
     // Les messages lus ici le sont sur nos autres postes, et inversement (cf. devicesync.h) : lus est émis.
     int unread() const { return int(m_unread.size()); }
+    // Gardés d'un lancement à l'autre (cf. GroupStore::unreadMessages) : retrouvés par loadHistory
     void addUnread(const QStringList &ids, qint64 firstTs); // séparateur « Nouveaux messages » à partir de firstTs
     void markRead();                                        // retour sur la conversation
     void markSeen(const QStringList &ids);                  // arrivés sous nos yeux : lus aussitôt
@@ -107,6 +108,7 @@ private:
     std::unique_ptr<GroupNode> m_node;
     QPointer<ChatView> m_view; // sans parent : rangée ensuite dans la fenêtre, supprimée avec nous
     QStringList m_unread; // identifiants des messages non lus
+    std::optional<QHash<QString, qint64>> m_loaded; // pendant loadHistory : messages affichés (identifiant, date)
     QString m_preview, m_previewId; // dernier message affiché, et son identifiant
     QString m_knownName;
     mutable QHash<QString, QImage> m_avatars; // décodés (image nulle : pas d'avatar)

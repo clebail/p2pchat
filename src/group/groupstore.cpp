@@ -574,6 +574,26 @@ QStringList GroupStore::addReadMessages(const QStringList &ids, qint64 nowMs)
     return added;
 }
 
+QStringList GroupStore::unreadMessages() const
+{
+    QStringList out;
+    for (const QJsonValue &v : readArray(m_settings, key("unread")))
+        out << v.toString();
+    return out;
+}
+
+void GroupStore::setUnreadMessages(const QStringList &ids)
+{
+    if (ids.isEmpty()) {
+        m_settings.remove(key("unread"));
+        return;
+    }
+    QJsonArray kept;
+    for (int i = qMax(0, int(ids.size()) - MaxUnreadMessages); i < ids.size(); ++i)
+        kept.append(ids.at(i));
+    writeArray(m_settings, key("unread"), kept);
+}
+
 QString GroupStore::name() const
 {
     return QString::fromUtf8(readPrivate(m_settings, key("name")));

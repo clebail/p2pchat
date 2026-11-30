@@ -373,6 +373,16 @@ private slots:
         QCOMPARE(gx.readMessages(now + 1).size(), GroupStore::MaxReadMessages);
         QVERIFY(!gx.isRead("a")); // oubliés : les plus anciens
         QVERIFY(!gx.isRead("c"));
+
+        // Non-lus gardés pour le prochain lancement : les derniers seulement
+        QStringList unread;
+        for (int i = 0; i < GroupStore::MaxUnreadMessages + 5; ++i)
+            unread << QString("u%1").arg(i);
+        gx.setUnreadMessages(unread);
+        QCOMPARE(gx.unreadMessages(), unread.mid(5));
+        QVERIFY(gy.unreadMessages().isEmpty());
+        gx.setUnreadMessages({});
+        QVERIFY(gx.unreadMessages().isEmpty());
     }
 
     void conversationsAreSeparate()

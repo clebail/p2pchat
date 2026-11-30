@@ -51,7 +51,25 @@ Conversation::~Conversation()
 void Conversation::loadHistory()
 {
     m_view->setModerator(m_node->isAdmin());
+    m_loaded.emplace();
     m_node->loadHistory();
+    // Non-lus du lancement précédent, encore affichés et pas lus entre-temps sur un autre de nos postes
+    QStringList unread;
+    qint64 firstTs = 0;
+    for (const QString &id : m_store->unreadMessages()) {
+        const auto it = m_loaded->constFind(id);
+        if (it == m_loaded->constEnd() || m_store->isRead(id) || unread.contains(id))
+            continue;
+        unread << id;
+        firstTs = firstTs ? qMin(firstTs, it.value()) : it.value();
+    }
+    m_loaded.reset();
+    m_store->setUnreadMessages(unread);
+    if (!unread.isEmpty()) {
+        m_unread = unread;
+        m_view->markUnread(QDateTime::fromMSecsSinceEpoch(firstTs));
+        emit changed();
+    }
     m_view->scrollToBottom();
     rememberName();
 }
@@ -314,6 +332,7 @@ void Conversation::addUnread(const QStringList &ids, qint64 firstTs)
 {
     m_view->markUnread(QDateTime::fromMSecsSinceEpoch(firstTs));
     m_unread += ids;
+    m_store->setUnreadMessages(m_unread);
     emit changed();
 }
 
@@ -324,6 +343,7 @@ void Conversation::markRead()
         return;
     const QStringList ids = m_unread;
     m_unread.clear();
+    m_store->setUnreadMessages({});
     emit changed();
     markSeen(ids);
 }
@@ -342,6 +362,7 @@ bool Conversation::markReadElsewhere(const QStringList &ids)
     for (const QString &id : ids)
         m_unread.removeAll(id);
     if (int(m_unread.size()) != before) {
+        m_store->setUnreadMessages(m_unread);
         if (m_unread.isEmpty())
             m_view->clearUnreadMarker(); // tout lu là-bas
         emit changed();
@@ -369,6 +390,8 @@ void Conversation::appendMessage(const QJsonObject &msg, bool mine, GroupNode::T
                                                                              : ChatEntry::Invalid;
     const qint64 ms = qint64(msg.value("ts").toDouble());
     const QDateTime ts = ms > 0 ? QDateTime::fromMSecsSinceEpoch(ms) : QDateTime::currentDateTime();
+    if (m_loaded && !Protocol::Message::id(msg).isEmpty())
+        m_loaded->insert(Protocol::Message::id(msg), ts.toMSecsSinceEpoch());
     // Image : seulement si elle est bien signée par l'auteur et décodable sans risque
     QByteArray imageData;
     QImage image;

@@ -360,6 +360,39 @@ private slots:
         QCOMPARE(arrived.last().at(0).toStringList(), QStringList({"r4"}));
     }
 
+    void unreadSurvivesRestart()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        QSignalSpy arrived(a.conv.get(), &Conversation::messagesArrived);
+        b.conv->node().sendMessage("Un");
+        QTRY_COMPARE(arrived.count(), 1);
+        b.conv->node().sendMessage("Deux");
+        QTRY_COMPARE(arrived.count(), 2);
+        b.conv->node().sendMessage("Trois");
+        QTRY_COMPARE(arrived.count(), 3);
+        QStringList ids;
+        for (const QList<QVariant> &args : arrived) {
+            a.conv->addUnread(args.at(0).toStringList(), QDateTime::currentMSecsSinceEpoch());
+            ids += args.at(0).toStringList();
+        }
+        QCOMPARE(a.conv->unread(), 3);
+        a.conv->markReadElsewhere({ids.at(0)});
+
+        // Relancé : les deux restants, sans le premier, lu ailleurs
+        auto reopen = [&] {
+            a.conv.reset();
+            a.conv = std::make_unique<Conversation>(*a.settings, QString(16, '1'), m_dir->filePath("a.jsonl"),
+                                                    fastTiming());
+            a.conv->loadHistory();
+        };
+        reopen();
+        QCOMPARE(a.conv->unread(), 2);
+        a.conv->markRead();
+        reopen();
+        QCOMPARE(a.conv->unread(), 0);
+    }
+
     void subtitleFollowsPresenceAndTyping()
     {
         pair();

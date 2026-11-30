@@ -94,7 +94,7 @@ connections are reopened without waiting for the idle timeout.
 ### Conversations
 
 - **Several conversations**, each with its own members, invitation code and history, listed in a column on the
-  left (name, last message, unread count); it collapses when the window is narrow (☰ button). ＋ → *New
+  left (name, last message, unread count, kept across restarts); it collapses when the window is narrow (☰ button). ＋ → *New
   conversation…* or *Join with a code…* (without leaving the others). One identity and one Tor service for all
   of them. ⋮ → *Leave conversation…*, then *Delete conversation…* to erase its history.
 - **Direct invitation**: ⋮ → *New conversation with…* (tick members of the current conversation), or

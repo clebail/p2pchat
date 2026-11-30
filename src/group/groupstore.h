@@ -157,6 +157,10 @@ public:
     QStringList readMessages(qint64 nowMs) const; // du plus récent au plus ancien
     bool isRead(const QString &id) const;
     QStringList addReadMessages(const QStringList &ids, qint64 nowMs); // ceux qui ne l'étaient pas encore
+    // Messages non lus (identifiants), retrouvés au prochain lancement ; MaxUnreadMessages au plus (les derniers)
+    static constexpr int MaxUnreadMessages = 1000;
+    QStringList unreadMessages() const;
+    void setUnreadMessages(const QStringList &ids);
 
 private:
     QString key(const QString &name) const { return m_prefix + name; } // clé propre à la conversation
