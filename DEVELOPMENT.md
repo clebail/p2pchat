@@ -100,7 +100,8 @@ They cover:
 - shared console negotiation (`tst_terminalsharing`, without opening a terminal) and the console end to end
   (`tst_terminalsession`, Linux only: a real shell in a pseudo-terminal, a fake terminal, control given or not;
   the Windows side, ConPTY and the console window, is only built by the CI);
-- starting tor (`tst_torservice`: torrc, progress, onion address, errors, with a fake tor);
+- starting tor (`tst_torservice`: torrc, progress, onion service created through the control port with a new,
+  kept or older key, errors, with a fake tor that the test answers as its control port);
 - the single instance, the message list model, what a conversation shows (`tst_conversation`: name, preview,
   notifications, status line; off-screen rendering) and the main window (`tst_mainwindow`: unavailable actions
   greyed out, submenus, search, column collapsed when the window is narrow);
@@ -187,7 +188,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `peerconnection.*` | Frames, handshake, encrypted messages, ping |
 | `switchboard.*` | Shared local listener: each incoming connection goes to the conversation whose secret it presents |
 | `connectionpolicy.*` | Call spacing, crossed calls, relayed presence |
-| `torservice.*` | Starting tor, torrc, progress, onion address |
+| `torservice.*` | Starting tor, torrc, progress; onion service created through the control port (`ADD_ONION`) with the key kept in the configuration, older `tor/hs` key taken over |
 
 **`src/crypto/`**: cryptography
 

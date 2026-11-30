@@ -2212,6 +2212,22 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <source>adresse onion introuvable</source>
         <translation>onion address not found</translation>
     </message>
+    <message>
+        <source>cookie de contrôle de tor illisible</source>
+        <translation>cannot read tor's control cookie</translation>
+    </message>
+    <message>
+        <source>tor a fermé la connexion de contrôle</source>
+        <translation>tor closed the control connection</translation>
+    </message>
+    <message>
+        <source>tor n&apos;ouvre pas sa connexion de contrôle</source>
+        <translation>tor does not open its control connection</translation>
+    </message>
+    <message>
+        <source>tor a refusé le service onion : %1</source>
+        <translation>tor refused the onion service: %1</translation>
+    </message>
 </context>
 <context>
     <name>Vault</name>

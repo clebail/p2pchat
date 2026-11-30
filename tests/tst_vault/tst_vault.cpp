@@ -244,7 +244,7 @@ private slots:
     void privateKeys()
     {
         for (const char *k : {"identity/seed", "identity/person", "group/secret", "contact/secret", "nickname",
-                              "avatar/image", "keyring", "verified", "verifiedPersons", "self/conversations", "spelling/words",
+                              "avatar/image", "keyring", "verified", "verifiedPersons", "self/conversations", "spelling/words", "tor/key",
                               "devices/x.onion", "avatars/x.onion", "unlinked/x.onion", "firstSeen", "name",
                               "conversations/abc/group/secret", "conversations/abc/group/previousSecrets",
                               "conversations/abc/group/members", "conversations/abc/group/records",
