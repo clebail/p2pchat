@@ -93,12 +93,15 @@ QString sanitizeName(const QString &name)
 
 bool isRisky(const QString &name)
 {
-    static const QStringList risky{"exe",  "msi", "bat", "cmd",      "com",     "scr", "pif", "ps1", "psm1",
-                                   "vbs",  "vbe", "js",  "jse",      "wsf",     "hta", "jar", "lnk", "reg",
-                                   "sh",   "bash", "zsh", "csh",     "fish",    "py",  "pl",  "rb",  "php",
-                                   "app",  "command", "desktop", "appimage", "run", "bin", "deb", "rpm",
-                                   "apk",  "dmg", "pkg", "msix", "appx", "cpl", "dll", "so", "dylib"};
-    return risky.contains(QFileInfo(name).suffix().toLower());
+    // Liste des types sûrs plutôt que des dangereux : les seconds sont trop nombreux (.url, .iso, .chm, .terminal,
+    // .webloc, macros Office…). Ni HTML ni SVG (scripts), ni documents Office à macros.
+    static const QStringList safe{
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff",       // images
+        "pdf", "txt", "md", "csv", "log", "json", "odt", "ods", "odp", "docx", "xlsx", "pptx",  // documents
+        "mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav",                                // son
+        "mp4", "m4v", "mov", "mkv", "webm", "avi",                                               // vidéo
+        "zip", "7z", "tar", "gz", "tgz", "bz2", "xz"};                                           // archives
+    return !safe.contains(QFileInfo(name).suffix().toLower());
 }
 
 QString formatSize(qint64 bytes)

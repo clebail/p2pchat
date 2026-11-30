@@ -13,7 +13,8 @@
 // Le service onion est créé par la connexion de contrôle de tor (ADD_ONION), avec la clé que nous gardons
 // (setServiceKey : dans la configuration, chiffrée par le coffre) : tor ne l'écrit pas sur le disque. Sans clé,
 // tor en crée une (serviceKeyCreated : à garder, l'adresse onion en dépend). Une clé laissée par les versions
-// précédentes (HiddenServiceDir, dossier hs/) est reprise puis effacée : l'adresse ne change pas.
+// précédentes (HiddenServiceDir, dossier hs/) est reprise (serviceKeyCreated), puis effacée par removeLegacyKey
+// une fois gardée : l'adresse ne change pas.
 class TorService : public QObject
 {
     Q_OBJECT
@@ -31,6 +32,8 @@ public:
     static QString findExecutable();
     // Clé du dossier hs/ des versions précédentes (fichier hs_ed25519_secret_key de tor) ; vide : aucune
     static QByteArray legacyServiceKey(const QString &dataDir);
+    // Efface le dossier hs/, s'il contient bien cette clé (à appeler une fois la clé gardée ailleurs)
+    static void removeLegacyKey(const QString &dataDir, const QByteArray &key);
 
 signals:
     void progress(int percent, const QString &summary);

@@ -7,6 +7,9 @@
 #include "vault.h"
 
 #include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QIcon>
 #include <QInputDialog>
 #include <QLocale>
@@ -71,6 +74,15 @@ int main(int argc, char *argv[])
     QApplication::setWindowIcon(QIcon(":/icons/p2pchat.png"));
     QSettings::setDefaultFormat(QSettings::IniFormat); // même format sur Linux, macOS et Windows
     QSettings settings;
+    // Premier lancement : le fichier est créé ici, lisible par nous seuls, avant d'y écrire quoi que ce soit (les
+    // écritures suivantes gardent ses droits)
+    if (!QFileInfo::exists(settings.fileName())) {
+        QDir().mkpath(QFileInfo(settings.fileName()).absolutePath());
+        QFile f(settings.fileName());
+        if (f.open(QIODevice::WriteOnly))
+            f.close();
+        QFile::setPermissions(settings.fileName(), QFile::ReadOwner | QFile::WriteOwner);
+    }
     Language::apply(Language::resolve(Language::setting(settings), QLocale::system().uiLanguages()));
 
     // Une seule instance : sinon, on montre celle qui est déjà ouverte (peut-être dans la zone de notification)

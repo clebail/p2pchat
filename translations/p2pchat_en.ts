@@ -1053,10 +1053,6 @@ They are deleted only on this computer, and will not be fetched again from other
         <translation>Open file</translation>
     </message>
     <message>
-        <source>&lt;p&gt;&lt;b&gt;%1&lt;/b&gt; est un programme ou un script.&lt;/p&gt;&lt;p&gt;L&apos;ouvrir peut exécuter du code sur cet ordinateur, avec vos droits. Ne le faites que si vous savez d&apos;où il vient.&lt;/p&gt;</source>
-        <translation>&lt;p&gt;&lt;b&gt;%1&lt;/b&gt; is a program or a script.&lt;/p&gt;&lt;p&gt;Opening it may run code on this computer, with your permissions. Only do so if you know where it comes from.&lt;/p&gt;</translation>
-    </message>
-    <message>
         <source>Impossible de préparer %1.</source>
         <translation>Cannot prepare %1.</translation>
     </message>
@@ -1691,6 +1687,10 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <source>&lt;p&gt;Ce poste s&apos;est déjà présenté sous sa propre identité aux membres de vos conversations : il ne peut plus être rattaché à un autre compte.&lt;/p&gt;&lt;p&gt;Faites l&apos;inverse : ici, &lt;b&gt;Mes postes → Lier un autre poste…&lt;/b&gt; affiche un code à saisir sur le poste à ajouter, pourvu que celui-ci n&apos;ait encore rejoint aucune conversation.&lt;/p&gt;</source>
         <translation>&lt;p&gt;This device has already introduced itself under its own identity to the members of your conversations: it can no longer be attached to another account.&lt;/p&gt;&lt;p&gt;Do it the other way round: here, &lt;b&gt;My devices → Link another device…&lt;/b&gt; shows a code to enter on the device to add, as long as that one has not joined any conversation yet.&lt;/p&gt;</translation>
     </message>
+    <message>
+        <source>&lt;p&gt;&lt;b&gt;%1&lt;/b&gt; n&apos;est pas une image, un document ou un média courant : ce peut être un programme, un script ou un raccourci.&lt;/p&gt;&lt;p&gt;L&apos;ouvrir peut exécuter du code sur cet ordinateur, avec vos droits, ou se connecter ailleurs sans passer par Tor. Ne le faites que si vous savez d&apos;où il vient.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;&lt;b&gt;%1&lt;/b&gt; is not a common image, document or media file: it may be a program, a script or a shortcut.&lt;/p&gt;&lt;p&gt;Opening it can run code on this computer, with your rights, or connect elsewhere without going through Tor. Only do it if you know where it comes from.&lt;/p&gt;</translation>
+    </message>
 </context>
 <context>
     <name>Notifier</name>
@@ -1836,10 +1836,6 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <translation>Open</translation>
     </message>
     <message>
-        <source> · ⚠ programme</source>
-        <translation> · ⚠ program</translation>
-    </message>
-    <message>
         <source>Message cité</source>
         <translation>Quoted message</translation>
     </message>
@@ -1954,6 +1950,10 @@ It keeps its conversations, under its own identity, but is no longer synchronize
     <message>
         <source>Quitter</source>
         <translation>Quit</translation>
+    </message>
+    <message>
+        <source> · ⚠ à ouvrir avec prudence</source>
+        <translation> · ⚠ open with care</translation>
     </message>
 </context>
 <context>

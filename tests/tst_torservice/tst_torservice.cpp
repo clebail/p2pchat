@@ -215,6 +215,11 @@ private slots:
         QCOMPARE(addOnion(), QStringLiteral("ADD_ONION %1 Port=%2,127.0.0.1:4242").arg(QString::fromLatin1(key)).arg(TorService::OnionPort));
         QCOMPARE(r.keys->count(), 1); // à garder ailleurs : même adresse
         QCOMPARE(r.keys->at(0).at(0).toByteArray(), key);
+        // Effacée seulement à la demande, une fois la clé gardée ailleurs ; jamais pour une autre clé
+        QVERIFY(QFileInfo::exists(dataDir + "/hs"));
+        TorService::removeLegacyKey(dataDir, "ED25519-V3:autre");
+        QVERIFY(QFileInfo::exists(dataDir + "/hs"));
+        TorService::removeLegacyKey(dataDir, key);
         QVERIFY(!QFileInfo::exists(dataDir + "/hs")); // plus de clé en clair
     }
 

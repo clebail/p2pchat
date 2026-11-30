@@ -34,7 +34,8 @@ constexpr qint64 FreeSpaceMarginBytes = 50LL * 1024 * 1024;     // place gardée
 
 // Nom affichable et enregistrable sans risque : ni dossier (« ../ »), ni caractère interdit, ni nom réservé
 QString sanitizeName(const QString &name);
-// Exécutable ou script : avertir avant de l'ouvrir
+// Pas d'un type courant et sûr (image, document, son, vidéo, archive) : peut-être un programme, un script ou un
+// raccourci ; avertir avant de l'ouvrir
 bool isRisky(const QString &name);
 // « 850 Ko », « 2,3 Mo »
 QString formatSize(qint64 bytes);

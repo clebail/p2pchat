@@ -18,6 +18,19 @@
 #include <QMimeData>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QDateTime>
+
+#if defined(Q_OS_WIN)
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#elif defined(Q_OS_MACOS)
+#  include <sys/xattr.h>
+#endif
+#ifdef Q_OS_UNIX
+#  include <unistd.h>
+#endif
 
 // ---------------------------------------------------------------- Images
 
@@ -141,6 +154,52 @@ void MainWindow::dropEvent(QDropEvent *event)
 
 // ---------------------------------------------------------------- Fichiers joints
 
+namespace {
+
+// Dossier à nous seuls : créé au besoin, et refusé s'il appartient à un autre ou que d'autres peuvent y accéder
+bool makePrivateDir(const QString &path)
+{
+    QDir().mkpath(path);
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    const QFileInfo info(path);
+    if (!info.isDir() || info.isSymLink())
+        return false;
+#ifdef Q_OS_UNIX
+    constexpr auto Others = QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup | QFile::ReadOther
+                            | QFile::WriteOther | QFile::ExeOther;
+    return info.ownerId() == ::getuid() && !(info.permissions() & Others);
+#else
+    return true;
+#endif
+}
+
+// Marque « téléchargé d'Internet » : le système avertit ou protège à l'ouverture (Windows : SmartScreen, mode
+// protégé d'Office ; macOS : Gatekeeper)
+void markFromInternet(const QString &path)
+{
+#if defined(Q_OS_WIN)
+    const std::wstring stream = QDir::toNativeSeparators(path).toStdWString() + L":Zone.Identifier";
+    const HANDLE h = ::CreateFileW(stream.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+                                   nullptr);
+    if (h != INVALID_HANDLE_VALUE) {
+        const char zone[] = "[ZoneTransfer]\r\nZoneId=3\r\n";
+        DWORD written = 0;
+        ::WriteFile(h, zone, DWORD(sizeof(zone) - 1), &written, nullptr);
+        ::CloseHandle(h);
+    }
+#elif defined(Q_OS_MACOS)
+    const QByteArray value = QStringLiteral("0081;%1;P2P Chat;")
+                                 .arg(QDateTime::currentSecsSinceEpoch(), 8, 16, QLatin1Char('0'))
+                                 .toLatin1();
+    ::setxattr(QFile::encodeName(path).constData(), "com.apple.quarantine", value.constData(), size_t(value.size()), 0,
+               0);
+#else
+    Q_UNUSED(path) // pas d'équivalent répandu sous Linux
+#endif
+}
+
+} // namespace
+
 void MainWindow::openFile(const QString &fileId)
 {
     const auto info = m_node->files().info(fileId);
@@ -148,9 +207,11 @@ void MainWindow::openFile(const QString &fileId)
         return;
     if (Files::isRisky(info->name)
         && QMessageBox::warning(this, tr("Ouvrir le fichier"),
-                                tr("<p><b>%1</b> est un programme ou un script.</p>"
-                                   "<p>L'ouvrir peut exécuter du code sur cet ordinateur, avec vos droits. "
-                                   "Ne le faites que si vous savez d'où il vient.</p>")
+                                tr("<p><b>%1</b> n'est pas une image, un document ou un média courant : ce peut "
+                                   "être un programme, un script ou un raccourci.</p>"
+                                   "<p>L'ouvrir peut exécuter du code sur cet ordinateur, avec vos droits, ou "
+                                   "se connecter ailleurs sans passer par Tor. Ne le faites que si vous savez "
+                                   "d'où il vient.</p>")
                                     .arg(info->name.toHtmlEscaped()),
                                 QMessageBox::Open | QMessageBox::Cancel, QMessageBox::Cancel)
                != QMessageBox::Open)
@@ -160,10 +221,10 @@ void MainWindow::openFile(const QString &fileId)
     // déconnexion ; ailleurs, effacée au démarrage et à la fermeture, cf. clearOpenedFiles)
     const QString root = openedFilesDir();
     const QString dir = root + "/" + fileId.left(16);
-    QDir().mkpath(dir);
-    constexpr auto OwnerOnly = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
-    QFile::setPermissions(root, OwnerOnly);
-    QFile::setPermissions(dir, OwnerOnly);
+    if (!makePrivateDir(root) || !makePrivateDir(dir)) {
+        QMessageBox::warning(this, tr("Ouvrir le fichier"), tr("Impossible de préparer %1.").arg(info->name));
+        return;
+    }
     const QString named = dir + "/" + info->name;
     if (QFileInfo(named).size() != info->size) {
         QFile::remove(named);
@@ -172,6 +233,7 @@ void MainWindow::openFile(const QString &fileId)
             return;
         }
         QFile::setPermissions(named, QFile::ReadOwner | QFile::WriteOwner);
+        markFromInternet(named);
     }
     QDesktopServices::openUrl(QUrl::fromLocalFile(named));
 }
@@ -188,14 +250,18 @@ void MainWindow::saveFileAs(const QString &fileId)
     // Le dialogue a déjà demandé confirmation pour remplacer un fichier existant
     if (!m_node->files().exportTo(fileId, path))
         QMessageBox::warning(this, tr("Enregistrer le fichier"), tr("Impossible d'enregistrer %1.").arg(path));
+    else
+        markFromInternet(path);
 }
 
 QString MainWindow::openedFilesDir()
 {
-    QString base = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-    if (base.isEmpty())
-        base = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-    return base + "/p2pchat-ouverts";
+    // Jamais un dossier temporaire commun à tous (/tmp) : à défaut du dossier d'exécution de l'utilisateur, notre
+    // dossier de données
+    const QString runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (!runtime.isEmpty())
+        return runtime + "/p2pchat-ouverts";
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/ouverts";
 }
 
 void MainWindow::clearOpenedFiles()

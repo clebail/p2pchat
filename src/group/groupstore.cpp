@@ -38,6 +38,34 @@ void writeArray(QSettings &s, const QString &key, const QJsonArray &a)
     GroupStore::writePrivate(s, key, QJsonDocument(a).toJson(QJsonDocument::Compact));
 }
 
+// Listes de textes (dictionnaire, nos postes nommés administrateurs) : coffre ouvert, tableau JSON chiffré ;
+// sinon liste en clair, comme avant
+bool isListKey(const QString &key)
+{
+    return key == QLatin1String("spelling/words") || key.endsWith(QLatin1String("group/promotedDevices"));
+}
+
+QStringList readList(const QSettings &s, const QString &key)
+{
+    const QVariant v = s.value(key);
+    if (!Vault::isSealed(v))
+        return v.toStringList();
+    QStringList list;
+    for (const QJsonValue &w : readArray(s, key))
+        list << w.toString();
+    return list;
+}
+
+void writeList(QSettings &s, const QString &key, const QStringList &list)
+{
+    if (list.isEmpty())
+        s.remove(key);
+    else if (Vault::current())
+        writeArray(s, key, QJsonArray::fromStringList(list));
+    else
+        s.setValue(key, list);
+}
+
 // Enregistrements rangés par adresse onion (certificats, avatars, révocations) : sous un nom tiré de la clé si le
 // coffre est ouvert, l'adresse elle-même sinon
 const QStringList OnionSections{QStringLiteral("devices"), QStringLiteral("avatars"), QStringLiteral("unlinked")};
@@ -87,8 +115,8 @@ bool GroupStore::isPrivateKey(const QString &key)
     static const QRegularExpression re(QStringLiteral(
         "^(identity/(seed|person)|contact/secret|nickname|avatar/image|keyring|keyringConfirmed|verified|verifiedPersons|spelling/words|tor/key"
         "|self/conversations|(devices|avatars|unlinked)/[^/]+"
-        "|(conversations/[^/]+/)?(group/(secret|previousSecrets|members|records|nameRecord|avatarRecord|departed)"
-        "|firstSeen|name|draft))$"));
+        "|(conversations/[^/]+/)?(group/(secret|previousSecrets|members|records|nameRecord|avatarRecord|departed"
+        "|promotedDevices|expectedId)|firstSeen|name|draft|read|unread))$"));
     return re.match(key).hasMatch();
 }
 
@@ -110,12 +138,13 @@ void GroupStore::sealPrivate(QSettings &settings)
             settings.remove(from);
         }
     }
-    // Dictionnaire personnel : une liste, pas un texte
-    if (settings.contains("spelling/words") && !Vault::isSealed(settings.value("spelling/words")))
-        writeArray(settings, "spelling/words", QJsonArray::fromStringList(settings.value("spelling/words").toStringList()));
     for (const QString &key : settings.allKeys())
-        if (isPrivateKey(key) && !Vault::isSealed(settings.value(key)))
-            writePrivate(settings, key, settings.value(key).toByteArray());
+        if (isPrivateKey(key) && !Vault::isSealed(settings.value(key))) {
+            if (isListKey(key)) // une liste, pas un texte (cf. writeList)
+                writeList(settings, key, settings.value(key).toStringList());
+            else
+                writePrivate(settings, key, settings.value(key).toByteArray());
+        }
 }
 
 void GroupStore::migrateLegacy()
@@ -131,23 +160,12 @@ void GroupStore::migrateLegacy()
 
 QStringList GroupStore::personalWords(const QSettings &settings)
 {
-    const QVariant v = settings.value("spelling/words");
-    if (!Vault::isSealed(v))
-        return v.toStringList();
-    QStringList words;
-    for (const QJsonValue &w : readArray(settings, "spelling/words"))
-        words << w.toString();
-    return words;
+    return readList(settings, "spelling/words");
 }
 
 void GroupStore::setPersonalWords(QSettings &settings, const QStringList &words)
 {
-    if (words.isEmpty())
-        settings.remove("spelling/words");
-    else if (Vault::current())
-        writeArray(settings, "spelling/words", QJsonArray::fromStringList(words));
-    else
-        settings.setValue("spelling/words", words);
+    writeList(settings, "spelling/words", words);
 }
 
 QString GroupStore::nickname() const
@@ -247,7 +265,7 @@ void GroupStore::setDeparted(const QString &onion, bool departed)
 
 QString GroupStore::expectedGroupId() const
 {
-    return m_settings.value(key("group/expectedId")).toString();
+    return QString::fromLatin1(readPrivate(m_settings, key("group/expectedId")));
 }
 
 void GroupStore::setExpectedGroupId(const QString &id)
@@ -255,7 +273,7 @@ void GroupStore::setExpectedGroupId(const QString &id)
     if (id.isEmpty())
         m_settings.remove(key("group/expectedId"));
     else
-        m_settings.setValue(key("group/expectedId"), id);
+        writePrivate(m_settings, key("group/expectedId"), id.toLatin1());
 }
 
 void GroupStore::ensureIdentity()
@@ -551,12 +569,12 @@ void GroupStore::shareHistoryWith(const QString &onion)
 
 QStringList GroupStore::promotedDevices() const
 {
-    return m_settings.value(key("group/promotedDevices")).toStringList();
+    return readList(m_settings, key("group/promotedDevices"));
 }
 
 void GroupStore::setPromotedDevices(const QStringList &onions)
 {
-    m_settings.setValue(key("group/promotedDevices"), onions);
+    writeList(m_settings, key("group/promotedDevices"), onions);
 }
 
 QJsonObject GroupStore::syncedConversations() const

@@ -195,6 +195,12 @@ QByteArray TorService::legacyServiceKey(const QString &dataDir)
     return "ED25519-V3:" + data.mid(32).toBase64();
 }
 
+void TorService::removeLegacyKey(const QString &dataDir, const QByteArray &key)
+{
+    if (!key.isEmpty() && legacyServiceKey(dataDir) == key)
+        QDir(dataDir + "/hs").removeRecursively();
+}
+
 void TorService::connectControl()
 {
     m_controlPoll.stop();
@@ -269,8 +275,6 @@ void TorService::onControlReply(const QList<QByteArray> &lines)
         emit serviceKeyCreated(m_serviceKey);
         m_fromLegacy = false;
     }
-    if (legacyServiceKey(m_dataDir) == m_serviceKey)
-        QDir(m_dataDir + "/hs").removeRecursively(); // gardée ailleurs : le dossier de tor n'en a plus besoin
     checkReady();
 }
 

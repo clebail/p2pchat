@@ -160,7 +160,8 @@ connections are reopened without waiting for the idle timeout.
   part: it is requested from several members at once, rarest pieces first, and the downloader announces its
   progress so it can serve as a source in turn. The bubble shows “from Alice, Bob”. Each piece is checked
   against the author's signed announcement (a source that provides a fake one is dropped). Click a received file:
-  *Open* (with a warning before a program or script); right-click: *Save as…*, *Cancel download*. Files are kept
+  *Open* (with a warning for anything that is not a common image, document, media file or archive: programs,
+  scripts, shortcuts…; the copy is marked as downloaded from the Internet on Windows and macOS); right-click: *Save as…*, *Cancel download*. Files are kept
   for 30 days and erased with the conversation.
 
 ### Notifications and presence
@@ -324,8 +325,9 @@ conversation and in the members' status).
   launch with a keychain, and existing files in the background. Without a keychain (for example a minimal Linux
   desktop), everything stays unencrypted, and P2P Chat says so once; it is encrypted as soon as a keychain is
   available. To open a file, P2P Chat hands an unencrypted copy to the application that opens it; these copies are
-  deleted when P2P Chat starts and quits (on Linux, they live in memory, in `/run/user`).
-- **Sensitive files**: the configuration and the history are readable by the user only. The local server only
+  deleted when P2P Chat starts and quits (on Linux, they live in memory, in `/run/user`; never in a shared temporary
+  folder).
+- **Sensitive files**: the configuration (from its creation) and the history are readable by the user only. The local server only
   listens on `127.0.0.1`.
 
 > [!WARNING]

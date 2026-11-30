@@ -636,10 +636,15 @@ void MainWindow::startTor()
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/tor";
     m_tor = new TorService(dir, m_board->port(), this);
     // Clé du service onion (notre adresse) : dans la configuration, chiffrée par le coffre
-    m_tor->setServiceKey(GroupStore::readPrivate(m_settings, "tor/key"));
-    connect(m_tor, &TorService::serviceKeyCreated, this, [this](const QByteArray &key) {
+    const QByteArray serviceKey = GroupStore::readPrivate(m_settings, "tor/key");
+    m_tor->setServiceKey(serviceKey);
+    TorService::removeLegacyKey(dir, serviceKey); // déjà gardée : reste d'une reprise interrompue
+    connect(m_tor, &TorService::serviceKeyCreated, this, [this, dir](const QByteArray &key) {
         GroupStore::writePrivate(m_settings, "tor/key", key);
         m_settings.sync();
+        // Ancienne clé (dossier hs/ de tor) : effacée seulement une fois celle-ci bien gardée
+        if (m_settings.status() == QSettings::NoError && GroupStore::readPrivate(m_settings, "tor/key") == key)
+            TorService::removeLegacyKey(dir, key);
     });
     connect(m_tor, &TorService::progress, this, [this](int pct, const QString &summary) {
         m_torStatus = QStringLiteral("%1 % (%2)").arg(pct).arg(summary);

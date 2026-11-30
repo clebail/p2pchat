@@ -40,7 +40,7 @@ QString fileStatusLine(const ChatEntry &e)
         break;
     }
     if (f.risky)
-        status += QObject::tr(" · ⚠ programme");
+        status += QObject::tr(" · ⚠ à ouvrir avec prudence");
     return Files::formatSize(f.size) + QStringLiteral(" · ") + status;
 }
 

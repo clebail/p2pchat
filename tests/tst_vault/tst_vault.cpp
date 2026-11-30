@@ -250,7 +250,9 @@ private slots:
                               "conversations/abc/group/members", "conversations/abc/group/records",
                               "conversations/abc/group/nameRecord", "conversations/abc/group/avatarRecord",
                               "conversations/abc/group/departed", "conversations/abc/firstSeen",
-                              "conversations/abc/name", "conversations/abc/draft"})
+                              "conversations/abc/name", "conversations/abc/draft", "keyringConfirmed",
+                              "conversations/abc/group/promotedDevices", "conversations/abc/group/expectedId",
+                              "conversations/abc/read", "conversations/abc/unread"})
             QVERIFY2(GroupStore::isPrivateKey(k), k);
         for (const char *k : {"identity/personSince", "nicknameTime", "avatar/ts", "language", "vault/check",
                               "conversations/order", "conversations/abc/group/founder",
@@ -283,6 +285,30 @@ private slots:
         QCOMPARE(g.name(), QString("Projet secret"));
         QCOMPARE(g.pinnedKey(a), QByteArray(32, 'p'));
         QCOMPARE(g.ownAvatar(), QByteArray("JPEG"));
+    }
+
+    void remainingMetadataIsSealed()
+    {
+        const QString d = QString(56, 'd') + ".onion";
+        auto s = settings();
+        {
+            GroupStore g(*s, "c1"); // avant le coffre : en clair, puis migré
+            g.setPromotedDevices({d});
+            g.setExpectedGroupId(QString(64, 'e'));
+            s->sync();
+            QVERIFY(rawFile().contains(d.left(20).toLatin1()));
+        }
+        FakeStore store;
+        QCOMPARE(open(*s, &store), Vault::Ready);
+        s->sync();
+        QByteArray raw = rawFile();
+        QVERIFY(!raw.contains(d.left(20).toLatin1()));
+        QVERIFY(!raw.contains(QByteArray(64, 'e')));
+        GroupStore g(*s, "c1");
+        QCOMPARE(g.promotedDevices(), QStringList({d}));
+        QCOMPARE(g.expectedGroupId(), QString(64, 'e'));
+        g.setPromotedDevices({d, QString(56, 'f') + ".onion"});
+        QCOMPARE(g.promotedDevices().size(), 2);
     }
 
     void personalWordsAreSealed()

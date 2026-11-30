@@ -256,9 +256,11 @@ private slots:
 
     void riskyFiles()
     {
-        for (const char *name : {"setup.exe", "install.SH", "script.ps1", "app.AppImage", "lien.lnk", "x.desktop"})
+        for (const char *name : {"setup.exe", "install.SH", "script.ps1", "app.AppImage", "lien.lnk", "x.desktop",
+                                 "raccourci.url", "disque.iso", "aide.chm", "a.terminal", "b.webloc", "macro.docm",
+                                 "page.html", "dessin.svg", "sans-extension", "piège.pdf.exe"})
             QVERIFY2(Files::isRisky(name), name);
-        for (const char *name : {"photo.jpg", "doc.pdf", "notes.txt", "archive.zip", "sans-extension"})
+        for (const char *name : {"photo.JPG", "doc.pdf", "notes.txt", "archive.zip", "film.mp4", "rapport.docx"})
             QVERIFY2(!Files::isRisky(name), name);
     }
 
