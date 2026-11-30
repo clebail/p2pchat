@@ -21,7 +21,7 @@ jobs:
     name: Linux (Qt 5, gcc)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Dépendances
         run: |
           sudo apt-get update
@@ -48,7 +48,7 @@ jobs:
     name: Linux (Qt 6, gcc)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Dépendances
         run: |
           sudo apt-get update
@@ -73,7 +73,7 @@ jobs:
     name: Linux, AddressSanitizer + UBSan
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Dépendances
         run: |
           sudo apt-get update
@@ -90,7 +90,7 @@ jobs:
     name: macOS (Qt 5, clang)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Dépendances
         run: |
           brew install qt@5 openssl@3 hunspell pkgconf
@@ -111,7 +111,7 @@ jobs:
     name: Windows (Qt 5, MSVC)
     runs-on: windows-2022 # Visual Studio 2022 : Qt 5.15.2 ne suit pas les compilateurs plus récents
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ilammy/msvc-dev-cmd@v1
       - uses: jurplel/install-qt-action@v4
         with:
@@ -119,7 +119,7 @@ jobs:
           arch: win64_msvc2019_64
           cache: true
       # OpenSSL compilé une fois par vcpkg, puis repris du cache (sinon : plusieurs minutes à chaque fois)
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: ${{ github.workspace }}\vcpkg-cache
           key: vcpkg-openssl-${{ runner.os }}-${{ github.run_id }}
