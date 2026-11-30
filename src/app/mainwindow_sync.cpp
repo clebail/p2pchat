@@ -93,7 +93,7 @@ void MainWindow::leaveConversation(const QString &groupId)
 
 QStringList MainWindow::words() const
 {
-    return m_settings.value("spelling/words").toStringList();
+    return GroupStore::personalWords(m_settings);
 }
 
 QStringList MainWindow::readMessages(const QString &groupId) const
@@ -117,7 +117,7 @@ void MainWindow::addWords(const QStringList &added)
             if (m_spell)
                 m_spell->addWord(w);
         }
-    m_settings.setValue("spelling/words", all);
+    GroupStore::setPersonalWords(m_settings, all);
     m_input->recheckSpelling();
 }
 

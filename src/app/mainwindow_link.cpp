@@ -72,7 +72,7 @@ void MainWindow::linkAnotherDevice()
         offer.self = m_selfNode->invitationForMyDevice(onion, key);
         return offer;
     };
-    DeviceLink::Host host(*m_group, m_onion, m_settings.value("spelling/words").toStringList(), provider);
+    DeviceLink::Host host(*m_group, m_onion, words(), provider);
     m_board->setLinkHost(&host);
     codeEdit->setPlainText(host.code().toCode());
     connect(copy, &QPushButton::clicked, &dlg, [codeEdit] { QApplication::clipboard()->setText(codeEdit->toPlainText()); });

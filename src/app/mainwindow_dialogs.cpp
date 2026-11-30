@@ -238,7 +238,7 @@ void MainWindow::applySpelling()
         return;
     }
     m_spell->setLanguage(language);
-    for (const QString &word : m_settings.value("spelling/words").toStringList())
+    for (const QString &word : words())
         m_spell->addWord(word);
     m_input->setSpellChecker(m_spell.get());
 }

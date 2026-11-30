@@ -42,6 +42,11 @@ public:
     // Reprise de la configuration de la version à deux participants (clés contact/*)
     void migrateLegacy();
 
+    // Dictionnaire personnel du correcteur (commun à toutes les conversations, synchronisé entre nos postes).
+    // Coffre ouvert : chiffré (tableau JSON) ; sinon liste en clair, comme avant
+    static QStringList personalWords(const QSettings &settings);
+    static void setPersonalWords(QSettings &settings, const QStringList &words);
+
     QString nickname() const;
     void setNickname(const QString &nick, qint64 timestampMs = 0); // 0 : maintenant
     qint64 nicknameTime() const; // date du choix (synchronisé entre nos postes : le plus récent l'emporte)

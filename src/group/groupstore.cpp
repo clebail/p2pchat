@@ -85,7 +85,7 @@ GroupStore::GroupStore(QSettings &settings, const QString &conversation)
 bool GroupStore::isPrivateKey(const QString &key)
 {
     static const QRegularExpression re(QStringLiteral(
-        "^(identity/(seed|person)|contact/secret|nickname|avatar/image|keyring|verified|verifiedPersons"
+        "^(identity/(seed|person)|contact/secret|nickname|avatar/image|keyring|verified|verifiedPersons|spelling/words"
         "|self/conversations|(devices|avatars|unlinked)/[^/]+"
         "|(conversations/[^/]+/)?(group/(secret|previousSecrets|members|records|nameRecord|avatarRecord|departed)"
         "|firstSeen|name))$"));
@@ -110,6 +110,9 @@ void GroupStore::sealPrivate(QSettings &settings)
             settings.remove(from);
         }
     }
+    // Dictionnaire personnel : une liste, pas un texte
+    if (settings.contains("spelling/words") && !Vault::isSealed(settings.value("spelling/words")))
+        writeArray(settings, "spelling/words", QJsonArray::fromStringList(settings.value("spelling/words").toStringList()));
     for (const QString &key : settings.allKeys())
         if (isPrivateKey(key) && !Vault::isSealed(settings.value(key)))
             writePrivate(settings, key, settings.value(key).toByteArray());
@@ -124,6 +127,27 @@ void GroupStore::migrateLegacy()
     if (isValidOnion(onion))
         setMembers({{onion, m_settings.value("contact/nick").toString()}});
     m_settings.remove("contact");
+}
+
+QStringList GroupStore::personalWords(const QSettings &settings)
+{
+    const QVariant v = settings.value("spelling/words");
+    if (!Vault::isSealed(v))
+        return v.toStringList();
+    QStringList words;
+    for (const QJsonValue &w : readArray(settings, "spelling/words"))
+        words << w.toString();
+    return words;
+}
+
+void GroupStore::setPersonalWords(QSettings &settings, const QStringList &words)
+{
+    if (words.isEmpty())
+        settings.remove("spelling/words");
+    else if (Vault::current())
+        writeArray(settings, "spelling/words", QJsonArray::fromStringList(words));
+    else
+        settings.setValue("spelling/words", words);
 }
 
 QString GroupStore::nickname() const

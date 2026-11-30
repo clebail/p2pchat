@@ -244,7 +244,7 @@ private slots:
     void privateKeys()
     {
         for (const char *k : {"identity/seed", "identity/person", "group/secret", "contact/secret", "nickname",
-                              "avatar/image", "keyring", "verified", "verifiedPersons", "self/conversations",
+                              "avatar/image", "keyring", "verified", "verifiedPersons", "self/conversations", "spelling/words",
                               "devices/x.onion", "avatars/x.onion", "unlinked/x.onion", "firstSeen", "name",
                               "conversations/abc/group/secret", "conversations/abc/group/previousSecrets",
                               "conversations/abc/group/members", "conversations/abc/group/records",
@@ -283,6 +283,28 @@ private slots:
         QCOMPARE(g.name(), QString("Projet secret"));
         QCOMPARE(g.pinnedKey(a), QByteArray(32, 'p'));
         QCOMPARE(g.ownAvatar(), QByteArray("JPEG"));
+    }
+
+    void personalWordsAreSealed()
+    {
+        auto s = settings();
+        {
+            // avant le coffre : liste en clair, comme les versions précédentes
+            GroupStore::setPersonalWords(*s, {"Kyxar"});
+            QCOMPARE(GroupStore::personalWords(*s), QStringList({"Kyxar"}));
+            GroupStore::setPersonalWords(*s, {"Kyxar", "Corentinou"});
+            s->sync();
+            QVERIFY(rawFile().contains("Corentinou"));
+        }
+        FakeStore store;
+        QCOMPARE(open(*s, &store), Vault::Ready);
+        QCOMPARE(GroupStore::personalWords(*s), QStringList({"Kyxar", "Corentinou"}));
+        GroupStore::setPersonalWords(*s, {"Kyxar", "Corentinou", "Onionnet"});
+        s->sync();
+        const QByteArray raw = rawFile();
+        for (const char *word : {"Kyxar", "Corentinou", "Onionnet"})
+            QVERIFY2(!raw.contains(word), word);
+        QCOMPARE(GroupStore::personalWords(*s), QStringList({"Kyxar", "Corentinou", "Onionnet"}));
     }
 
     void onionNamesAreHidden()

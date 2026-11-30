@@ -317,7 +317,7 @@ conversation and in the members' status).
   Secret Service (GNOME Keyring, KWallet…) on Linux, DPAPI on Windows. Encrypted: the history, line by line; the
   attached files, piece by piece, stored under names that do not reveal their content; and in the configuration,
   the group secrets, the identity keys, and what tells who you talk to (nicknames, members, conversation names,
-  avatars, other members' keys and certificates). An existing history or configuration is encrypted on the first
+  avatars, other members' keys and certificates), and the personal dictionary. An existing history or configuration is encrypted on the first
   launch with a keychain, and existing files in the background. Without a keychain (for example a minimal Linux
   desktop), everything stays unencrypted, and P2P Chat says so once; it is encrypted as soon as a keychain is
   available. To open a file, P2P Chat hands an unencrypted copy to the application that opens it; these copies are
