@@ -225,6 +225,9 @@ private slots:
         QVERIFY(Attachment::decode(gif(Attachment::MaxGifFrames + 1)).isNull());
         QVERIFY(Attachment::decode(gif(2, 0, 2 * Attachment::MaxDimension + 1, 10)).isNull());
         QVERIFY(Attachment::decode(gif(2, 0, 65535, 65535)).isNull()); // 17 Go si décodé
+        // Dans les limites une à une, mais trop de pixels en tout (500 images de 3200 × 3200 : 20 Go en cache)
+        QVERIFY(Attachment::decode(gif(500, 0, 2 * Attachment::MaxDimension, 2 * Attachment::MaxDimension)).isNull());
+        QVERIFY(!Attachment::decode(gif(20, 0, 1000, 1000)).isNull()); // 20 Mpx : accepté
         // Image plus grande que l'écran annoncé : c'est la plus grande qui compte
         QByteArray oversized = gif(2);
         const int desc = int(oversized.indexOf("\x2c\x00\x00\x00\x00\x01\x00\x01\x00"));

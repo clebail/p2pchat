@@ -125,8 +125,13 @@ QJsonArray History::inventory(const Store &store, qint64 cutoff, int max)
     }
     std::sort(recent.begin(), recent.end(), std::greater<>());
     QJsonArray ids;
-    for (int i = 0; i < qMin(int(recent.size()), max); ++i)
+    qsizetype bytes = 0; // la trame doit rester sous sa taille maximale (256 Ko)
+    for (int i = 0; i < qMin(int(recent.size()), max); ++i) {
+        bytes += recent[i].second.size() + 3;
+        if (bytes > MaxInventoryBytes)
+            break;
         ids.append(recent[i].second);
+    }
     return ids;
 }
 

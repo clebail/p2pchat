@@ -410,7 +410,7 @@ void Conversation::appendMessage(const QJsonObject &msg, bool mine, GroupNode::T
         spans.append({m.start, m.length});
     const QString id = Protocol::Message::id(msg);
     ChatEntry e;
-    e.author = msg.value("n").toString().left(Protocol::MaxNickLength);
+    e.author = Protocol::cleanNick(msg.value("n").toString());
     // Écrit sur un autre de nos postes (postes liés, signature vérifiée) : de nous aussi, mais modifiable de là-bas
     const bool fromMe = mine || (trust == ChatEntry::Verified && m_store->isMyDevice(msg.value("a").toString()));
     if (!fromMe && trust == ChatEntry::Verified) { // le ✔ ne vaut que pour un message bien signé
@@ -504,7 +504,7 @@ bool Conversation::repliesToMe(const QJsonObject &msg) const
 
 QString Conversation::notificationTitle(const QJsonObject &msg) const
 {
-    const QString author = msg.value("n").toString().left(Protocol::MaxNickLength);
+    const QString author = Protocol::cleanNick(msg.value("n").toString());
     if (repliesToMe(msg))
         return tr("%1 vous a répondu").arg(author);
     if (mentionsMe(msg))
@@ -595,7 +595,7 @@ void Conversation::onMessageEdited(const QString &id)
     const bool forMe = !mine && (Mentions::mentions(found, m_store->nickname()) || repliesToMe(msg));
     m_view->applyEdit(id, text, latest->deleted, spans, forMe, by);
     if (id == m_previewId) {
-        const QString author = msg.value("n").toString().left(Protocol::MaxNickLength);
+        const QString author = Protocol::cleanNick(msg.value("n").toString());
         m_preview = mine ? tr("Vous : %1").arg(text) : tr("%1 : %2").arg(author, text);
         emit changed();
     }

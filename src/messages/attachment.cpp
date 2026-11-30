@@ -87,7 +87,8 @@ GifInfo gifInfo(const QByteArray &d)
 bool gifAcceptable(const GifInfo &g)
 {
     return g.valid && g.width > 0 && g.height > 0 && g.width <= 2 * Attachment::MaxDimension
-           && g.height <= 2 * Attachment::MaxDimension && g.frames <= Attachment::MaxGifFrames;
+           && g.height <= 2 * Attachment::MaxDimension && g.frames <= Attachment::MaxGifFrames
+           && qint64(g.frames) * g.width * g.height <= Attachment::MaxGifPixels;
 }
 
 } // namespace

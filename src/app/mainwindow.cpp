@@ -341,7 +341,8 @@ void MainWindow::updateConversationItem(Conversation *c)
     QFont f = m_convList->font();
     f.setBold(c->unread() > 0);
     item->setFont(f);
-    item->setToolTip(c->displayName());
+    // Infobulle : HTML si le texte en a l'air ; le nom (pseudos des membres) est donc échappé
+    item->setToolTip(QStringLiteral("<span>%1</span>").arg(c->displayName().toHtmlEscaped()));
     item->setIcon(c->avatarPixmap(ConvAvatarSide, devicePixelRatioF()));
 }
 

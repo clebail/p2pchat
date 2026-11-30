@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonValue>
 #include <QRegularExpression>
 
@@ -37,6 +38,18 @@ QStringList Protocol::missingFeatures(int peerVersion)
         if (peerVersion < f.first)
             missing << QCoreApplication::translate("Protocol", f.second);
     return missing;
+}
+
+QString Protocol::cleanNick(const QString &nick)
+{
+    QString out;
+    out.reserve(nick.size());
+    for (const QChar c : nick) {
+        const ushort u = c.unicode();
+        if (u >= 0x20 && !(u >= 0x7f && u <= 0x9f) && u != 0x2028 && u != 0x2029)
+            out += c;
+    }
+    return out.left(MaxNickLength);
 }
 
 bool Protocol::isValidOnion(const QString &s)
@@ -142,6 +155,13 @@ QJsonObject Protocol::Message::create(const QByteArray &identitySeed, const QStr
 bool Protocol::Message::verify(const QJsonObject &m, const QByteArray &authorKey)
 {
     return m.contains("s") && Ed25519::verify(authorKey, signingBytes(m), fromB64(m.value("s")));
+}
+
+bool Protocol::Message::wellFormed(const QJsonObject &m, qint64 nowMs)
+{
+    const QString i = id(m);
+    return !i.isEmpty() && i.size() <= MaxIdLength && timestamp(m) <= nowMs + MaxClockSkewMs
+           && QJsonDocument(m).toJson(QJsonDocument::Compact).size() <= MaxRecordBytes;
 }
 
 QString Protocol::Message::id(const QJsonObject &m)

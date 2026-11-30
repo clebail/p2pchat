@@ -243,7 +243,7 @@ void PeerConnection::handleFrame(const QByteArray &frame)
             fail(tr("protocole inattendu"));
             return;
         }
-        m_peerNick = o.value("n").toString().left(Protocol::MaxNickLength);
+        m_peerNick = Protocol::cleanNick(o.value("n").toString());
         if (m_peerNick.isEmpty())
             m_peerNick = tr("Correspondant");
         m_peerOnion = o.value("o").toString().left(70);
@@ -280,7 +280,12 @@ void PeerConnection::sendEncrypted(const QJsonObject &obj)
 {
     if (m_state != WaitHello && m_state != Ready)
         return;
-    sendFrame(m_channel.encrypt(QJsonDocument(obj).toJson(QJsonDocument::Compact)));
+    const QByteArray json = QJsonDocument(obj).toJson(QJsonDocument::Compact);
+    if (json.size() > int(MaxFrame) - 64) { // l'autre fermerait la connexion : rien d'envoyé
+        qWarning().noquote() << "[peer] trame trop grande, non envoyée :" << obj.value("t").toString();
+        return;
+    }
+    sendFrame(m_channel.encrypt(json));
 }
 
 void PeerConnection::sendBinary(quint8 type, const QByteArray &payload)

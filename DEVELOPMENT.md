@@ -118,7 +118,10 @@ on Linux (gcc, with a second pass under sanitizers), macOS (clang, Qt and OpenSS
 ## ⚙️ Internals worth knowing
 
 - **Protocol**: version 17. Messages, edits, reactions, avatars, conversation names, governance records,
-  device certificates and revocations are all signed records, relayed and synchronized like messages.
+  device certificates and revocations are all signed records, relayed and synchronized like messages. Every
+  received record is first checked for shape (`Protocol::Message::wellFormed`: id ≤ 64 characters, date at most
+  one day ahead, ≤ 240 KB) so that no member can make sync frames exceed the 256 KB limit; nicknames lose their
+  control characters (`Protocol::cleanNick`).
 - **File transfer**: a file is requested from up to 4 members at once, with two pieces in flight each to hide
   Tor's latency, rarest pieces first. The last pieces are also requested from idle sources, and a slow source is
   asked less often. Pieces travel in binary frames, without base64, and each one is checked against the author's

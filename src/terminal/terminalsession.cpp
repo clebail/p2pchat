@@ -1,5 +1,7 @@
 #include "terminalsession.h"
 
+#include "protocol.h"
+
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -36,7 +38,9 @@ QByteArray b64(const QByteArray &b)
 
 TerminalSession::TerminalSession(Role role, const QString &sid, const QString &peerOnion, const QString &peerNick,
                                  bool control, QObject *parent)
-    : QObject(parent), m_role(role), m_sid(sid), m_peerOnion(peerOnion), m_peerNick(peerNick), m_control(control)
+    // Pseudo sans caractères de contrôle : il part dans le titre, les avis et l'environnement du shell
+    : QObject(parent), m_role(role), m_sid(sid), m_peerOnion(peerOnion), m_peerNick(Protocol::cleanNick(peerNick)),
+      m_control(control)
 {
     m_connectTimeout.setSingleShot(true);
     m_connectTimeout.setInterval(20000);

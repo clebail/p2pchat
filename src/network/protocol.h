@@ -12,6 +12,9 @@
 namespace Protocol {
 
 constexpr int MaxNickLength = 40;
+// Pseudo reçu ou saisi : sans caractères de contrôle (affiché aussi dans un terminal : séquences d'échappement),
+// au plus MaxNickLength caractères
+QString cleanNick(const QString &nick);
 
 // Version annoncée dans le hello. 4 : identité Ed25519 ; 5 : citations (réponses) ; 6 : images ;
 // 7 : réactions (cf. reactions.h) ; 8 : GIF animés ; 9 : fichiers (cf. filestore.h) ;
@@ -58,6 +61,12 @@ QByteArray fromB64(const QJsonValue &v);
 // citation ou une image (le message reste authentique), mais pas la modifier ni en ajouter une.
 namespace Message {
 constexpr int MaxIdLength = 64;
+constexpr int MaxRecordBytes = 240 * 1024;              // message, réaction ou modification (JSON compact)
+constexpr qint64 MaxClockSkewMs = 24LL * 3600 * 1000;   // date dans le futur tolérée (horloges décalées)
+// Forme acceptable de tout enregistrement reçu (message, réaction, modification), avant toute vérification :
+// identifiant présent et court, date pas trop dans le futur, taille bornée. Sans cela, un membre pourrait faire
+// déborder les trames de synchronisation (inventaire, lots) et couper durablement le groupe.
+bool wellFormed(const QJsonObject &m, qint64 nowMs);
 // Ce que l'auteur signe dans "s" : identifiant, adresse, pseudo, texte et heure
 QByteArray signingBytes(const QJsonObject &m);
 // Ce que l'auteur signe dans "sr" : la même chose, plus le message cité

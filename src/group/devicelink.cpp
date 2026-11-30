@@ -232,7 +232,7 @@ void Guest::onReceived(const QJsonObject &o)
         const QByteArray seed = Protocol::fromB64(o.value("p"));
         if (seed.size() != 32)
             return fail(tr("réponse invalide du poste hôte"));
-        m_profile.nickname = o.value("n").toString().trimmed().left(Protocol::MaxNickLength);
+        m_profile.nickname = Protocol::cleanNick(o.value("n").toString()).trimmed();
         m_profile.avatar = Protocol::fromB64(o.value("a"));
         m_profile.avatarTime = qint64(o.value("at").toDouble());
         if (m_profile.avatar.size() > Avatar::MaxBytes || Avatar::decode(m_profile.avatar).isNull()

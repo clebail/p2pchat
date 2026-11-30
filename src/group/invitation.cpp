@@ -42,7 +42,7 @@ std::optional<Invitation> Invitation::fromCode(const QString &code)
     Invitation inv;
     inv.secret = Protocol::fromB64(o.value("k"));
     inv.onion = o.value("o").toString();
-    inv.nickname = o.value("n").toString().left(Protocol::MaxNickLength);
+    inv.nickname = Protocol::cleanNick(o.value("n").toString());
     inv.identityKey = Protocol::fromB64(o.value("i"));
     if (Protocol::isHexDigest(o.value("g").toString()))
         inv.groupId = o.value("g").toString();

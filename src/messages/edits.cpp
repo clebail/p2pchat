@@ -52,7 +52,8 @@ bool Edits::verify(const QJsonObject &r, const QByteArray &authorKey)
 {
     const QString text = r.value("ed").toString();
     const bool deleted = r.value("del").toBool();
-    return !target(r).isEmpty() && r.value("del").isBool() && text.size() <= MaxTextLength
+    return !target(r).isEmpty() && target(r).size() <= Protocol::Message::MaxIdLength && r.value("del").isBool()
+           && text.size() <= MaxTextLength
            && (deleted ? text.isEmpty() : !text.trimmed().isEmpty())
            && Ed25519::verify(authorKey, signingBytes(r), Protocol::fromB64(r.value("s")));
 }

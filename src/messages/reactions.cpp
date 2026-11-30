@@ -46,7 +46,8 @@ QString Reactions::target(const QJsonObject &r)
 
 bool Reactions::verify(const QJsonObject &r, const QByteArray &authorKey)
 {
-    return Allowed.contains(r.value("re").toString()) && !target(r).isEmpty() && r.value("on").isBool()
+    return Allowed.contains(r.value("re").toString()) && !target(r).isEmpty()
+           && target(r).size() <= Protocol::Message::MaxIdLength && r.value("on").isBool()
            && Ed25519::verify(authorKey, signingBytes(r), Protocol::fromB64(r.value("s")));
 }
 

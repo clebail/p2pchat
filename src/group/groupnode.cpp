@@ -263,8 +263,11 @@ void GroupNode::loadHistory()
             QFile::setPermissions(m_historyPath, QFile::ReadOwner | QFile::WriteOwner);
     }
     const qsizetype firstShown = qMax<qsizetype>(0, rows.size() - History::DisplayedRows);
+    const qint64 loadedAt = now();
     for (qsizetype i = 0; i < rows.size(); ++i) {
         const History::Row &row = rows[i];
+        if (!row.legacy && !Protocol::Message::wellFormed(row.msg, loadedAt))
+            continue; // reçu avant ce contrôle : ni affiché, ni resynchronisé
         if (Reactions::isReaction(row.msg)) {
             if (verifyReaction(row.msg, row.mine))
                 acceptReaction(row.msg, row.mine, false);
@@ -733,7 +736,7 @@ void GroupNode::receiveSync(PeerConnection *from, const QJsonArray &messages)
     for (const QJsonValue &v : messages) {
         const QJsonObject m = v.toObject();
         const QString id = Protocol::Message::id(m);
-        if (id.isEmpty() || m_store.contains(id) || Protocol::Message::timestamp(m) < cutoff)
+        if (!Protocol::Message::wellFormed(m, now()) || m_store.contains(id) || Protocol::Message::timestamp(m) < cutoff)
             continue;
         const bool mine = !m_ownOnion.isEmpty() && m.value("a").toString() == m_ownOnion;
         if (Reactions::isReaction(m)) {
@@ -785,13 +788,13 @@ void GroupNode::onReceived(PeerConnection *c, const QJsonObject &o)
         receiveSync(c, o.value("m").toArray());
     } else if (type == "react") {
         const QString id = Protocol::Message::id(o);
-        if (id.isEmpty() || m_store.contains(id) || !verifyReaction(o, false))
+        if (!Protocol::Message::wellFormed(o, now()) || m_store.contains(id) || !verifyReaction(o, false))
             return;
         acceptReaction(o, false, true);
         broadcast(o, c, Reactions::Version); // relais, comme les messages
     } else if (type == "edit") {
         const QString id = Protocol::Message::id(o);
-        if (id.isEmpty() || m_store.contains(id) || !Edits::verify(o, authorKey(o, false)))
+        if (!Protocol::Message::wellFormed(o, now()) || m_store.contains(id) || !Edits::verify(o, authorKey(o, false)))
             return;
         acceptEdit(o, false, true);
         broadcast(o, c, Edits::Version); // relais, comme les messages
@@ -885,14 +888,14 @@ void GroupNode::onPresence(PeerConnection *c, const QJsonObject &o)
 void GroupNode::onChatMessage(PeerConnection *c, const QJsonObject &o)
 {
     const QString id = Protocol::Message::id(o);
-    if (id.isEmpty() || m_seenIds.contains(id) || m_store.contains(id))
+    if (!Protocol::Message::wellFormed(o, now()) || m_seenIds.contains(id) || m_store.contains(id))
         return;
     if (m_seenIds.size() > MaxSeenIds)
         m_seenIds.clear();
     m_seenIds.insert(id);
 
     if (verify(o, false) != Trust::Verified) {
-        emit invalidMessage(o.value("n").toString().left(Protocol::MaxNickLength));
+        emit invalidMessage(Protocol::cleanNick(o.value("n").toString()));
         return;
     }
     addMessage(o, false, Trust::Verified, true);

@@ -385,6 +385,7 @@ void MainWindow::showMembers()
     list->setIconSize(QSize(28, 28));
     lay->addWidget(list);
     auto *info = new QLabel(&dlg);
+    info->setTextFormat(Qt::PlainText); // pseudos des administrateurs : jamais lus comme du HTML
     info->setWordWrap(true);
     lay->addWidget(info);
     auto *buttons = new QHBoxLayout;

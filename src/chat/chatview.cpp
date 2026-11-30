@@ -284,7 +284,8 @@ QPixmap ChatView::animationFrame(const ChatEntry &e) const
         a.buffer->setData(e.imageData);
         a.buffer->open(QIODevice::ReadOnly);
         a.movie = new QMovie(a.buffer, "gif");
-        a.movie->setCacheMode(QMovie::CacheAll); // GIF ≤ 150 Ko : peu d'images
+        // Pas de cache : chaque image est décodée à la taille de l'écran logique du GIF (cf. MaxGifPixels)
+        a.movie->setCacheMode(QMovie::CacheNone);
         const QString id = e.id;
         connect(a.movie, &QMovie::frameChanged, self, [self, id] {
             const int row = self->m_model->rowOf(id);

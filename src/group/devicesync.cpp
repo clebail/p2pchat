@@ -124,7 +124,7 @@ void Engine::apply(const QString &from, const QJsonObject &state)
 
     // Profil : le plus récent l'emporte ; le dictionnaire est réuni
     bool nickChanged = false, avatarChanged = false;
-    const QString nick = state.value("n").toString().trimmed().left(Protocol::MaxNickLength);
+    const QString nick = Protocol::cleanNick(state.value("n").toString()).trimmed();
     const qint64 nickTime = qint64(state.value("nt").toDouble());
     if (!nick.isEmpty() && nickTime > m_identity.nicknameTime()) {
         nickChanged = nick != m_identity.nickname();

@@ -54,6 +54,15 @@ private slots:
         QCOMPARE(Protocol::missingFeatures(15), QStringList({v16}));
     }
 
+    void nicknamesLoseControlCharacters()
+    {
+        QCOMPARE(cleanNick(QString("Alice\x1b]52;c;aGk=\x07")), QString("Alice]52;c;aGk="));
+        QCOMPARE(cleanNick(QString("a") + QChar(0) + "PATH=x"), QString("aPATH=x"));
+        QCOMPARE(cleanNick(QString("b") + QChar(0x9b) + "c" + QChar(0x2028)), QString("bc"));
+        QCOMPARE(cleanNick("Élodie ✨"), QString("Élodie ✨"));
+        QCOMPARE(cleanNick(QString(100, 'n')).size(), MaxNickLength);
+    }
+
     void base64()
     {
         const QByteArray raw("\xfb\xff\x00\x01", 4);

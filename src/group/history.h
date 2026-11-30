@@ -15,6 +15,7 @@ namespace History {
 constexpr qint64 SyncWindowMs = 30LL * 24 * 3600 * 1000; // historique synchronisé : 30 jours
 constexpr qint64 NewMemberMarginMs = 3600LL * 1000;      // marge d'horloge pour un nouveau membre
 constexpr int MaxInventory = 4000;                       // identifiants annoncés au plus
+constexpr int MaxInventoryBytes = 200 * 1024;            // et pas plus que cela (trame max : 256 Ko)
 constexpr int MaxSyncBatchBytes = 150 * 1024;            // taille d'un lot (trame max : 256 Ko)
 constexpr int DisplayedRows = 500;                       // messages affichés au démarrage
 

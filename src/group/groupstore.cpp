@@ -157,7 +157,7 @@ QString GroupStore::nickname() const
 
 void GroupStore::setNickname(const QString &nick, qint64 timestampMs)
 {
-    writePrivate(m_settings, "nickname", nick.left(Protocol::MaxNickLength).toUtf8());
+    writePrivate(m_settings, "nickname", Protocol::cleanNick(nick).toUtf8());
     m_settings.setValue("nicknameTime", timestampMs > 0 ? timestampMs : QDateTime::currentMSecsSinceEpoch());
 }
 
@@ -401,7 +401,7 @@ bool GroupStore::mergeMember(const QString &onion, const QString &nick, const QS
 {
     if (!isValidOnion(onion) || onion == ownOnion)
         return false;
-    const QString name = nick.left(Protocol::MaxNickLength);
+    const QString name = Protocol::cleanNick(nick);
     QList<Member> list = members();
     for (Member &m : list) {
         if (m.onion == onion) {

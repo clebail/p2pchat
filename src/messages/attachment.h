@@ -17,6 +17,8 @@ constexpr int MaxDecodedSide = 8192;      // image choisie ou déposée : au-del
 constexpr qint64 MaxFileBytes = 30 << 20; // fichier choisi ou déposé
 constexpr int ThumbnailSide = 480;        // image gardée pour l'affichage dans la liste
 constexpr int MaxGifFrames = 500;         // GIF animé : au-delà, refusé (décodage trop coûteux)
+// Et pas plus de pixels en tout (images × écran logique) : Qt décode chaque image à la taille de l'écran
+constexpr qint64 MaxGifPixels = 100'000'000;
 
 // Pièce jointe prête à partir
 struct Prepared

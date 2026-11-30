@@ -352,6 +352,35 @@ private slots:
         QCOMPARE(countId(a.added, Protocol::Message::id(forged)), 0);
     }
 
+    void malformedRecordsAreRefused()
+    {
+        mesh();
+        Peer &a = peer('a'), &b = peer('b');
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        // Bien signés par B, mais de forme inacceptable : ils feraient déborder les trames de synchronisation
+        auto signedBy = [&](QJsonObject m) {
+            m.insert("s", Protocol::toB64(Ed25519::sign(b.store->identitySeed(), Protocol::Message::signingBytes(m))));
+            return m;
+        };
+        QJsonObject longId = Protocol::Message::create(b.store->identitySeed(), b.onion, b.nick, "id", now);
+        longId.insert("id", QString(Protocol::Message::MaxIdLength + 1, 'f'));
+        const QJsonObject future = Protocol::Message::create(b.store->identitySeed(), b.onion, b.nick, "futur",
+                                                             now + 3 * Protocol::Message::MaxClockSkewMs);
+        const QJsonObject huge = Protocol::Message::create(b.store->identitySeed(), b.onion, b.nick,
+                                                           QString(Protocol::Message::MaxRecordBytes, 'x'), now);
+        b.node->sendTo(a.onion, signedBy(longId));
+        b.node->sendTo(a.onion, future);
+        b.node->sendTo(a.onion, huge);
+        b.node->sendTo(a.onion, {{"t", "sync"}, {"m", QJsonArray{signedBy(longId), future}}});
+        // Un message normal passe ensuite : la connexion tient
+        const QString ok = Protocol::Message::id(b.node->sendMessage("Toujours là"));
+        QTRY_COMPARE(countId(a.added, ok), 1);
+        QVERIFY(a.node->isConnected(b.onion));
+        QCOMPARE(countId(a.added, Protocol::Message::id(longId)), 0);
+        QCOMPARE(countId(a.added, Protocol::Message::id(future)), 0);
+        QCOMPARE(countId(a.added, Protocol::Message::id(huge)), 0);
+    }
+
     void impostorIsRejected()
     {
         Peer &a = peer('a'), &b = peer('b');
