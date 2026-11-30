@@ -310,20 +310,43 @@ QString Conversation::subtitleToolTip() const
 
 // ---------------------------------------------------------------- Non-lus et notifications
 
-void Conversation::addUnread(int count, qint64 firstTs)
+void Conversation::addUnread(const QStringList &ids, qint64 firstTs)
 {
     m_view->markUnread(QDateTime::fromMSecsSinceEpoch(firstTs));
-    m_unread += count;
+    m_unread += ids;
     emit changed();
 }
 
 void Conversation::markRead()
 {
     m_view->revealUnreadMarker();
-    if (m_unread == 0)
+    if (m_unread.isEmpty())
         return;
-    m_unread = 0;
+    const QStringList ids = m_unread;
+    m_unread.clear();
     emit changed();
+    markSeen(ids);
+}
+
+void Conversation::markSeen(const QStringList &ids)
+{
+    if (!m_store->addReadMessages(ids, QDateTime::currentMSecsSinceEpoch()).isEmpty())
+        emit read();
+}
+
+bool Conversation::markReadElsewhere(const QStringList &ids)
+{
+    if (m_store->addReadMessages(ids, QDateTime::currentMSecsSinceEpoch()).isEmpty())
+        return false;
+    const int before = int(m_unread.size());
+    for (const QString &id : ids)
+        m_unread.removeAll(id);
+    if (int(m_unread.size()) != before) {
+        if (m_unread.isEmpty())
+            m_view->clearUnreadMarker(); // tout lu là-bas
+        emit changed();
+    }
+    return true;
 }
 
 bool Conversation::notificationsAllowed(bool forMe, qint64 pausedUntil, qint64 nowMs) const
@@ -408,11 +431,14 @@ void Conversation::appendMessage(const QJsonObject &msg, bool mine, GroupNode::T
 
 void Conversation::onMessagesReceived(const QList<QJsonObject> &received, bool catchUp)
 {
-    // Écrits sur un autre de nos postes : rien à signaler
+    // Écrits sur un autre de nos postes, ou déjà lus sur l'un d'eux : rien à signaler
     QList<QJsonObject> messages;
+    QStringList ids;
     for (const QJsonObject &m : received)
-        if (!m_store->isMyDevice(m.value("a").toString()))
+        if (!m_store->isMyDevice(m.value("a").toString()) && !m_store->isRead(Protocol::Message::id(m))) {
             messages << m;
+            ids << Protocol::Message::id(m);
+        }
     if (messages.isEmpty())
         return;
     int mentioned = 0;
@@ -424,10 +450,10 @@ void Conversation::onMessagesReceived(const QList<QJsonObject> &received, bool c
     }
     const int count = int(messages.size());
     if (count == 1 || !catchUp)
-        emit messagesArrived(count, notificationTitle(messages.last()), notificationBody(messages.last()), firstTs,
-                     mentioned > 0);
+        emit messagesArrived(ids, notificationTitle(messages.last()), notificationBody(messages.last()), firstTs,
+                             mentioned > 0);
     else
-        emit messagesArrived(count, tr("P2P Chat"),
+        emit messagesArrived(ids, tr("P2P Chat"),
                      tr("%n message(s) reçu(s) pendant votre absence", nullptr, count)
                          + (mentioned ? tr(", dont %n pour vous", nullptr, mentioned) : QString()),
                      firstTs, mentioned > 0);

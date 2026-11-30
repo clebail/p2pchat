@@ -523,6 +523,57 @@ void GroupStore::setClearedBefore(qint64 ms)
     m_settings.setValue(key("history/clearedBefore"), ms);
 }
 
+namespace {
+
+// Messages lus encore retenus, du plus récent au plus ancien (cf. GroupStore::readMessages)
+QStringList recentRead(const QJsonObject &read, qint64 nowMs)
+{
+    QList<QPair<qint64, QString>> recent;
+    const qint64 oldest = nowMs - qint64(GroupStore::ReadMessagesDays) * 24 * 3600 * 1000;
+    for (auto it = read.constBegin(); it != read.constEnd(); ++it) {
+        const qint64 ts = qint64(it.value().toDouble());
+        if (ts >= oldest)
+            recent.append({ts, it.key()});
+    }
+    std::sort(recent.begin(), recent.end(), [](const auto &x, const auto &y) {
+        return x.first != y.first ? x.first > y.first : x.second < y.second;
+    });
+    QStringList out;
+    for (int i = 0; i < recent.size() && i < GroupStore::MaxReadMessages; ++i)
+        out << recent.at(i).second;
+    return out;
+}
+
+} // namespace
+
+QStringList GroupStore::readMessages(qint64 nowMs) const
+{
+    return recentRead(readObject(m_settings, key("read")), nowMs);
+}
+
+bool GroupStore::isRead(const QString &id) const
+{
+    return !id.isEmpty() && readObject(m_settings, key("read")).contains(id);
+}
+
+QStringList GroupStore::addReadMessages(const QStringList &ids, qint64 nowMs)
+{
+    QJsonObject read = readObject(m_settings, key("read"));
+    QStringList added;
+    for (const QString &id : ids)
+        if (!id.isEmpty() && id.size() <= Protocol::Message::MaxIdLength && !read.contains(id) && !added.contains(id)) {
+            added << id;
+            read.insert(id, double(nowMs));
+        }
+    if (added.isEmpty())
+        return added;
+    QJsonObject kept; // les plus récents seulement
+    for (const QString &id : recentRead(read, nowMs))
+        kept.insert(id, read.value(id));
+    writeObject(m_settings, key("read"), kept);
+    return added;
+}
+
 QString GroupStore::name() const
 {
     return QString::fromUtf8(readPrivate(m_settings, key("name")));

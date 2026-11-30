@@ -1531,6 +1531,18 @@ private:
             left << g;
         }
         QStringList words() const override { return wordList; }
+        QHash<QString, QStringList> read; // lus, par conversation
+        QStringList readMessages(const QString &g) const override { return read.value(g); }
+        bool markReadElsewhere(const QString &g, const QStringList &ids) override
+        {
+            bool added = false;
+            for (const QString &id : ids)
+                if (!read[g].contains(id)) {
+                    read[g] << id;
+                    added = true;
+                }
+            return added;
+        }
         void profileChanged(bool nickname, bool avatar, const QStringList &newWords) override
         {
             nickChanges += nickname ? 1 : 0;
@@ -1568,6 +1580,16 @@ private slots:
         QTRY_VERIFY(he.wordList.contains("Kyxar")); // dictionnaires réunis
         QTRY_VERIFY(ha.wordList.contains("Tor"));
         QCOMPARE(ha.joined.size(), 0);
+
+        // Messages lus : réunis, pour les conversations communes seulement
+        ha.read.insert(g1, {"m1", "m2"});
+        he.read.insert(g1, {"m3"});
+        he.read.insert(g2, {"m9"}); // pas une conversation de a
+        ea.publish();
+        QTRY_COMPARE(he.read.value(g1), QStringList({"m3", "m1", "m2"}));
+        ee.publish();
+        QTRY_COMPARE(ha.read.value(g1), QStringList({"m1", "m2", "m3"}));
+        QVERIFY(!ha.read.contains(g2));
 
         // Pseudo et avatar : le plus récent l'emporte
         const qint64 later = QDateTime::currentMSecsSinceEpoch() + 1000;

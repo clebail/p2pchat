@@ -23,7 +23,8 @@ constexpr int MaxNickLength = 40;
 // 14 : avatars des membres (cf. avatar.h)
 // 15 : avatar des conversations
 // 16 : postes liés (une personne, plusieurs postes ; cf. person.h)
-constexpr int Version = 16;
+// 17 : messages lus synchronisés entre nos postes (cf. devicesync.h ; sans effet pour les autres membres)
+constexpr int Version = 17;
 constexpr int FilesVersion = 9;
 constexpr int BinaryVersion = 10;
 // Types de trames binaires (cf. PeerConnection::sendBinary)

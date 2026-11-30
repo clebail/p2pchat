@@ -45,8 +45,9 @@ device that has already introduced itself under its own identity can no longer b
 After that, linked devices stay in sync through a hidden group that connects only that person's devices:
 nickname, avatar and dictionary (the most recent wins, dictionaries are merged), conversations joined (on one
 device, then on all) and left (on one device, so on all). A device that administers a conversation makes the
-person's other devices administrators too, once each: removing that role later is respected. Unread messages are
-not synchronized.
+person's other devices administrators too, once each: removing that role later is respected. Messages read on
+one device are read on all: they leave the unread count, and if they arrive later on another device, it neither
+counts nor notifies them.
 
 ⋮ → *My devices* → *Linked devices…* lists the person's other devices; *Unlink…* removes one for good: it is no
 longer recognized as that person, neither by their other devices nor by the members of their conversations, is

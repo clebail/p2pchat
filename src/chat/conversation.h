@@ -55,10 +55,13 @@ public:
     QPixmap avatarPixmap(int side, qreal ratio) const;
     QStringList mentionNames() const; // pseudos reconnus dans les « @… » (membres, nous, « tous »)
 
-    // ---- Non-lus (la fenêtre décide quand en ajouter : conversation cachée ou fenêtre en arrière-plan)
-    int unread() const { return m_unread; }
-    void addUnread(int count, qint64 firstTs); // séparateur « Nouveaux messages » à partir de firstTs
-    void markRead();                            // retour sur la conversation
+    // ---- Non-lus (la fenêtre décide quand en ajouter : conversation cachée ou fenêtre en arrière-plan).
+    // Les messages lus ici le sont sur nos autres postes, et inversement (cf. devicesync.h) : lus est émis.
+    int unread() const { return int(m_unread.size()); }
+    void addUnread(const QStringList &ids, qint64 firstTs); // séparateur « Nouveaux messages » à partir de firstTs
+    void markRead();                                        // retour sur la conversation
+    void markSeen(const QStringList &ids);                  // arrivés sous nos yeux : lus aussitôt
+    bool markReadElsewhere(const QStringList &ids);         // lus sur un autre de nos postes ; true : du nouveau
     QString draft; // texte en cours d'écriture quand on change de conversation
 
     void appendSystem(const QString &text);
@@ -69,8 +72,11 @@ public:
 
 signals:
     void changed(); // nom, aperçu, non-lus, membres, connexions : colonne et en-tête à redessiner
-    // Messages reçus : de quoi notifier (count > 1 : rattrapage groupé)
-    void messagesArrived(int count, const QString &title, const QString &text, qint64 firstTs, bool forMe);
+    // Messages reçus (ids : leurs identifiants ; plusieurs : rattrapage groupé), sauf ceux déjà lus sur un autre
+    // de nos postes : de quoi notifier
+    void messagesArrived(const QStringList &ids, const QString &title, const QString &text, qint64 firstTs,
+                         bool forMe);
+    void read(); // des messages ont été lus ici : nos autres postes sont à prévenir
     void excludedFromGroup(const QString &byNick);
     void avatarChanged(const QString &onion); // reçu par cette conversation : les autres oublient l'ancien
     void directInvitation(const QString &fromNick, const Invitation &invitation, const QString &name);
@@ -100,7 +106,7 @@ private:
     std::unique_ptr<GroupStore> m_store;
     std::unique_ptr<GroupNode> m_node;
     QPointer<ChatView> m_view; // sans parent : rangée ensuite dans la fenêtre, supprimée avec nous
-    int m_unread = 0;
+    QStringList m_unread; // identifiants des messages non lus
     QString m_preview, m_previewId; // dernier message affiché, et son identifiant
     QString m_knownName;
     mutable QHash<QString, QImage> m_avatars; // décodés (image nulle : pas d'avatar)

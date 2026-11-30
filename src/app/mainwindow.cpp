@@ -188,9 +188,13 @@ Conversation *MainWindow::openConversation(const QString &id)
 
     connect(c, &Conversation::changed, this, [this, c] { onConversationChanged(c); });
     connect(c, &Conversation::messagesArrived, this,
-            [this, c](int count, const QString &title, const QString &text, qint64 firstTs, bool forMe) {
-                onMessagesArrived(c, count, title, text, firstTs, forMe);
+            [this, c](const QStringList &ids, const QString &title, const QString &text, qint64 firstTs, bool forMe) {
+                onMessagesArrived(c, ids, title, text, firstTs, forMe);
             });
+    connect(c, &Conversation::read, this, [this] {
+        if (m_syncRead && hasOtherDevices())
+            m_syncRead->start();
+    });
     connect(c, &Conversation::avatarChanged, this, [this](const QString &onion) {
         for (const auto &other : m_convs) // commun à toutes les conversations
             other->forgetAvatar(onion);
@@ -823,12 +827,14 @@ void MainWindow::reconnectNow()
 
 // ---------------------------------------------------------------- Notifications
 
-void MainWindow::onMessagesArrived(Conversation *c, int count, const QString &title, const QString &text,
-                                   qint64 firstTs, bool forMe)
+void MainWindow::onMessagesArrived(Conversation *c, const QStringList &ids, const QString &title,
+                                   const QString &text, qint64 firstTs, bool forMe)
 {
-    if (c == m_shown && isVisible() && isActiveWindow())
-        return; // sous les yeux
-    c->addUnread(count, firstTs); // compteur et pastille : toujours à jour
+    if (c == m_shown && isVisible() && isActiveWindow()) {
+        c->markSeen(ids); // sous les yeux : lus, aussi pour nos autres postes
+        return;
+    }
+    c->addUnread(ids, firstTs); // compteur et pastille : toujours à jour
     m_lastNotified = c->id();
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (!c->notificationsAllowed(forMe, m_settings.value("notify/pausedUntil").toLongLong(), now))

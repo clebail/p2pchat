@@ -232,7 +232,7 @@ private slots:
 
         b.conv->node().sendMessage("Bonjour à tous");
         QTRY_COMPARE(arrived.count(), 1);
-        QCOMPARE(arrived.last().at(0).toInt(), 1);
+        QCOMPARE(arrived.last().at(0).toStringList().size(), 1);
         QCOMPARE(arrived.last().at(1).toString(), b.nick); // titre : l'auteur
         QCOMPARE(arrived.last().at(2).toString(), QString("Bonjour à tous"));
         QCOMPARE(arrived.last().at(4).toBool(), false); // pas pour nous en particulier
@@ -304,14 +304,21 @@ private slots:
     {
         Person &a = person('a');
         QSignalSpy changed(a.conv.get(), &Conversation::changed);
-        a.conv->addUnread(3, QDateTime::currentMSecsSinceEpoch());
+        QSignalSpy read(a.conv.get(), &Conversation::read);
+        a.conv->addUnread({"m1", "m2", "m3"}, QDateTime::currentMSecsSinceEpoch());
         QCOMPARE(a.conv->unread(), 3);
         QCOMPARE(changed.count(), 1);
         a.conv->markRead();
         QCOMPARE(a.conv->unread(), 0);
         QCOMPARE(changed.count(), 2);
+        QCOMPARE(read.count(), 1); // à dire à nos autres postes
+        QVERIFY(a.conv->store().isRead("m2"));
         a.conv->markRead(); // déjà lu : rien de neuf
         QCOMPARE(changed.count(), 2);
+        QCOMPARE(read.count(), 1);
+        a.conv->markSeen({"m4"}); // arrivé sous nos yeux
+        QCOMPARE(read.count(), 2);
+        QVERIFY(a.conv->store().isRead("m4"));
 
         // Réglage propre à la conversation ; pause commune
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -320,6 +327,37 @@ private slots:
         QVERIFY(!a.conv->notificationsAllowed(false, 0, now));
         QVERIFY(a.conv->notificationsAllowed(true, 0, now));
         QVERIFY(!a.conv->notificationsAllowed(true, now + 60000, now));
+    }
+
+    void readOnAnotherDevice()
+    {
+        Person &a = person('a');
+        const QString other(QStringLiteral("b").repeated(56) + ".onion");
+        QSignalSpy arrived(a.conv.get(), &Conversation::messagesArrived);
+        QSignalSpy read(a.conv.get(), &Conversation::read);
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        auto message = [&](const QString &id) {
+            return QJsonObject{{"t", "msg"}, {"id", id}, {"a", other}, {"n", "Bob"}, {"x", "Salut"}, {"ts", double(now)}};
+        };
+        emit a.conv->node().messagesReceived({message("r1"), message("r2"), message("r3")}, true);
+        QCOMPARE(arrived.count(), 1);
+        QCOMPARE(arrived.last().at(0).toStringList(), QStringList({"r1", "r2", "r3"}));
+        a.conv->addUnread({"r1", "r2", "r3"}, now);
+
+        // Lus en partie sur un autre poste : retirés des non-lus, sans rien renvoyer à nos postes
+        QVERIFY(a.conv->markReadElsewhere({"r1", "r2", "x9"}));
+        QCOMPARE(a.conv->unread(), 1);
+        QVERIFY(!a.conv->markReadElsewhere({"r1"})); // déjà su
+        QCOMPARE(read.count(), 0);
+        QVERIFY(a.conv->markReadElsewhere({"r3"}));
+        QCOMPARE(a.conv->unread(), 0);
+
+        // Arrivé ici après avoir été lu là-bas : ni compté, ni notifié
+        emit a.conv->node().messagesReceived({message("x9")}, false);
+        QCOMPARE(arrived.count(), 1);
+        emit a.conv->node().messagesReceived({message("x9"), message("r4")}, true);
+        QCOMPARE(arrived.count(), 2);
+        QCOMPARE(arrived.last().at(0).toStringList(), QStringList({"r4"}));
     }
 
     void subtitleFollowsPresenceAndTyping()

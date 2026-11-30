@@ -17,8 +17,10 @@ class GroupStore;
 // état (le plus récent l'emporte, élément par élément) :
 //   {"t":"self-state", "n"/"nt" (pseudo et date), "a"/"at" (avatar et date), "w" (dictionnaire personnel : réuni),
 //    "c":[{"g" (identifiant du groupe), "in" (membre ou parti), "ts", "n" (nom donné ici), "c" (code pour nous
-//    rejoindre, préparé pour ce poste : historique partagé)}]}
-// Une conversation rejointe sur un poste l'est sur tous ; quittée sur un poste, elle l'est sur tous. Seules les
+//    rejoindre, préparé pour ce poste : historique partagé), "r" (identifiants des messages lus récemment, cf.
+//    GroupStore::readMessages ; ajouté en version 17, ignoré avant)}]}
+// Une conversation rejointe sur un poste l'est sur tous ; quittée sur un poste, elle l'est sur tous. Un message lu
+// sur un poste l'est sur tous (lus réunis) ; arrivé après, il n'y est ni compté ni notifié. Seules les
 // conversations avec gouvernance (identifiant de groupe) sont synchronisées.
 namespace DeviceSync {
 
@@ -37,6 +39,9 @@ public:
     virtual bool joinConversation(const Invitation &invitation, const QString &name) = 0;
     virtual void leaveConversation(const QString &groupId) = 0;
     virtual QStringList words() const = 0;
+    virtual QStringList readMessages(const QString &groupId) const = 0; // lus récemment, ici ou ailleurs
+    // Lus sur un autre de nos postes : à retirer des non-lus (true : il y en avait de nouveaux)
+    virtual bool markReadElsewhere(const QString &groupId, const QStringList &ids) = 0;
     // Reçus d'un autre de nos postes (déjà enregistrés pour le pseudo et l'avatar) : à annoncer, à afficher
     virtual void profileChanged(bool nickname, bool avatar, const QStringList &newWords) = 0;
 };

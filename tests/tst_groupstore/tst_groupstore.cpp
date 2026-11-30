@@ -358,6 +358,23 @@ private slots:
 
     // ---------------------------------------------------------------- Plusieurs conversations
 
+    void readMessagesKeepOnlyRecent()
+    {
+        GroupStore gx(*m_settings, "lus-x"), gy(*m_settings, "lus-y");
+        const qint64 day = 24 * 3600 * 1000LL, now = 100 * day;
+        QCOMPARE(gx.addReadMessages({"a", "b", "a", "", QString(65, 'z')}, now - 20 * day), QStringList({"a", "b"}));
+        QCOMPARE(gx.addReadMessages({"b", "c"}, now), QStringList({"c"}));
+        QCOMPARE(gx.readMessages(now), QStringList({"c"})); // a et b : plus de 14 jours, oubliés
+        QVERIFY(gx.isRead("c") && !gx.isRead("a") && !gy.isRead("c")); // propre à la conversation
+        QStringList many;
+        for (int i = 0; i < GroupStore::MaxReadMessages + 10; ++i)
+            many << QString("m%1").arg(i, 3, 10, QLatin1Char('0'));
+        gx.addReadMessages(many, now + 1);
+        QCOMPARE(gx.readMessages(now + 1).size(), GroupStore::MaxReadMessages);
+        QVERIFY(!gx.isRead("a")); // oubliés : les plus anciens
+        QVERIFY(!gx.isRead("c"));
+    }
+
     void conversationsAreSeparate()
     {
         Conversations convs(*m_settings, m_dir.filePath(QString("data%1").arg(m_counter)));

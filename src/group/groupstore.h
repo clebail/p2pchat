@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 class QSettings;
 
@@ -148,6 +149,14 @@ public:
     // Historique vidé localement : rien d'antérieur n'est affiché ni re-téléchargé
     qint64 clearedBefore() const;
     void setClearedBefore(qint64 ms);
+
+    // Messages lus récemment (identifiants), ici ou sur un autre de nos postes : synchronisés entre nos postes
+    // (cf. devicesync.h). Les plus récents seulement, MaxReadMessages au plus, ReadMessagesDays jours au plus.
+    static constexpr int MaxReadMessages = 100;
+    static constexpr int ReadMessagesDays = 14;
+    QStringList readMessages(qint64 nowMs) const; // du plus récent au plus ancien
+    bool isRead(const QString &id) const;
+    QStringList addReadMessages(const QStringList &ids, qint64 nowMs); // ceux qui ne l'étaient pas encore
 
 private:
     QString key(const QString &name) const { return m_prefix + name; } // clé propre à la conversation

@@ -83,6 +83,9 @@ QJsonObject Engine::stateFor(const QString &onion)
             c.insert("n", m_hooks.localName(it.key()));
             if (const auto inv = m_hooks.invitationFor(it.key(), onion, key))
                 c.insert("c", inv->toCode());
+            const QStringList read = m_hooks.readMessages(it.key());
+            if (!read.isEmpty())
+                c.insert("r", QJsonArray::fromStringList(read));
         }
         convs.append(c);
     }
@@ -135,9 +138,23 @@ void Engine::apply(const QString &from, const QJsonObject &state)
         changed = changed || !newWords.isEmpty();
     }
 
+    // Messages lus sur ce poste : lus ici aussi
+    const QJsonArray convs = state.value("c").toArray();
+    for (int i = 0; i < convs.size() && i < MaxConversations; ++i) {
+        const QJsonObject c = convs.at(i).toObject();
+        const QString g = c.value("g").toString();
+        const QJsonArray r = c.value("r").toArray();
+        if (r.isEmpty() || !Protocol::isHexDigest(g) || !m_hooks.joinedGroups().contains(g))
+            continue;
+        QStringList ids;
+        for (int j = 0; j < r.size() && j < GroupStore::MaxReadMessages; ++j)
+            ids << r.at(j).toString();
+        if (m_hooks.markReadElsewhere(g, ids))
+            changed = true;
+    }
+
     // Conversations : rejointes ou quittées, la décision la plus récente l'emporte
     QJsonObject records = m_identity.syncedConversations();
-    const QJsonArray convs = state.value("c").toArray();
     for (int i = 0; i < convs.size() && i < MaxConversations; ++i) {
         const QJsonObject c = convs.at(i).toObject();
         const QString g = c.value("g").toString();

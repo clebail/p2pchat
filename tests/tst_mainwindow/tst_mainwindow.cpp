@@ -146,7 +146,7 @@ private slots:
         QVERIFY(action(devices, "Lier ce poste à mon compte…")->isEnabled());
         QSettings().setValue("identity/personAnnounced", true);
         emit devices->aboutToShow();
-        QVERIFY(!action(devices, "Lier ce poste à mon compte…")->isEnabled());
+        QVERIFY(action(devices, "Lier ce poste à mon compte…")->isEnabled()); // explique pourquoi c'est impossible
         QSettings().remove("identity/personAnnounced");
     }
 

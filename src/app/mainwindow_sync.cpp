@@ -9,6 +9,7 @@
 #include "spellchecker.h"
 #include "switchboard.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QTimer>
@@ -34,6 +35,10 @@ void MainWindow::setupDeviceSync()
     m_syncCheck->setSingleShot(true);
     m_syncCheck->setInterval(2000);
     connect(m_syncCheck, &QTimer::timeout, this, [this] { m_sync->checkJoined(); });
+    m_syncRead = new QTimer(this);
+    m_syncRead->setSingleShot(true);
+    m_syncRead->setInterval(1500);
+    connect(m_syncRead, &QTimer::timeout, this, [this] { m_sync->publish(); });
 }
 
 bool MainWindow::hasOtherDevices() const
@@ -89,6 +94,18 @@ void MainWindow::leaveConversation(const QString &groupId)
 QStringList MainWindow::words() const
 {
     return m_settings.value("spelling/words").toStringList();
+}
+
+QStringList MainWindow::readMessages(const QString &groupId) const
+{
+    const Conversation *c = conversationByGroup(groupId);
+    return c ? c->store().readMessages(QDateTime::currentMSecsSinceEpoch()) : QStringList();
+}
+
+bool MainWindow::markReadElsewhere(const QString &groupId, const QStringList &ids)
+{
+    Conversation *c = conversationByGroup(groupId);
+    return c && c->markReadElsewhere(ids); // compteurs mis à jour par Conversation::changed
 }
 
 void MainWindow::addWords(const QStringList &added)

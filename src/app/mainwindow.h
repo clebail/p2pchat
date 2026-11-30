@@ -167,6 +167,8 @@ private:
     bool joinConversation(const Invitation &invitation, const QString &name) override;
     void leaveConversation(const QString &groupId) override;
     QStringList words() const override;
+    QStringList readMessages(const QString &groupId) const override;
+    bool markReadElsewhere(const QString &groupId, const QStringList &ids) override;
     void profileChanged(bool nickname, bool avatar, const QStringList &newWords) override;
     void addWords(const QStringList &words); // dictionnaire personnel
     bool joinLinked(const Invitation &invitation, const QString &name); // false : déjà membre, ou refusé
@@ -176,8 +178,8 @@ private:
     QString memberNick(const QString &onion) const { return m_shown->memberNick(onion); }
     // Messages reçus dans c : non-lus si elle est cachée ou la fenêtre en arrière-plan, puis notification
     // (cf. Conversation::messagesArrived)
-    void onMessagesArrived(Conversation *c, int count, const QString &title, const QString &text, qint64 firstTs,
-                           bool forMe);
+    void onMessagesArrived(Conversation *c, const QStringList &ids, const QString &title, const QString &text,
+                           qint64 firstTs, bool forMe);
     void buildNotificationMenu(QMenu *menu);
 
     void reconnectNow(); // Tor en panne : relancé ; sinon, le groupe rappelle tout le monde
@@ -224,6 +226,7 @@ private:
     std::unique_ptr<GroupNode> m_selfNode;
     std::unique_ptr<DeviceSync::Engine> m_sync;
     QTimer *m_syncCheck = nullptr; // conversations rejointes ici : nos postes prévenus (regroupé)
+    QTimer *m_syncRead = nullptr;  // messages lus ici : nos postes prévenus (regroupé)
     Conversation *m_shown = nullptr;
     GroupStore *m_group = nullptr;
     GroupNode *m_node = nullptr;

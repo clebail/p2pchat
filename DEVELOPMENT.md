@@ -116,7 +116,7 @@ on Linux (gcc, with a second pass under sanitizers), macOS (clang, Qt and OpenSS
 
 ## ⚙️ Internals worth knowing
 
-- **Protocol**: version 16. Messages, edits, reactions, avatars, conversation names, governance records,
+- **Protocol**: version 17. Messages, edits, reactions, avatars, conversation names, governance records,
   device certificates and revocations are all signed records, relayed and synchronized like messages.
 - **File transfer**: a file is requested from up to 4 members at once, with two pieces in flight each to hide
   Tor's latency, rarest pieces first. The last pieces are also requested from idle sources, and a slow source is
@@ -125,7 +125,8 @@ on Linux (gcc, with a second pass under sanitizers), macOS (clang, Qt and OpenSS
 - **Images** travel inside the message itself (JPEG ≤ 150 KB, or GIF ≤ 150 KB as is). For versions that cannot
   show them, the message carries the text `📷 Image (mettez à jour P2P Chat pour la voir)`.
 - **Mentions** (`@pseudo`, `@tous`) are detected in the signed text: they need no protocol change.
-- **Linked devices** sync through a hidden group that only contains the person's devices.
+- **Linked devices** sync through a hidden group that only contains the person's devices. Read messages travel
+  as identifiers (per conversation, the last 100 read within 14 days) in the state each device sends.
 
 ---
 
@@ -174,7 +175,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `invitation.*` | Encoding / decoding the invitation code |
 | `person.*` | Linked devices: device certificate, signed by the person and by the device; revocation |
 | `devicelink.*` | Linking a device: one-time code, handing over the person, profile and conversations |
-| `devicesync.*` | Sync between linked devices: profile, conversations joined and left |
+| `devicesync.*` | Sync between linked devices: profile, conversations joined and left, read messages |
 | `history.*` | Local history, inventory and sync batches |
 | `conversations.*` | Conversation list, their folders, migration from the old layout (single group) |
 
