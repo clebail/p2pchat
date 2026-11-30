@@ -28,6 +28,15 @@ QByteArray personKey(const QJsonObject &certificate);
 QString deviceOnion(const QJsonObject &certificate);
 qint64 timestamp(const QJsonObject &certificate);
 
+// Parrainage (version 18) : "v" = {"o" (adresse du parrain), "s"}, signature par la clé de poste du parrain (un autre
+// poste de la même personne) du contenu du certificat. Hors des deux signatures du certificat : les versions
+// précédentes l'ignorent. Une fois un poste d'une personne délié, un nouveau poste de cette personne n'est accepté
+// que parrainé par l'un de ses postes connus et non déliés : le poste volé, qui garde la clé de personne, ne peut
+// plus faire passer un poste à lui pour l'un des nôtres.
+void vouch(QJsonObject &certificate, const QByteArray &voucherSeed, const QString &voucherOnion);
+QString voucher(const QJsonObject &certificate); // adresse du parrain annoncé (vide : aucun)
+bool verifyVouch(const QJsonObject &certificate, const QByteArray &voucherKey);
+
 QJsonObject createRevocation(const QByteArray &personSeed, const QString &deviceOnion, qint64 timestampMs);
 bool verifyRevocation(const QJsonObject &revocation); // forme et signature de la personne qu'elle porte
 

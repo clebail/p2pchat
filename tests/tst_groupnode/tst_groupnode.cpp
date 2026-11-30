@@ -1455,6 +1455,10 @@ private slots:
         QCOMPARE(e.store->nickname(), a.nick);
         QCOMPARE(e.store->ownAvatar(), avatar);
         QCOMPARE(e.store->ownAvatarTime(), qint64(4242));
+        // Parrainé par a (cf. Person::vouch) : chez a, et dans le certificat que e présentera
+        QCOMPARE(Person::voucher(a.store->certificate(e.onion)), a.onion);
+        QCOMPARE(Person::voucher(e.store->ownCertificate()), a.onion);
+        QVERIFY(Person::verifyVouch(e.store->ownCertificate(), a.store->identityKey()));
         QVERIFY(a.store->isMyDevice(e.onion));
         const auto profile = l.guestLinked->at(0).at(0).value<DeviceLink::Profile>();
         QCOMPARE(profile.words, QStringList({"Kyxar", "p2pchat"}));
@@ -1614,6 +1618,34 @@ private slots:
         QTRY_VERIFY(linked(a, c));
         QTRY_VERIFY(c.store->isUnlinked(e.onion));
         QVERIFY(c.store->personOf(e.onion).isEmpty());
+
+        // Le poste volé crée un poste f à lui, avec la clé de personne gardée : ni b ni a ne le prennent pour
+        // l'un des nôtres, même « parrainé » par e (délié)
+        Peer &f = peer('f');
+        f.store->setPersonSeed(personSeed, QDateTime::currentMSecsSinceEpoch());
+        QJsonObject byE = Person::createCertificate(personSeed, f.store->identitySeed(), f.onion,
+                                                    f.store->personSince());
+        Person::vouch(byE, e.store->identitySeed(), e.onion);
+        f.store->setOwnCertificate(byE);
+        f.node->join(invitation(a));
+        f.node->setOnline(f.onion);
+        QTRY_VERIFY(linked(a, f) && linked(b, f));
+        QTest::qWait(300);
+        QVERIFY(b.store->personOf(f.onion).isEmpty());
+        QVERIFY(!a.store->isMyDevice(f.onion));
+
+        // Un vrai nouveau poste g, lié par a (qui le parraine) : reconnu, par b comme par a
+        Peer &g = peer('g');
+        g.store->setPersonSeed(personSeed, QDateTime::currentMSecsSinceEpoch());
+        QJsonObject byA = Person::createCertificate(personSeed, g.store->identitySeed(), g.onion,
+                                                    g.store->personSince());
+        Person::vouch(byA, a.store->identitySeed(), a.onion);
+        a.store->setCertificate(g.onion, byA);
+        g.store->setOwnCertificate(byA);
+        g.node->join(invitation(a));
+        g.node->setOnline(g.onion);
+        QTRY_COMPARE(b.store->personOf(g.onion), a.store->personKey());
+        QVERIFY(a.store->isMyDevice(g.onion));
     }
 
 private:

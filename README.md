@@ -299,7 +299,10 @@ conversation and in the members' status).
 - **Unlinked device**: a revocation signed by the person, relayed by each conversation and sent along with the
   certificates; it is final, even against a more recent certificate. A stolen device keeps the person key: it must
   be excluded from your conversations (secret renewed), and it could still unlink the person's other devices;
-  changing the person key is not supported.
+  changing the person key is not supported. It cannot pass a device of its own off as one of the person's: once a
+  device of a person has been unlinked, a new device of that person is only accepted if one of its known, still
+  linked devices vouches for it (the device that links a new one always does; the one that unlinks vouches for
+  those that remain).
 - **Linking a device**: the linking code gives the person key to whoever enters it; it works only once, for 10
   minutes, and must only be passed on to yourself. The connection is encrypted like a conversation's, with the
   code's secret acting as the password, and the new device checks that the key of the device it reaches is the

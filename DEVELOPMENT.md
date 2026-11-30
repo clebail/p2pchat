@@ -123,7 +123,9 @@ on Linux (gcc, with a second pass under sanitizers), macOS (clang, Qt and OpenSS
   one day ahead, ≤ 240 KB) so that no member can make sync frames exceed the 256 KB limit; nicknames lose their
   control characters (`Protocol::cleanNick`). Since version 18, records carry `sg`, a second signature binding
   their id to the group id (`Protocol::Message::bindToGroup`); a record without it is only accepted if dated before
-  its author was first seen at version 18 (`GroupStore::boundSince`).
+  its author was first seen at version 18 (`GroupStore::boundSince`). Device certificates may carry a vouch `v`
+  from another device of the same person (`Person::vouch`); once one of a person's devices is unlinked, new
+  devices of that person need one (`GroupNode::vouchedHere`).
 - **File transfer**: a file is requested from up to 4 members at once, with two pieces in flight each to hide
   Tor's latency, rarest pieces first. The last pieces are also requested from idle sources, and a slow source is
   asked less often. Pieces travel in binary frames, without base64, and each one is checked against the author's

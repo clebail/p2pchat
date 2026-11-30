@@ -113,7 +113,7 @@ GroupStore::GroupStore(QSettings &settings, const QString &conversation)
 bool GroupStore::isPrivateKey(const QString &key)
 {
     static const QRegularExpression re(QStringLiteral(
-        "^(identity/(seed|person)|contact/secret|nickname|avatar/image|keyring|keyringConfirmed|boundSince|verified|verifiedPersons|spelling/words|tor/key"
+        "^(identity/(seed|person|certificate)|contact/secret|nickname|avatar/image|keyring|keyringConfirmed|boundSince|verified|verifiedPersons|spelling/words|tor/key"
         "|self/conversations|(devices|avatars|unlinked)/[^/]+"
         "|(conversations/[^/]+/)?(group/(secret|previousSecrets|members|records|nameRecord|avatarRecord|departed"
         "|promotedDevices|expectedId)|firstSeen|name|draft|read|unread))$"));
@@ -327,6 +327,7 @@ void GroupStore::dropPerson()
 {
     m_settings.remove("identity/person");
     m_settings.remove("identity/personSince");
+    m_settings.remove("identity/certificate");
     m_settings.setValue("identity/personAnnounced", true); // plus jamais lié à une autre personne
     m_settings.setValue("identity/unlinked", true);
 }
@@ -377,6 +378,29 @@ bool GroupStore::isUnlinked(const QString &onion) const
 {
     const QByteArray person = Person::personKey(revocation(onion));
     return !person.isEmpty() && person == Person::personKey(certificate(onion));
+}
+
+QJsonObject GroupStore::ownCertificate() const
+{
+    return readObject(m_settings, "identity/certificate");
+}
+
+void GroupStore::setOwnCertificate(const QJsonObject &certificate)
+{
+    writeObject(m_settings, "identity/certificate", certificate);
+}
+
+bool GroupStore::hasUnlinkedDevices(const QByteArray &person) const
+{
+    if (person.isEmpty())
+        return false;
+    m_settings.beginGroup("unlinked");
+    const QStringList names = m_settings.childKeys(); // noms cachés (cf. onionKey) : la personne est dans la valeur
+    m_settings.endGroup();
+    for (const QString &name : names)
+        if (Person::personKey(readObject(m_settings, "unlinked/" + name)) == person)
+            return true;
+    return false;
 }
 
 bool GroupStore::isMyDevice(const QString &onion) const

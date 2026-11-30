@@ -280,6 +280,7 @@ private:
     void onConversationAvatar(PeerConnection *c, const QJsonObject &o);
     QJsonObject avatarRecordOf(const QString &onion) const; // le nôtre (signé à la volée) ou celui reçu
     QJsonObject ownCertificate() const;
+    bool vouchedHere(const QJsonObject &cert) const; // parrainé par un autre poste connu et non délié de sa personne
     void sendCertificates(PeerConnection *c); // le nôtre et ceux des membres
     void sealNextLegacyFile(); // fichier suivant d'avant le coffre, chiffré en tâche de fond
     void onCertificates(PeerConnection *c, const QJsonObject &o);

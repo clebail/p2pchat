@@ -472,6 +472,11 @@ QJsonObject GroupNode::ownCertificate() const
 {
     if (m_ownOnion.isEmpty() || m_group.personSeed().size() != 32)
         return {};
+    // Parrainé par le poste qui nous a liés (cf. Person::vouch) : présenté tel quel
+    const QJsonObject vouched = m_group.ownCertificate();
+    if (!Person::voucher(vouched).isEmpty() && Person::personKey(vouched) == m_group.personKey()
+        && Person::timestamp(vouched) == qMax<qint64>(1, m_group.personSince()))
+        return vouched;
     return Person::createCertificate(m_group.personSeed(), m_group.identitySeed(), m_ownOnion,
                                      qMax<qint64>(1, m_group.personSince()));
 }
@@ -509,6 +514,8 @@ void GroupNode::onCertificates(PeerConnection *c, const QJsonObject &o)
         const QJsonObject known = m_group.certificate(onion);
         if (Person::personKey(m_group.revocation(onion)) == Person::personKey(cert))
             continue; // délié : définitif, même par un certificat plus récent (poste volé)
+        if (known.isEmpty() && m_group.hasUnlinkedDevices(Person::personKey(cert)) && !vouchedHere(cert))
+            continue; // nouveau poste d'une personne dont un poste a été délié : seulement parrainé
         if (!known.isEmpty()) {
             if (Person::personKey(known) != Person::personKey(cert)) {
                 // Un poste ne change pas de personne : refusé, comme une clé de poste différente
@@ -518,8 +525,10 @@ void GroupNode::onCertificates(PeerConnection *c, const QJsonObject &o)
                 }
                 continue;
             }
-            if (Person::timestamp(cert) <= Person::timestamp(known))
-                continue; // déjà connu
+            const bool vouchAdded = Person::timestamp(cert) == Person::timestamp(known)
+                                    && Person::voucher(known).isEmpty() && vouchedHere(cert);
+            if (Person::timestamp(cert) <= Person::timestamp(known) && !vouchAdded)
+                continue; // déjà connu (sauf parrainage ajouté depuis)
         }
         m_group.setCertificate(onion, cert);
         fresh.append(cert);
@@ -562,9 +571,29 @@ void GroupNode::onCertificates(PeerConnection *c, const QJsonObject &o)
     emit stateChanged();
 }
 
+bool GroupNode::vouchedHere(const QJsonObject &cert) const
+{
+    const QString by = Person::voucher(cert);
+    return !by.isEmpty() && by != Person::deviceOnion(cert) && !m_group.isUnlinked(by)
+           && Person::personKey(m_group.certificate(by)) == Person::personKey(cert)
+           && Person::verifyVouch(cert, keyOf(by));
+}
+
 void GroupNode::publishRevocation(const QJsonObject &revocation)
 {
-    const QJsonObject msg{{"t", "devices"}, {"c", QJsonArray()}, {"r", QJsonArray{revocation}}};
+    // Nos postes restants, parrainés par ce poste : ceux qui ne les connaissent pas encore les accepteront
+    QJsonArray vouched;
+    for (const QString &onion : m_group.myDevices()) {
+        QJsonObject cert = m_group.certificate(onion);
+        if (onion == Person::deviceOnion(revocation) || cert.isEmpty())
+            continue;
+        if (Person::voucher(cert).isEmpty() && !m_ownOnion.isEmpty()) {
+            Person::vouch(cert, m_group.identitySeed(), m_ownOnion);
+            m_group.setCertificate(onion, cert);
+        }
+        vouched.append(cert);
+    }
+    const QJsonObject msg{{"t", "devices"}, {"c", vouched}, {"r", QJsonArray{revocation}}};
     broadcast(msg, nullptr, Person::Version);
     emit devicesChanged();
     emit stateChanged();

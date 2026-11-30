@@ -101,6 +101,10 @@ public:
     QJsonObject revocation(const QString &onion) const;
     void setRevocation(const QString &onion, const QJsonObject &revocation);
     bool isUnlinked(const QString &onion) const; // révocation de la personne de son certificat
+    bool hasUnlinkedDevices(const QByteArray &person) const; // un de ses postes au moins a été délié
+    // Notre certificat parrainé par le poste qui nous a liés (cf. Person::vouch) ; vide : aucun
+    QJsonObject ownCertificate() const;
+    void setOwnCertificate(const QJsonObject &certificate);
 
     QList<Member> members() const;
     void setMembers(const QList<Member> &list);

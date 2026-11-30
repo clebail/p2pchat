@@ -169,12 +169,14 @@ void Host::onReceived(PeerConnection *c, const QJsonObject &o)
         || Person::deviceOnion(cert) != c->peerOnion())
         return refuse(c, tr("certificat de poste invalide"));
     m_done = true;
-    m_identity.setCertificate(c->peerOnion(), cert);
+    QJsonObject vouched = cert; // parrainé par ce poste (cf. Person::vouch)
+    Person::vouch(vouched, m_identity.identitySeed(), m_ownOnion);
+    m_identity.setCertificate(c->peerOnion(), vouched);
     QJsonArray list;
     const Offer offer = m_provider ? m_provider(c->peerOnion(), c->peerIdentityKey()) : Offer();
     for (const Conversation &conv : offer.conversations.mid(0, MaxConversations))
         list.append(QJsonObject{{"c", conv.invitation.toCode()}, {"n", conv.name}});
-    QJsonObject convs{{"t", "link-convs"}, {"c", list}};
+    QJsonObject convs{{"t", "link-convs"}, {"c", list}, {"vc", vouched}}; // son certificat parrainé, à présenter
     if (offer.self)
         convs.insert("s", offer.self->toCode());
     c->send(convs);
@@ -261,6 +263,12 @@ void Guest::onReceived(const QJsonObject &o)
         }
         if (const auto self = Invitation::fromCode(o.value("s").toString()); self && self->onion == m_code.onion)
             offer.self = *self;
+        // Notre certificat parrainé par l'hôte (cf. Person::vouch) : présenté à la place du nôtre
+        const QJsonObject vouched = o.value("vc").toObject();
+        if (Person::deviceOnion(vouched) == m_ownOnion && Person::personKey(vouched) == m_identity.personKey()
+            && Person::timestamp(vouched) == m_identity.personSince() && Person::voucher(vouched) == m_code.onion
+            && Person::verifyVouch(vouched, m_connection->peerIdentityKey()))
+            m_identity.setOwnCertificate(vouched);
         if (!m_profile.nickname.isEmpty())
             m_identity.setNickname(m_profile.nickname);
         if (!m_profile.avatar.isEmpty())

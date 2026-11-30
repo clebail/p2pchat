@@ -31,6 +31,22 @@ private slots:
         QVERIFY(Person::verifyCertificate(c, m_deviceKey));
     }
 
+    void vouchIsCheckedWithTheVoucherKey()
+    {
+        const QByteArray voucher = Ed25519::generateSeed(), other = Ed25519::generateSeed();
+        QJsonObject c = Person::createCertificate(m_person, m_device, onion('a'), 1000);
+        QVERIFY(Person::voucher(c).isEmpty());
+        Person::vouch(c, voucher, onion('v'));
+        QCOMPARE(Person::voucher(c), onion('v'));
+        QVERIFY(Person::verifyCertificate(c, m_deviceKey)); // les deux signatures du certificat restent valables
+        QVERIFY(Person::verifyVouch(c, Ed25519::publicKey(voucher)));
+        QVERIFY(!Person::verifyVouch(c, Ed25519::publicKey(other)));
+        // Le parrainage couvre le contenu du certificat : pas transposable à un autre
+        QJsonObject moved = Person::createCertificate(m_person, m_device, onion('b'), 1000);
+        moved.insert("v", c.value("v"));
+        QVERIFY(!Person::verifyVouch(moved, Ed25519::publicKey(voucher)));
+    }
+
     void anyChangeBreaksIt()
     {
         const QJsonObject c = Person::createCertificate(m_person, m_device, onion('a'), 1000);

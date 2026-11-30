@@ -33,6 +33,23 @@ QJsonObject Person::createCertificate(const QByteArray &personSeed, const QByteA
     return c;
 }
 
+void Person::vouch(QJsonObject &c, const QByteArray &voucherSeed, const QString &voucherOnion)
+{
+    const QByteArray bytes = Crypto::pack({"p2pchat-vouch-v1", signingBytes(c)});
+    c.insert("v", QJsonObject{{"o", voucherOnion}, {"s", Protocol::toB64(Ed25519::sign(voucherSeed, bytes))}});
+}
+
+QString Person::voucher(const QJsonObject &c)
+{
+    return c.value("v").toObject().value("o").toString();
+}
+
+bool Person::verifyVouch(const QJsonObject &c, const QByteArray &voucherKey)
+{
+    const QByteArray bytes = Crypto::pack({"p2pchat-vouch-v1", signingBytes(c)});
+    return Ed25519::verify(voucherKey, bytes, Protocol::fromB64(c.value("v").toObject().value("s")));
+}
+
 bool Person::verifyCertificate(const QJsonObject &c, const QByteArray &deviceKey)
 {
     const QByteArray person = personKey(c), key = Protocol::fromB64(c.value("k"));
