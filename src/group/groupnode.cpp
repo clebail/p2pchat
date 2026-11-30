@@ -138,9 +138,14 @@ bool GroupNode::mergeMember(const QString &onion, const QString &nick)
     return m_group.mergeMember(onion, nick, m_ownOnion);
 }
 
-bool GroupNode::pinKey(const QString &onion, const QByteArray &key)
+bool GroupNode::pinKey(const QString &onion, const QByteArray &key, bool confirmed)
 {
-    return m_group.pinKey(onion, key, now());
+    const GroupStore::Pin pin = m_group.pinKey(onion, key, now(), confirmed);
+    if (pin == GroupStore::Pin::Replaced) {
+        qWarning().noquote() << "[identité] clé annoncée fausse, remplacée pour" << onion.left(8);
+        emit keyReplaced(onion, m_group.nickOf(onion));
+    }
+    return pin != GroupStore::Pin::Refused;
 }
 
 QByteArray GroupNode::authorKey(const QJsonObject &record, bool mine) const
@@ -199,7 +204,7 @@ GroupNode::JoinResult GroupNode::join(const Invitation &inv)
         m_group.leaveGroup();
         m_chain.clear();
     }
-    if (!pinKey(inv.onion, inv.identityKey))
+    if (!pinKey(inv.onion, inv.identityKey, true)) // code reçu par un canal de confiance
         return JoinResult::KeyMismatch;
     if (!m_group.inGroup() || otherGroup) {
         m_group.setSecret(inv.secret);
@@ -566,8 +571,10 @@ void GroupNode::setActive(PeerConnection *c)
         c->close();
         return;
     }
-    // La signature du hello prouve la possession de la clé ; elle doit être celle connue pour ce membre
-    if (!pinKey(onion, c->peerIdentityKey())) {
+    // La signature du hello prouve la possession de la clé ; elle doit être celle connue pour ce membre. Composée
+    // par nous, la connexion confirme la clé (Tor garantit l'adresse jointe) : elle remplace une clé seulement
+    // proposée par la liste d'un autre membre
+    if (!pinKey(onion, c->peerIdentityKey(), !dialed.isEmpty())) {
         if (!m_identityWarned.contains(onion)) {
             m_identityWarned.insert(onion);
             emit identityRejected(onion, c->peerNickname());
@@ -839,13 +846,16 @@ void GroupNode::onMembers(PeerConnection *c, const QJsonObject &o)
         const QString onion = m["o"].toString();
         if (onion == m_ownOnion)
             continue;
-        // Un membre présenté sans clé, ou avec une clé différente de celle connue, est ignoré
+        if (m_group.hasDeparted(onion) || (head() && head()->isExcluded(onion)))
+            continue; // parti ou exclu : pas réintroduit par la liste d'un autre
+        if (!m_group.isMember(onion) && m_group.members().size() >= GroupStore::MaxMembers)
+            continue; // groupe complet : rien d'épinglé (le trousseau ne grossit pas sans fin)
+        // Clé proposée seulement (cf. GroupStore::pinKey) ; présenté sans clé, ou avec une autre que celle
+        // connue : ignoré
         if (!pinKey(onion, Protocol::fromB64(m["k"]))) {
             qWarning().noquote() << "[identité] clé refusée pour" << onion.left(8);
             continue;
         }
-        if (m_group.hasDeparted(onion) || (head() && head()->isExcluded(onion)))
-            continue; // parti ou exclu : pas réintroduit par la liste d'un autre
         if (mergeMember(onion, m["n"].toString())) {
             changed = true;
             emit memberAdded(onion, m["n"].toString(), false);

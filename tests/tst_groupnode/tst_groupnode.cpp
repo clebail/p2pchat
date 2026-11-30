@@ -142,6 +142,8 @@ private:
                 });
         connect(p.node.get(), &GroupNode::identityRejected, this,
                 [pp](const QString &, const QString &nick) { pp->system << "identité refusée " + nick; });
+        connect(p.node.get(), &GroupNode::keyReplaced, this,
+                [pp](const QString &, const QString &nick) { pp->system << "clé remplacée " + nick; });
         connect(p.node.get(), &GroupNode::invalidMessage, this,
                 [pp](const QString &author) { pp->system << "message falsifié " + author; });
         connect(p.node.get(), &GroupNode::memberExcluded, this,
@@ -379,6 +381,31 @@ private slots:
         QCOMPARE(countId(a.added, Protocol::Message::id(longId)), 0);
         QCOMPARE(countId(a.added, Protocol::Message::id(future)), 0);
         QCOMPARE(countId(a.added, Protocol::Message::id(huge)), 0);
+    }
+
+    void proposedKeyGivesWayToDialedOne()
+    {
+        Peer &a = peer('a'), &b = peer('b'), &t = peer('t');
+        a.node->createGroup();
+        a.node->setOnline(a.onion);
+        b.node->join(invitation(a));
+        b.node->setOnline(b.onion);
+        QTRY_VERIFY(linked(a, b));
+        // T est dans le groupe, mais A ne l'a jamais joint : B le présente avec une clé à lui
+        t.store->setSecret(a.store->secret());
+        t.node->setOnline(t.onion);
+        b.node->sendTo(a.onion, {{"t", "members"},
+                                 {"m", QJsonArray{QJsonObject{{"o", t.onion},
+                                                              {"n", t.nick},
+                                                              {"k", Protocol::toB64(b.store->identityKey())}}}}});
+        // A compose l'adresse de T : Tor garantit qu'il joint T, dont la vraie clé remplace celle de B
+        QTRY_VERIFY(a.node->isConnected(t.onion));
+        QCOMPARE(a.store->pinnedKey(t.onion), t.store->identityKey());
+        QVERIFY(a.store->isKeyConfirmed(t.onion));
+        QVERIFY(a.system.contains("clé remplacée " + t.nick));
+        // Désormais confirmée : une autre clé proposée ne passe plus
+        QCOMPARE(a.store->pinKey(t.onion, b.store->identityKey(), 1), GroupStore::Pin::Refused);
+        QCOMPARE(a.store->pinKey(t.onion, b.store->identityKey(), 1, true), GroupStore::Pin::Refused);
     }
 
     void impostorIsRejected()

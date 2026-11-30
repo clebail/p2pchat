@@ -199,6 +199,8 @@ signals:
     void memberAdded(const QString &onion, const QString &nick, bool direct); // direct : il s'est connecté à nous
     void presenceChanged(const QString &onion, const QString &nick, bool online, const QString &reason);
     void identityRejected(const QString &onion, const QString &nick); // clé différente de celle connue
+    // Clé annoncée par un autre membre démentie par une connexion que nous avons composée : remplacée
+    void keyReplaced(const QString &onion, const QString &nick);
     void invalidMessage(const QString &author);                       // signature invalide
     void stateChanged();                                              // connexions, membres, erreurs
     void typingChanged();
@@ -244,7 +246,8 @@ private:
     void checkQuietDrops();
 
     bool mergeMember(const QString &onion, const QString &nick);
-    bool pinKey(const QString &onion, const QByteArray &key);
+    // confirmed : connexion composée par nous, ou code d'invitation (cf. GroupStore::pinKey)
+    bool pinKey(const QString &onion, const QByteArray &key, bool confirmed = false);
     QByteArray authorKey(const QJsonObject &record, bool mine) const;
     QJsonObject membersMessage() const;
     QJsonObject presenceMessage() const;

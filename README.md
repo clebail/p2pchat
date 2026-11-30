@@ -283,7 +283,9 @@ conversation and in the members' status).
 - **Identity**: each device has an **Ed25519** key. The invitation code contains the inviter's key, and the other
   members' keys are remembered the first time they meet (the keyring is kept even after leaving the group). Each
   device signs its handshake (its two ephemeral keys and its onion address): someone who has the code cannot
-  impersonate another member.
+  impersonate another member. A key only announced by another member's list is provisional: the key seen when
+  P2P Chat itself connects to that member's onion address (which Tor guarantees) confirms it or replaces it, with
+  a warning. A confirmed or verified key is never replaced.
 - **Messages**: the author signs every message (ID, address, nickname, text, time). A message altered on the way
   or attributed to someone else is rejected.
 - **Linked devices**: one person can use several devices, attached to a shared person key by a certificate signed

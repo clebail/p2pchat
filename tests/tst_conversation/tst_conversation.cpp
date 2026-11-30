@@ -191,7 +191,7 @@ private slots:
         d.conv->store().setNickname(a.nick);
         // La liaison des deux postes (étape suivante) donne à a le certificat de d avant qu'il rejoigne
         d.conv->store().ensureIdentity();
-        QVERIFY(a.conv->store().pinKey(d.onion, d.conv->store().identityKey(), 1));
+        QVERIFY(a.conv->store().pinKey(d.onion, d.conv->store().identityKey(), 1) != GroupStore::Pin::Refused);
         a.conv->store().setCertificate(d.onion, ::Person::createCertificate(d.conv->store().personSeed(),
                                                                           d.conv->store().identitySeed(), d.onion, 1));
         QCOMPARE(d.conv->node().join(invitation(a)), GroupNode::JoinResult::Joined);

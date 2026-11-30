@@ -110,9 +110,16 @@ public:
     QString nickOf(const QString &onion) const; // vide si inconnu
 
     // Trousseau : clé mémorisée à la première rencontre, conservée même après avoir quitté le
-    // groupe (pour vérifier l'historique)
+    // groupe (pour vérifier l'historique). Deux niveaux :
+    //   confirmée : vue sur une connexion que nous avons composée (Tor garantit l'adresse jointe), reçue dans un
+    //               code d'invitation, ou vérifiée de vive voix ;
+    //   proposée  : annoncée par la liste de membres d'un autre, ou par une connexion entrante (adresse déclarée).
+    // Une clé confirmée remplace une clé proposée différente (Replaced : la clé annoncée était fausse) ; sinon,
+    // une autre clé que celle connue est refusée.
+    enum class Pin { Pinned, Replaced, Refused };
     QByteArray pinnedKey(const QString &onion) const;
-    bool pinKey(const QString &onion, const QByteArray &pub, qint64 nowMs); // false si une autre clé est connue
+    bool isKeyConfirmed(const QString &onion) const;
+    Pin pinKey(const QString &onion, const QByteArray &pub, qint64 nowMs, bool confirmed = false);
     qint64 firstSeen(const QString &onion) const; // 0 : avant cette fonctionnalité, ou historique partagé
     void shareHistoryWith(const QString &onion); // il recevra les 30 derniers jours (un autre de nos postes)
     // Nos autres postes déjà nommés administrateurs par nous dans cette conversation (une seule fois : un retrait

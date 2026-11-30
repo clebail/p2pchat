@@ -386,6 +386,10 @@
         <source>votre autre poste</source>
         <translation>your other device</translation>
     </message>
+    <message>
+        <source>⚠ La clé d&apos;identité annoncée pour « %1 » par un autre membre était fausse : remplacée par la vraie, vue sur une connexion directe. Les messages reçus avant à ce nom ont pu être falsifiés.</source>
+        <translation>⚠ The identity key announced for “%1” by another member was false: replaced by the real one, seen on a direct connection. Messages received earlier under this name may have been forged.</translation>
+    </message>
 </context>
 <context>
     <name>DeviceLink::Guest</name>

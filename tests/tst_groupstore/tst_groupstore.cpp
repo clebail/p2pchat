@@ -127,7 +127,7 @@ private slots:
                          deviceC = Ed25519::generateSeed(), alice = Ed25519::generateSeed();
         for (const auto &[o, seed] : {std::pair{onion('a'), deviceA}, std::pair{onion('b'), deviceB},
                                       std::pair{onion('c'), deviceC}})
-            QVERIFY(m_store->pinKey(o, Ed25519::publicKey(seed), 1));
+            QVERIFY(m_store->pinKey(o, Ed25519::publicKey(seed), 1) != GroupStore::Pin::Refused);
         QVERIFY(m_store->personOf(onion('a')).isEmpty()); // pas encore de certificat
         // Alice a deux postes (a et b) ; c est un autre de nos postes
         m_store->setCertificate(onion('a'), Person::createCertificate(alice, deviceA, onion('a'), 1));
@@ -223,13 +223,28 @@ private slots:
     void keyPinning()
     {
         const QByteArray k1(32, '1'), k2(32, '2');
-        QVERIFY(!m_store->pinKey(onion('a'), "court", 100));
-        QVERIFY(!m_store->pinKey("invalide", k1, 100));
+        QVERIFY(m_store->pinKey(onion('a'), "court", 100) == GroupStore::Pin::Refused);
+        QVERIFY(m_store->pinKey("invalide", k1, 100) == GroupStore::Pin::Refused);
         QVERIFY(m_store->pinnedKey(onion('a')).isEmpty());
 
-        QVERIFY(m_store->pinKey(onion('a'), k1, 100));
-        QVERIFY(m_store->pinKey(onion('a'), k1, 200)); // même clé : accepté
-        QVERIFY(!m_store->pinKey(onion('a'), k2, 300)); // autre clé : refusé
+        QVERIFY(m_store->pinKey(onion('a'), k1, 100) != GroupStore::Pin::Refused);
+        QVERIFY(m_store->pinKey(onion('a'), k1, 200) != GroupStore::Pin::Refused); // même clé : accepté
+        QVERIFY(m_store->pinKey(onion('a'), k2, 300) == GroupStore::Pin::Refused); // autre clé : refusé
+        // Proposée seulement (liste d'un autre) : une clé confirmée (connexion composée) la remplace, une fois
+        QVERIFY(!m_store->isKeyConfirmed(onion('a')));
+        QCOMPARE(m_store->pinKey(onion('a'), k2, 300, true), GroupStore::Pin::Replaced);
+        QVERIFY(m_store->isKeyConfirmed(onion('a')));
+        QCOMPARE(m_store->pinKey(onion('a'), k1, 400, true), GroupStore::Pin::Refused);
+        QCOMPARE(m_store->pinKey(onion('a'), k2, 400), GroupStore::Pin::Pinned);
+        QCOMPARE(m_store->pinnedKey(onion('a')), k2);
+        // Vérifiée de vive voix : jamais remplacée
+        QVERIFY(m_store->pinKey(onion('c'), k1, 500) != GroupStore::Pin::Refused);
+        m_store->setVerified(onion('c'), true);
+        QCOMPARE(m_store->pinKey(onion('c'), k2, 500, true), GroupStore::Pin::Refused);
+        // Pour la suite : clé d'origine
+        m_settings->remove("keyring");
+        m_settings->remove("keyringConfirmed");
+        QVERIFY(m_store->pinKey(onion('a'), k1, 100) != GroupStore::Pin::Refused);
         reopen();
         QCOMPARE(m_store->pinnedKey(onion('a')), k1);
         QCOMPARE(m_store->firstSeen(onion('a')), qint64(100)); // date de la première rencontre
@@ -242,7 +257,7 @@ private slots:
         QVERIFY(!m_store->isVerified(a));
         m_store->setVerified(a, true); // clé inconnue : rien à vérifier
         QVERIFY(!m_store->isVerified(a));
-        QVERIFY(m_store->pinKey(a, QByteArray(32, '1'), 1));
+        QVERIFY(m_store->pinKey(a, QByteArray(32, '1'), 1) != GroupStore::Pin::Refused);
         m_store->setVerified(a, true);
         reopen();
         QVERIFY(m_store->isVerified(a));
@@ -295,8 +310,8 @@ private slots:
     void sharedHistoryMakesFirstSeenZero()
     {
         m_store->setShareHistoryUntil(1000);
-        QVERIFY(m_store->pinKey(onion('a'), QByteArray(32, '1'), 999)); // pendant le partage
-        QVERIFY(m_store->pinKey(onion('b'), QByteArray(32, '2'), 1000)); // expiré
+        QVERIFY(m_store->pinKey(onion('a'), QByteArray(32, '1'), 999) != GroupStore::Pin::Refused); // pendant le partage
+        QVERIFY(m_store->pinKey(onion('b'), QByteArray(32, '2'), 1000) != GroupStore::Pin::Refused); // expiré
         QCOMPARE(m_store->firstSeen(onion('a')), qint64(0));
         QCOMPARE(m_store->firstSeen(onion('b')), qint64(1000));
         m_store->setShareHistoryUntil(0);
@@ -329,11 +344,11 @@ private slots:
     // Un autre de nos postes (liaison) : les 30 derniers jours, même rencontré avant
     void historySharedWithMyDevice()
     {
-        QVERIFY(m_store->pinKey(onion('a'), QByteArray(32, '1'), 5000));
+        QVERIFY(m_store->pinKey(onion('a'), QByteArray(32, '1'), 5000) != GroupStore::Pin::Refused);
         QCOMPARE(m_store->firstSeen(onion('a')), qint64(5000));
         m_store->shareHistoryWith(onion('a'));
         QCOMPARE(m_store->firstSeen(onion('a')), qint64(0));
-        QVERIFY(m_store->pinKey(onion('a'), QByteArray(32, '1'), 6000)); // reconnu ensuite : pas réécrit
+        QVERIFY(m_store->pinKey(onion('a'), QByteArray(32, '1'), 6000) != GroupStore::Pin::Refused); // reconnu ensuite : pas réécrit
         QCOMPARE(m_store->firstSeen(onion('a')), qint64(0));
         m_store->shareHistoryWith("pas-une-adresse");
         QCOMPARE(m_store->firstSeen("pas-une-adresse"), qint64(0));
@@ -404,14 +419,14 @@ private slots:
         QVERIFY(!gy.inGroup());
         QVERIFY(gy.members().isEmpty());
         QCOMPARE(gy.clearedBefore(), 0);
-        QVERIFY(gx.pinKey(onion('a'), QByteArray(32, 'k'), 1000));
+        QVERIFY(gx.pinKey(onion('a'), QByteArray(32, 'k'), 1000) != GroupStore::Pin::Refused);
         QCOMPARE(gy.pinnedKey(onion('a')), QByteArray(32, 'k'));
-        QVERIFY(!gy.pinKey(onion('a'), QByteArray(32, 'z'), 2000)); // une autre clé : refusée partout
+        QVERIFY(gy.pinKey(onion('a'), QByteArray(32, 'z'), 2000) == GroupStore::Pin::Refused); // une autre clé : refusée partout
         // Première rencontre notée par conversation, même pour une clé déjà connue
         QCOMPARE(gx.firstSeen(onion('a')), 1000);
-        QVERIFY(gy.pinKey(onion('a'), QByteArray(32, 'k'), 5000));
+        QVERIFY(gy.pinKey(onion('a'), QByteArray(32, 'k'), 5000) != GroupStore::Pin::Refused);
         QCOMPARE(gy.firstSeen(onion('a')), 5000);
-        QVERIFY(gx.pinKey(onion('a'), QByteArray(32, 'k'), 9000));
+        QVERIFY(gx.pinKey(onion('a'), QByteArray(32, 'k'), 9000) != GroupStore::Pin::Refused);
         QCOMPARE(gx.firstSeen(onion('a')), 1000); // pas réécrite
         gy.leaveGroup();
         QCOMPARE(gx.secret(), QByteArray("secret de X"));
@@ -457,7 +472,7 @@ private slots:
         QCOMPARE(g.clearedBefore(), 42);
         QCOMPARE(g.firstSeen(onion('a')), 777);
         QCOMPARE(g.firstSeen(onion('b')), 0);
-        QVERIFY(g.pinKey(onion('b'), QByteArray(32, 'b'), 999));
+        QVERIFY(g.pinKey(onion('b'), QByteArray(32, 'b'), 999) != GroupStore::Pin::Refused);
         QCOMPARE(g.firstSeen(onion('b')), 0); // reste « avant cette notion »
         QCOMPARE(g.pinnedKey(onion('a')), QByteArray(32, 'a')); // trousseau resté commun
         QVERIFY(QFile::exists(convs.historyPath(id)));

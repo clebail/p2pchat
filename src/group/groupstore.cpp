@@ -85,7 +85,7 @@ GroupStore::GroupStore(QSettings &settings, const QString &conversation)
 bool GroupStore::isPrivateKey(const QString &key)
 {
     static const QRegularExpression re(QStringLiteral(
-        "^(identity/(seed|person)|contact/secret|nickname|avatar/image|keyring|verified|verifiedPersons|spelling/words|tor/key"
+        "^(identity/(seed|person)|contact/secret|nickname|avatar/image|keyring|keyringConfirmed|verified|verifiedPersons|spelling/words|tor/key"
         "|self/conversations|(devices|avatars|unlinked)/[^/]+"
         "|(conversations/[^/]+/)?(group/(secret|previousSecrets|members|records|nameRecord|avatarRecord|departed)"
         "|firstSeen|name|draft))$"));
@@ -438,17 +438,35 @@ QByteArray GroupStore::pinnedKey(const QString &onion) const
     return Protocol::fromB64(readObject(m_settings, "keyring").value(onion));
 }
 
-bool GroupStore::pinKey(const QString &onion, const QByteArray &pub, qint64 nowMs)
+bool GroupStore::isKeyConfirmed(const QString &onion) const
+{
+    return readObject(m_settings, "keyringConfirmed").contains(onion);
+}
+
+GroupStore::Pin GroupStore::pinKey(const QString &onion, const QByteArray &pub, qint64 nowMs, bool confirmed)
 {
     if (pub.size() != 32 || !isValidOnion(onion))
-        return false;
+        return Pin::Refused;
     const QByteArray known = pinnedKey(onion);
-    if (!known.isEmpty() && known != pub)
-        return false;
-    if (known.isEmpty()) {
+    Pin result = Pin::Pinned;
+    if (!known.isEmpty() && known != pub) {
+        // Seule une clé confirmée remplace une clé proposée (jamais une clé confirmée ou vérifiée de vive voix)
+        if (!confirmed || isKeyConfirmed(onion) || isVerified(onion))
+            return Pin::Refused;
+        result = Pin::Replaced;
+        // Vérifiés avec la fausse clé : oubliés
+        m_settings.remove(onionKey("devices", onion));
+        m_settings.remove(onionKey("avatars", onion));
+    }
+    if (known != pub) {
         QJsonObject ring = readObject(m_settings, "keyring");
         ring.insert(onion, Protocol::toB64(pub));
         writeObject(m_settings, "keyring", ring);
+    }
+    if (confirmed && !isKeyConfirmed(onion)) {
+        QJsonObject ok = readObject(m_settings, "keyringConfirmed");
+        ok.insert(onion, true);
+        writeObject(m_settings, "keyringConfirmed", ok);
     }
     // Première rencontre dans cette conversation (la clé peut être connue par une autre). Invitation avec
     // partage d'historique en cours : le nouveau venu reçoit les 30 derniers jours
@@ -457,7 +475,7 @@ bool GroupStore::pinKey(const QString &onion, const QByteArray &pub, qint64 nowM
         seen.insert(onion, shareHistoryUntil() > nowMs ? 0.0 : double(nowMs));
         writeObject(m_settings, key("firstSeen"), seen);
     }
-    return true;
+    return result;
 }
 
 QByteArray GroupStore::ownAvatar() const

@@ -118,6 +118,11 @@ void Conversation::connectNode()
         appendSystem(tr("⚠ Connexion refusée : « %1 » ne présente pas la clé d'identité connue pour ce membre.")
                          .arg(nick));
     });
+    connect(n, &GroupNode::keyReplaced, this, [this](const QString &, const QString &nick) {
+        appendSystem(tr("⚠ La clé d'identité annoncée pour « %1 » par un autre membre était fausse : remplacée par "
+                        "la vraie, vue sur une connexion directe. Les messages reçus avant à ce nom ont pu être falsifiés.")
+                         .arg(nick));
+    });
     connect(n, &GroupNode::invalidMessage, this, [this](const QString &author) {
         appendSystem(tr("⚠ Message attribué à « %1 » rejeté : signature invalide.").arg(author));
     });
