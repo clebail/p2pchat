@@ -168,8 +168,8 @@ QMenu *MainWindow::buildMainMenu(QWidget *parent)
     QMenu *devices = menu->addMenu(tr("Mes postes"));
     devices->addAction(tr("Postes liés…"), this, &MainWindow::showMyDevices);
     devices->addAction(tr("Lier un autre poste…"), this, &MainWindow::linkAnotherDevice);
-    QAction *linkHereAct = devices->addAction(tr("Lier ce poste à mon compte…"), this, &MainWindow::linkThisDevice);
-    connect(devices, &QMenu::aboutToShow, this, [this, linkHereAct] { linkHereAct->setEnabled(!m_group->personAnnounced()); });
+    // Toujours cliquable : si ce poste ne peut plus être lié, linkThisDevice explique pourquoi
+    devices->addAction(tr("Lier ce poste à mon compte…"), this, &MainWindow::linkThisDevice);
     QAction *renameAct = menu->addAction(tr("Renommer la conversation…"), this, &MainWindow::renameConversation);
     QAction *convAvatarAct =
         menu->addAction(tr("Avatar de la conversation…"), this, &MainWindow::changeConversationAvatar);

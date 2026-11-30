@@ -110,13 +110,19 @@ void MainWindow::linkAnotherDevice()
 
 void MainWindow::linkThisDevice()
 {
+    if (m_group->personUnlinked()) {
+        QMessageBox::information(
+            this, tr("Lier ce poste"),
+            tr("Ce poste a été délié de votre compte : il ne peut plus être rattaché à aucun compte."));
+        return;
+    }
     if (m_group->personAnnounced()) {
         QMessageBox::information(
             this, tr("Lier ce poste"),
             tr("<p>Ce poste s'est déjà présenté sous sa propre identité aux membres de vos conversations : il ne "
                "peut plus être rattaché à un autre compte.</p>"
-               "<p>Pour utiliser un même compte sur plusieurs postes, liez-les depuis un poste qui n'a encore "
-               "rejoint aucune conversation.</p>"));
+               "<p>Faites l'inverse : ici, <b>Mes postes → Lier un autre poste…</b> affiche un code à saisir sur "
+               "le poste à ajouter, pourvu que celui-ci n'ait encore rejoint aucune conversation.</p>"));
         return;
     }
     if (m_onion.isEmpty()) {

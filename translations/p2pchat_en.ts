@@ -1537,10 +1537,6 @@ Invitation codes already given will no longer work for people who have not joine
         <translation>Link this device</translation>
     </message>
     <message>
-        <source>&lt;p&gt;Ce poste s&apos;est déjà présenté sous sa propre identité aux membres de vos conversations : il ne peut plus être rattaché à un autre compte.&lt;/p&gt;&lt;p&gt;Pour utiliser un même compte sur plusieurs postes, liez-les depuis un poste qui n&apos;a encore rejoint aucune conversation.&lt;/p&gt;</source>
-        <translation>&lt;p&gt;This device has already introduced itself to the members of your conversations under its own identity: it can no longer be attached to another account.&lt;/p&gt;&lt;p&gt;To use one account on several devices, link them from a device that has not joined any conversation yet.&lt;/p&gt;</translation>
-    </message>
-    <message>
         <source>Sur votre autre poste : ⋮ → Lier un autre poste…, puis collez ici le code affiché.
 Ce poste prendra votre identité, votre pseudo, votre avatar et votre dictionnaire.</source>
         <translation>On your other device: ⋮ → Link another device…, then paste the code it shows here.
@@ -1682,6 +1678,14 @@ It keeps its conversations, under its own identity, but is no longer synchronize
     <message>
         <source>Postes liés…</source>
         <translation>Linked devices…</translation>
+    </message>
+    <message>
+        <source>Ce poste a été délié de votre compte : il ne peut plus être rattaché à aucun compte.</source>
+        <translation>This device was unlinked from your account: it can no longer be attached to any account.</translation>
+    </message>
+    <message>
+        <source>&lt;p&gt;Ce poste s&apos;est déjà présenté sous sa propre identité aux membres de vos conversations : il ne peut plus être rattaché à un autre compte.&lt;/p&gt;&lt;p&gt;Faites l&apos;inverse : ici, &lt;b&gt;Mes postes → Lier un autre poste…&lt;/b&gt; affiche un code à saisir sur le poste à ajouter, pourvu que celui-ci n&apos;ait encore rejoint aucune conversation.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;This device has already introduced itself under its own identity to the members of your conversations: it can no longer be attached to another account.&lt;/p&gt;&lt;p&gt;Do it the other way round: here, &lt;b&gt;My devices → Link another device…&lt;/b&gt; shows a code to enter on the device to add, as long as that one has not joined any conversation yet.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
