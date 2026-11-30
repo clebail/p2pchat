@@ -6,7 +6,7 @@ CONFIG += c++17
 # Sources en UTF-8 : sans cette option, MSVC les lit en Windows-1252 et abîme les littéraux larges
 # (QStringLiteral, u"…") qui contiennent des accents ou des émojis
 win32-msvc*: QMAKE_CXXFLAGS += /utf-8
-# Un dossier par fonctionnalité (cf. README, « Fichiers ») ; les #include restent sans chemin
+# Un dossier par fonctionnalité (cf. DEVELOPMENT.md, « Source layout ») ; les #include restent sans chemin
 CORE_DIRS = crypto files group messages network notifications text app
 for(dir, CORE_DIRS) {
     INCLUDEPATH += $$PWD/$$dir

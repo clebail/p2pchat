@@ -1,503 +1,337 @@
-# P2P Chat
+# 💬 P2P Chat
 
-Micro messagerie de groupe pair-à-pair en Qt 6 / C++ (Linux, macOS, Windows) :
-- **aucun serveur à héberger** ;
-- **aucune configuration de box** : ça fonctionne derrière n'importe quelle box, en 4G, en CGNAT, etc. ;
-- connexions sortantes uniquement vers les **ports 443/80** ;
-- chiffrement de bout en bout ;
-- **console partagée** (Linux, macOS) : ouvrir sa console à un autre membre pour qu'il voie, voire tape, des
-  commandes exécutées sur son poste.
+> Peer-to-peer group messaging, with no server to host and nothing to configure.
 
-## Principe
+A small group messenger written in Qt 6 / C++ for Linux, macOS and Windows:
+- **no server to host**;
+- **no router setup**: it works behind any home router, on 4G, behind CGNAT, and so on;
+- outgoing connections to **ports 443/80** only;
+- end-to-end encryption;
+- **shared console** (Linux, macOS): open your console to another member so they can watch, or even type,
+  commands that run on your computer.
 
-Chaque programme lance sa propre instance de **Tor** et y publie un *service onion*, c'est-à-dire une
-adresse `xxxx.onion` fixe, joignable de partout sans ouvrir de port. Le réseau Tor sert uniquement de
-transport. Vous n'hébergez rien, et personne ne peut lire les messages.
+Building from source, running the tests and finding your way around the code: see
+[DEVELOPMENT.md](DEVELOPMENT.md).
 
-### Mise en relation (une seule fois par personne)
+---
 
-1. Quelqu'un clique sur **Créer une conversation** (ou ⋮ → *Inviter quelqu'un…*). Un code `P2PCHAT-…`
-   s'affiche : son adresse onion + le secret du groupe (128 bits). Il peut l'envoyer avec le bouton **Envoyer par mail**.
-2. La personne invitée clique sur **J'ai reçu un code** et le colle.
-3. À la connexion, chacun transmet la liste des membres qu'il connaît : le nouveau venu découvre tous les
-   autres et se connecte à chacun d'eux (maillage complet, sans centre).
+## 🧅 How it works
 
-N'importe quel membre peut inviter quelqu'un d'autre. Une fois relié, le groupe ne dépend plus de celui qui
-l'a créé : B et C peuvent discuter même si A est hors ligne.
-Les messages sont aussi relayés par les membres (avec anti-doublon), ce qui couvre le cas d'un lien direct
-pas encore établi.
+Each copy of the program starts its own **Tor** instance and publishes an *onion service* on it: a fixed
+`xxxx.onion` address that can be reached from anywhere without opening a port. Tor is only used as a
+transport. You host nothing, and nobody else can read the messages.
 
-### Plusieurs postes
+### Getting connected (once per person)
 
-Une même personne peut utiliser P2P Chat sur plusieurs postes, tous en ligne en même temps. Sur le poste déjà
-utilisé : ⋮ → *Mes postes* → *Lier un autre poste…* affiche un code `P2PLIEN-…`, valable 10 minutes et une
-seule fois. Sur le nouveau : ⋮ → *Mes postes* → *Lier ce poste à mon compte…*, puis le code. Le nouveau poste
-reçoit l'identité de la personne, son pseudo, son avatar et son dictionnaire, et rejoint ses conversations avec
-leurs 30 derniers jours d'historique. Chaque poste garde son adresse onion : pour les autres membres, ce sont
-deux postes d'une même personne. Un poste qui s'est déjà présenté sous sa propre identité ne peut plus être lié.
+1. Someone clicks **Create a conversation** (or ⋮ → *Invite someone…*). A `P2PCHAT-…` code appears: their onion
+   address plus the group secret (128 bits). They can send it with the **Send by email…** button.
+2. The invited person clicks **I received a code** and pastes it.
+3. On connection, each side sends the list of members it knows: the newcomer discovers all the others and
+   connects to each of them (full mesh, no centre).
 
-Ensuite, les postes liés restent synchronisés, par un groupe caché qui ne relie que les postes de la personne :
-pseudo, avatar et dictionnaire (le plus récent l'emporte, les dictionnaires sont réunis), conversations rejointes
-(sur un poste, puis sur tous) et quittées (sur un poste, donc sur tous). Un poste administrateur d'une conversation
-y nomme administrateurs les autres postes de la même personne, une fois chacun : un retrait ensuite est respecté.
-Les messages non lus ne sont pas synchronisés.
+Any member can invite someone else. Once connected, the group no longer depends on whoever created it: B and C
+can talk even when A is offline. Members also relay messages (with duplicate filtering), which covers the case
+where a direct link is not established yet.
 
-⋮ → *Mes postes* → *Postes liés…* liste les autres postes de la personne ; *Délier…* en retire un, pour de bon :
-il n'est plus reconnu comme elle, ni par ses autres postes ni par les membres de ses conversations, n'est plus
-synchronisé, et garde ses conversations sous sa propre identité. Pour un poste perdu ou volé, cochez aussi
-l'exclusion : il est exclu des conversations que vous administrez, et leur secret est renouvelé.
+### Several devices
 
-### Synchronisation de l'historique
+One person can use P2P Chat on several devices, all online at the same time. On the device already in use:
+⋮ → *My devices* → *Link another device…* shows a `P2PLIEN-…` code, valid for 10 minutes and for a single use.
+On the new device: ⋮ → *My devices* → *Link this device to my account…*, then enter the code. The new device
+receives the person's identity, nickname, avatar and dictionary, and joins their conversations with the last 30
+days of history. Each device keeps its own onion address: other members see two devices of the same person. A
+device that has already introduced itself under its own identity can no longer be linked.
 
-À chaque connexion entre deux membres, chacun envoie la liste des identifiants de ses messages des
-30 derniers jours, et reçoit en retour ceux qui lui manquent, avec la signature de leur auteur. Chaque
-message rattrapé est vérifié, puis inséré à sa place chronologique.
+After that, linked devices stay in sync through a hidden group that connects only that person's devices:
+nickname, avatar and dictionary (the most recent wins, dictionaries are merged), conversations joined (on one
+device, then on all) and left (on one device, so on all). A device that administers a conversation makes the
+person's other devices administrators too, once each: removing that role later is respected. Unread messages are
+not synchronized.
 
-- Un poste éteint récupère ce qui s'est dit pendant son absence dès qu'il croise n'importe quel membre.
-- On peut écrire même si personne n'est en ligne : le message est transmis à la prochaine connexion,
-  directement ou par un autre membre qui l'a déjà reçu.
-- Un membre ne peut pas inventer ni modifier de messages, puisque les signatures sont vérifiées. Il peut
-  seulement ne pas transmettre ce qu'il a.
-- Un nouveau membre ne reçoit pas les messages antérieurs à son arrivée, sauf si l'invitant coche
-  « Partager l'historique des 30 derniers jours » dans la fenêtre d'invitation (pratique pour ajouter un de
-  ses propres appareils). L'autorisation vaut pour les personnes qui rejoignent dans les 7 jours.
-- *Vider la conversation* est purement local : l'historique de ce poste est effacé et ne sera pas
-  ré-téléchargé. Les autres gardent le leur, et on ne peut pas effacer un message chez eux.
-- Les messages rattrapés donnent lieu à une seule notification (« n messages reçus pendant votre absence »).
+⋮ → *My devices* → *Linked devices…* lists the person's other devices; *Unlink…* removes one for good: it is no
+longer recognized as that person, neither by their other devices nor by the members of their conversations, is
+no longer synchronized, and keeps its conversations under its own identity. For a lost or stolen device, also tick
+the exclusion box: it is excluded from the conversations you administer, and their secret is renewed.
 
-### Interface
+### History synchronization
 
-- **Plusieurs conversations**, chacune avec ses membres, son code d'invitation et son historique, listées dans
-  une colonne à gauche (nom, dernier message, non-lus) ; elle se replie quand la fenêtre est étroite (bouton ☰).
-  ＋ → *Nouvelle conversation…* ou *Rejoindre avec un code…* (sans quitter les autres). Une même identité et un
-  seul service Tor pour toutes. ⋮ → *Quitter la conversation…*, puis *Supprimer la conversation…* pour
-  effacer son historique.
-- **Invitation directe** : ⋮ → *Nouvelle conversation avec…* (cocher des membres de la conversation affichée),
-  ou *Membres…* → *Conversation privée*. Pas de code à recopier : l'invitation passe par la connexion chiffrée
-  déjà établie avec chacun, qui l'accepte ou non. Elle n'est acceptée que si elle vient bien de son auteur
-  (son adresse et sa clé d'identité). Une conversation privée déjà ouverte avec ce membre est réutilisée.
-- **Nom de la conversation** (⋮ → *Renommer la conversation…*) : réservé aux administrateurs, il vaut pour
-  tous les membres (signé, le plus récent l'emporte), y compris ceux qui rejoignent ensuite. Après un départ,
-  la conversation garde le dernier nom connu.
-- **Avatar de la conversation** (⋮ → *Avatar de la conversation…*) : réservé aux administrateurs, partagé avec
-  tous les membres comme le nom. Il s'affiche dans la colonne des conversations et dans l'en-tête ; sans image,
-  un rond avec l'initiale du nom de la conversation, de la même couleur chez tous les membres (sans nom choisi
-  par un administrateur, chacun voit les pseudos des autres, donc une autre initiale). Il disparaît quand on
-  quitte le groupe.
-- Bulles façon messagerie mobile, avatars, regroupement des messages, séparateurs de date
-- **Avatar** (⋮ → *Changer d'avatar…*) : une image recadrée en carré et réduite (96 px), commune à toutes vos
-  conversations et visible par leurs membres. Sans image, un rond coloré avec l'initiale du pseudo. Signé par son
-  auteur et relayé par les autres membres, comme le nom de la conversation ; *Retirer* l'efface aussi chez eux.
-  Les versions précédentes de P2P Chat ne l'affichent pas.
-- **Au survol d'un message**, une petite barre apparaît au coin de la bulle : réactions rapides et ↩ *Répondre*.
-- **Modifier ou supprimer un message** (clic droit → *Modifier*, *Supprimer*) : la modification est signée,
-  synchronisée avec les absents, et le message affiche « modifié » ; supprimé, il devient « Message supprimé »,
-  sans image ni fichier. Un administrateur peut aussi modifier ou supprimer les messages des autres (son nom
-  apparaît alors : « modifié par X », « Message supprimé par X »). Les versions antérieures à la 13 ne voient
-  pas ces changements, et rien ne garantit qu'un message supprimé disparaisse de tous les disques.
-- **Réactions** (👍 ❤️ 😂 😮 😢 🎉) : clic droit sur un message → *Réagir*, ou clic sur une pastille existante pour
-  ajouter ou retirer la vôtre ; survoler une pastille montre qui a réagi. Chaque réaction est signée par son
-  auteur, synchronisée et relayée comme les messages (pas envoyée aux versions précédentes, qui l'ignoreraient).
-- **Saisie sur plusieurs lignes** : Entrée envoie, Maj+Entrée va à la ligne ; la zone grandit jusqu'à 6 lignes.
-  `` `code` `` et les blocs ` ``` ` s'affichent en police à chasse fixe (les accents graves sont masqués, mais
-  gardés quand on copie le message).
-- **Notifications** (menu ⋮ → *Notifications*, propres à chaque conversation) : tous les messages, mentions et
-  réponses seulement, ou aucune ; « ne pas déranger » (pour toutes) pendant 1 h ou jusqu'au lendemain 8 h. Le
-  compteur de non-lus reste à jour.
-- **Nouveaux messages** : en revenant sur la fenêtre, un séparateur rouge marque le premier message reçu en votre
-  absence, et la liste s'y place. Si vous avez remonté l'historique, un bouton « ↓ » en bas à droite indique le
-  nombre de messages arrivés depuis et ramène en bas.
-- **« Alice écrit… »** s'affiche sous le titre pendant qu'un membre relié directement tape un message (signal
-  envoyé au plus toutes les 3 s, jamais enregistré ni relayé).
-- **Recherche** (Ctrl+F) : occurrences surlignées, sans tenir compte des majuscules ni des accents ; Entrée pour
-  le résultat précédent (plus ancien), Maj+Entrée pour le suivant, Échap pour fermer.
-- **Liens** cliquables (http, https, www.). Ils s'ouvrent dans le navigateur, donc **hors Tor** : une confirmation
-  le rappelle la première fois.
-- **Fichiers** (100 Mo au plus) : bouton 📎, glisser-déposer ou collage d'un fichier ; une image reste une
-  image. La bulle montre le type, le nom, la taille et l'état. Les fichiers de 2 Mo au plus sont téléchargés
-  automatiquement, les autres d'un clic sur « Télécharger » ; un téléchargement interrompu reprend tout seul.
-  N'importe quel membre qui a le fichier peut le fournir, même en partie : il est demandé à plusieurs membres
-  à la fois (jusqu'à 4, deux morceaux en vol chacun pour masquer la latence de Tor), les morceaux les plus rares
-  d'abord, et celui qui télécharge annonce sa progression pour servir de source à son tour. Les derniers
-  morceaux sont aussi demandés aux sources libres, et une source lente est moins sollicitée. La bulle indique
-  « depuis Alice, Bob ». Chaque morceau est vérifié grâce à l'annonce signée de l'auteur (une source qui en
-  fournit un faux est écartée) ; ils voyagent en trames binaires, sans base64. Clic sur un fichier reçu : *Ouvrir* (avertissement avant un programme ou un script) ; clic
-  droit : *Enregistrer sous…*, *Annuler le téléchargement*. Fichiers conservés 30 jours, effacés avec la
-  conversation.
-- **Images** : bouton 🖼 à gauche de la zone de saisie, glisser-déposer d'un fichier ou d'une image n'importe où
-  sur la fenêtre, ou collage (Ctrl+V) d'une capture d'écran. Un aperçu apparaît au-dessus de la zone de saisie
-  (✕ pour retirer) ; on peut ajouter une légende avant d'envoyer. L'image est réduite (1600 px au plus) et
-  recompressée en JPEG de 150 Ko au plus, puis envoyée dans le message lui-même : chiffrée, signée par son auteur,
-  synchronisée et relayée comme le texte. Clic sur une image : affichage en grand, « Enregistrer… », « Copier ».
-  Un **GIF animé** de 150 Ko au plus part tel quel et s'anime dans la conversation (badge « GIF ») ; plus lourd,
-  il part figé (l'aperçu le signale). Seuls les GIF visibles s'animent.
-  Les versions précédentes de P2P Chat affichent « 📷 Image (mettez à jour P2P Chat pour la voir) ».
-- Clic droit sur un message → copier, ou **répondre** : un bandeau « Réponse à … » apparaît au-dessus de la zone
-  de saisie (✕ ou Échap pour annuler). La réponse affiche une citation du message d'origine ; un clic dessus y
-  ramène. La citation porte sa propre signature de l'auteur : personne ne peut la changer ni en ajouter une
-  en relayant. Les versions précédentes de P2P Chat affichent les réponses sans la citation (et les relaient
-  intactes) ; l'infobulle de la ligne d'état signale les membres qui utilisent une ancienne version. Une
-  réponse à l'un de vos messages est mise en avant et notifiée (« Alice vous a répondu »).
-- **Mentions** : taper `@` propose les pseudos des membres (flèches puis Entrée ou Tab), `@tous` pour tout le
-  monde. Liste fermée, Tab complète comme dans un terminal (le pseudo s'il est seul possible, sinon la liste). Les mentions apparaissent en gras ; un message qui vous mentionne a une bulle jaune, et sa notification
-  l'indique (« Alice vous a mentionné(e) »). Elles sont retrouvées dans le texte signé : rien ne change dans le
-  protocole, et personne ne peut en ajouter en relayant un message.
-- Menu ⋮ : inviter, rejoindre, se reconnecter, **partager ma console**, changer de pseudo ou d'avatar,
-  **vider la conversation** (efface l'historique local), quitter le groupe
-- Survoler la ligne d'état sous le titre affiche l'état de chaque membre (dernière erreur, heure du prochain essai).
-  Un membre pas encore relié directement, mais connecté à un autre membre, apparaît « en ligne (via …) » : les
-  messages passent par celui-ci.
-- Arrivées et départs regroupés : les « X est en ligne » / « X s'est déconnecté(e) » consécutifs tiennent sur une
-  seule ligne (un clic la déplie). Une coupure n'est annoncée que si le membre n'est pas revenu au bout de 60 s,
-  et qu'aucun autre membre ne le voit encore en ligne.
-- **Correcteur orthographique** (⋮ → *Correcteur orthographique*) : les mots inconnus sont soulignés en
-  rouge dans la zone de saisie, une fois le mot terminé. Le clic droit propose des corrections et *Ajouter au
-  dictionnaire* (dictionnaire personnel, conservé). Langue : comme l'interface (par défaut), français, anglais,
-  ou désactivé. Le code, les liens, les mentions, les nombres et les sigles ne sont pas vérifiés. Utilise
-  Hunspell et les dictionnaires de LibreOffice (cf. *Compiler*).
-- **Langue** (⋮ → *Langue*) : français ou anglais. *Automatique* (par défaut) suit le système : français si
-  c'est sa langue préférée, anglais sinon. Le changement s'applique au prochain démarrage. Les dates et les
-  tailles de fichiers suivent la langue choisie.
-- **Une seule instance** : relancer P2P Chat alors qu'il est déjà ouvert (par exemple caché dans la zone de
-  notification) affiche simplement la fenêtre existante.
-- **Notifications natives** avec l'icône de l'application quand un message arrive et que la fenêtre n'est pas
-  au premier plan. Un clic sur la notification rouvre la fenêtre.
-- **Linux / Windows** : icône dans la zone de notification, avec une pastille rouge s'il y a des messages non lus.
-  La croix masque la fenêtre dans la zone de notification. Pour quitter : clic droit sur l'icône → *Quitter*,
-  ou ⋮ → *Quitter P2P Chat*. Si le bureau n'a pas de zone de notification (GNOME sans l'extension
-  AppIndicator), la croix quitte normalement.
-- **macOS** : la croix masque la fenêtre sans quitter le programme. Un clic sur l'icône du Dock la rouvre,
-  et Cmd+Q quitte. Le nombre de messages non lus s'affiche en pastille sur l'icône du Dock. Au premier lancement,
-  macOS demande l'autorisation d'afficher des notifications. Les notifications ne fonctionnent que depuis le
-  bundle `P2PChat.app`, pas en lançant le binaire directement.
+Whenever two members connect, each sends the IDs of its messages from the last 30 days, and receives in return
+the ones it is missing, with their author's signature. Each recovered message is checked, then inserted at its
+place in the timeline.
 
-### Présence et reconnexion
+- A computer that was switched off catches up on what was said as soon as it meets any member.
+- You can write even when nobody is online: the message is delivered on the next connection, directly or through
+  another member who already has it.
+- A member cannot make up or alter messages, since signatures are checked. They can only fail to pass on what
+  they have.
+- A new member does not receive messages from before they joined, unless the person inviting them ticks
+  “Share the last 30 days of history with the invited person” in the invitation window (handy for adding one of
+  your own devices). The permission applies to people who join within 7 days.
+- *Clear conversation* is purely local: this computer's history is erased and will not be downloaded again.
+  Others keep theirs, and you cannot erase a message on their side.
+- Recovered messages trigger a single notification (“n messages received while you were away”).
 
-Un membre est « en ligne » quand une connexion directe et authentifiée est ouverte avec lui. Chaque côté
-envoie un ping chiffré toutes les 30 s ; sans nouvelles pendant 100 s, la connexion est fermée.
+### Presence and reconnection
 
-Chacun annonce aussi aux autres la liste des membres avec qui il est connecté directement. Un membre que l'on
-n'a pas encore joint, mais qu'un autre voit en ligne, est affiché « en ligne (via …) » : les messages lui
-parviennent par relais.
+A member is “online” when a direct, authenticated connection to them is open. Each side sends an encrypted ping
+every 30 s; with no news for 100 s, the connection is closed.
 
-Les membres hors ligne sont rappelés de plus en plus espacé (10 s, 20 s, 40 s… jusqu'à 90 s), pour ne pas
-solliciter Tor en permanence. Pendant les 2 minutes qui suivent le démarrage de Tor, un retour du réseau ou une
-sortie de veille, les essais restent toutes les 10 s. Le délai repart de zéro quand le membre se connecte à nous,
-quand un message de lui nous parvient par relais, quand un autre membre le voit en ligne, dès qu'une connexion
-aboutit (Tor fonctionne), quand le réseau revient (Qt 6.4 et plus), à la sortie de veille, ou avec
-⋮ → *Se reconnecter maintenant*. Après une veille de plus de 110 s, les connexions sont rouvertes sans attendre
-le délai d'inactivité.
+Each member also tells the others which members they are directly connected to. A member you have not reached
+yet, but whom someone else sees online, is shown “online via …”: messages reach them through that member.
 
-### Console partagée (Linux, macOS)
+Offline members are retried at growing intervals (10 s, 20 s, 40 s… up to 90 s), so as not to keep Tor busy all
+the time. For 2 minutes after Tor starts, the network comes back or the computer wakes up, retries stay at
+every 10 s. The delay resets when the member connects to us, when one of their messages reaches us through a
+relay, when another member sees them online, as soon as any connection succeeds (Tor works), when the network
+comes back (Qt 6.4 and later), on wake-up, or with ⋮ → *Reconnect now*. After sleeping for more than 110 s,
+connections are reopened without waiting for the idle timeout.
 
-Pour dépanner quelqu'un ou travailler à deux sur une machine : A ouvre une console sur son poste et la
-partage avec un membre B. Les deux voient la même chose ; les commandes ne s'exécutent que chez A.
+---
 
-1. A choisit ⋮ → **Partager ma console…**, sélectionne un membre en ligne et coche, ou non,
-   « Autoriser cette personne à taper des commandes ».
-2. B reçoit la proposition (avec une notification si la fenêtre est cachée) et choisit
-   **Ouvrir la console** ou **Refuser**. Sans réponse, la proposition expire au bout de 2 minutes.
-3. Une fenêtre de terminal s'ouvre de chaque côté. Le shell de A y démarre ; le titre de la fenêtre et un
-   message en tête de console rappellent le mode (contrôle ou lecture seule).
+## ✨ Features
 
-Pendant la session :
-- A peut **donner ou retirer le contrôle** à tout moment (menu ⋮). En lecture seule, ce que tape B est ignoré,
-  et c'est le poste de A qui le vérifie.
-- La taille de la console est la plus petite des deux fenêtres.
-- Pour arrêter : `exit` dans la console, fermer sa fenêtre, ou ⋮ → *Arrêter le partage* / *Quitter la console*.
-- **Coupure de la liaison** : la session reste ouverte jusqu'à 2 minutes, le temps que la connexion se rétablisse.
-  A continue de travailler normalement ; à la reprise, B reçoit ce qui s'est affiché entre-temps (jusqu'à 1 Mo,
-  au-delà un message signale la partie perdue). Ce que B tape pendant la coupure est ignoré, jamais exécuté
-  plus tard à l'aveugle. Un message perdu en route est redemandé automatiquement.
-- Une seule console partagée à la fois, avec un seul invité. B ne voit que ce qui s'affiche après son arrivée.
-- Via Tor, l'écho des frappes de B prend environ une demi-seconde à une seconde : confortable pour des
-  commandes, moins pour un éditeur plein écran.
+### Conversations
 
-Fenêtre de terminal utilisée :
-- **Linux** : konsole, gnome-terminal, xfce4-terminal, kitty, alacritty, foot, wezterm, x-terminal-emulator ou
-  xterm, dans cet ordre. La variable `P2PCHAT_TERMINAL` en impose un autre (appelé avec `-e commande`).
-- **macOS** : iTerm2 s'il est installé, sinon Terminal. `P2PCHAT_TERMINAL=Ghostty` (nom d'application) en
-  impose un autre. Le shell est lancé en shell de connexion, comme dans Terminal (`~/.zprofile` est lu).
-- **Windows** : pas encore disponible ; une proposition reçue est refusée automatiquement.
+- **Several conversations**, each with its own members, invitation code and history, listed in a column on the
+  left (name, last message, unread count); it collapses when the window is narrow (☰ button). ＋ → *New
+  conversation…* or *Join with a code…* (without leaving the others). One identity and one Tor service for all
+  of them. ⋮ → *Leave conversation…*, then *Delete conversation…* to erase its history.
+- **Direct invitation**: ⋮ → *New conversation with…* (tick members of the current conversation), or
+  *Members…* → *Private conversation*. No code to copy: the invitation goes through the encrypted connection
+  already open with each of them, and they accept it or not. It is only accepted if it really comes from its
+  author (their address and identity key). An existing private conversation with that member is reused.
+- **Conversation name** (⋮ → *Rename conversation…*): reserved for administrators, it applies to every member
+  (signed, the most recent wins), including those who join later. After you leave, the conversation keeps the
+  last known name.
+- **Conversation avatar** (⋮ → *Conversation avatar…*): reserved for administrators, shared with every member
+  like the name. It is shown in the conversation column and in the header; without an image, a circle with the
+  initial of the conversation name, in the same colour for every member (with no name chosen by an
+  administrator, each member sees the others' nicknames, hence a different initial). It disappears when you
+  leave the group.
+- **Your avatar** (⋮ → *Change avatar…*): an image cropped to a square and scaled down (96 px), shared by all
+  your conversations and visible to their members. Without an image, a coloured circle with your nickname's
+  initial. Signed by its author and relayed by the other members, like the conversation name; *Remove* erases it
+  on their side too. Older versions of P2P Chat do not show it.
 
-Dans le shell partagé, la variable `P2PCHAT_SHARED_WITH` contient le pseudo de l'invité (pratique pour
-l'afficher dans son invite de commande).
+### Messages
 
-## Installer tor
+- Mobile-style bubbles, avatars, grouped messages, date separators.
+- **Hovering over a message** shows a small bar at the corner of the bubble: quick reactions and ↩ *Reply*.
+- **Reply** (right-click → *Reply*): a “Replying to …” banner appears above the input field (✕ or Esc to
+  cancel). The reply shows a quote of the original message; clicking it jumps there. The quote carries the
+  author's own signature: nobody can change it or add one while relaying. Older versions of P2P Chat show replies
+  without the quote (and relay them intact); the status line tooltip points out members on an old version. A
+  reply to one of your messages is highlighted and notified (“Alice replied to you”).
+- **Edit or delete a message** (right-click → *Edit*, *Delete*): the edit is signed, synchronized with absent
+  members, and the message shows “edited”; once deleted, it becomes “Message deleted”, without image or file. An
+  administrator can also edit or delete other people's messages (their name then appears: “edited by X”,
+  “Message deleted by X”). Versions before 13 do not see these changes, and nothing guarantees that a deleted
+  message disappears from every disk.
+- **Reactions** (👍 ❤️ 😂 😮 😢 🎉): right-click a message → *React*, or click an existing badge to add or remove
+  yours; hover over a badge to see who reacted. Each reaction is signed by its author, synchronized and relayed
+  like messages (not sent to older versions, which would ignore it).
+- **Multi-line input**: Enter sends, Shift+Enter adds a new line; the field grows up to 6 lines. `` `code` ``
+  and ` ``` ` blocks are shown in a monospace font (the backticks are hidden, but kept when you copy the
+  message).
+- **Mentions**: typing `@` suggests members' nicknames (arrows then Enter or Tab), `@tous` for everyone. With
+  the list closed, Tab completes like in a terminal (the nickname if it is the only match, otherwise the list).
+  Mentions appear in bold; a message that mentions you has a yellow bubble, and its notification says so (“Alice
+  mentioned you”). They are found in the signed text: nothing changes in the protocol, and nobody can add one
+  while relaying a message.
+- **Links** are clickable (http, https, www.). They open in your browser, so **outside Tor**: a confirmation
+  reminds you of this the first time.
+- **Search** (Ctrl+F): matches are highlighted, ignoring case and accents; Enter for the previous (older) match,
+  Shift+Enter for the next one, Esc to close.
 
-P2P Chat lance sa **propre** instance de tor. Elle est indépendante d'un éventuel service système,
-et son port SOCKS est choisi au hasard.
+### Images and files
 
-| Système | Installation |
+- **Images**: 🖼 button left of the input field, drag and drop a file or image anywhere on the window, or paste
+  (Ctrl+V) a screenshot. A preview appears above the input field (✕ to remove it); you can add a caption before
+  sending. The image is scaled down (1600 px at most) and recompressed as a JPEG of 150 KB at most, then sent
+  inside the message itself: encrypted, signed by its author, synchronized and relayed like text. Click an image
+  to view it full size, *Save…* or *Copy*. An **animated GIF** of 150 KB at most is sent as is and plays in the
+  conversation (“GIF” badge); a heavier one is sent as a still image (the preview says so). Only visible GIFs
+  are animated. Older versions of P2P Chat show a placeholder asking to update.
+- **Files** (100 MB at most): 📎 button, drag and drop or paste a file; an image stays an image. The bubble shows
+  the type, name, size and status. Files of 2 MB or less are downloaded automatically, others with a click on
+  *Download*; an interrupted download resumes by itself. Any member who has the file can provide it, even in
+  part: it is requested from several members at once, rarest pieces first, and the downloader announces its
+  progress so it can serve as a source in turn. The bubble shows “from Alice, Bob”. Each piece is checked
+  against the author's signed announcement (a source that provides a fake one is dropped). Click a received file:
+  *Open* (with a warning before a program or script); right-click: *Save as…*, *Cancel download*. Files are kept
+  for 30 days and erased with the conversation.
+
+### Notifications and presence
+
+- **Notifications** (⋮ → *Notifications*, per conversation): all messages, mentions and replies only, or none;
+  “do not disturb” (for all conversations) for 1 hour or until 8 a.m. tomorrow. The unread count stays up to
+  date.
+- **Native notifications** with the application icon when a message arrives and the window is not in front.
+  Clicking the notification reopens the window.
+- **New messages**: when you come back to the window, a red separator marks the first message received while you
+  were away, and the list scrolls there. If you have scrolled up, a “↓” button at the bottom right shows how
+  many messages arrived since and takes you back down.
+- **“Alice is typing…”** appears under the title while a directly connected member is typing (signal sent at most
+  every 3 s, never stored or relayed).
+- Hovering over the status line under the title shows each member's state (last error, time of the next
+  attempt). A member not yet directly connected, but connected to another member, appears “online via …”:
+  messages go through that member.
+- Arrivals and departures are grouped: consecutive “X is online” / “X disconnected” fit on a single line (click
+  to expand). A disconnection is only announced if the member has not come back after 60 s and no other member
+  still sees them online.
+
+### Everything else
+
+- **Spell checking** (⋮ → *Spell checking*): unknown words are underlined in red in the input field, once the
+  word is finished. Right-click offers corrections and *Add to dictionary* (personal dictionary, kept). Language:
+  same as the interface (default), French, English, or off. Code, links, mentions, numbers and acronyms are not
+  checked. Uses Hunspell and the LibreOffice dictionaries (see [DEVELOPMENT.md](DEVELOPMENT.md#dictionaries)).
+- **Language** (⋮ → *Language*): French or English. *Automatic* (default) follows the system: French if it is
+  the preferred language, English otherwise. The change applies at the next start. Dates and file sizes follow
+  the chosen language.
+- **Single instance**: starting P2P Chat again while it is already open (for example hidden in the system tray)
+  simply shows the existing window.
+- **Linux / Windows**: icon in the system tray, with a red badge when there are unread messages. The close
+  button hides the window in the tray. To quit: right-click the icon → *Quit*, or ⋮ → *Quit P2P Chat*. If the
+  desktop has no system tray (GNOME without the AppIndicator extension), the close button quits normally.
+- **macOS**: the close button hides the window without quitting. Clicking the Dock icon reopens it, and Cmd+Q
+  quits. The number of unread messages shows as a badge on the Dock icon. On first launch, macOS asks for
+  permission to show notifications. Notifications only work from the `P2PChat.app` bundle, not when running the
+  binary directly.
+
+---
+
+## 🖥️ Shared console (Linux, macOS)
+
+To help someone out or work together on one machine: A opens a console on their computer and shares it with a
+member B. Both see the same thing; commands only run on A's computer.
+
+1. A chooses ⋮ → **Share my console…**, picks an online member and ticks, or not, “Allow this person to type
+   commands”.
+2. B receives the offer (with a notification if the window is hidden) and chooses **Open console** or
+   **Decline**. Without an answer, the offer expires after 2 minutes.
+3. A terminal window opens on each side. A's shell starts in it; the window title and a message at the top of
+   the console recall the mode (control or read-only).
+
+During the session:
+- A can **give or take back control** at any time (⋮ menu). In read-only mode, what B types is ignored, and it is
+  A's computer that enforces this.
+- The console size is the smaller of the two windows.
+- To stop: `exit` in the console, close its window, or ⋮ → *Stop console sharing* / *Leave …'s console*.
+- **Lost connection**: the session stays open for up to 2 minutes while the connection recovers. A keeps working
+  normally; when it comes back, B receives what was displayed in the meantime (up to 1 MB; beyond that, a message
+  points out the lost part). What B types during the outage is ignored, never run blindly later. A message lost
+  on the way is requested again automatically.
+- One shared console at a time, with a single guest. B only sees what is displayed after they arrive.
+- Over Tor, the echo of B's keystrokes takes about half a second to a second: comfortable for commands, less so
+  for a full-screen editor.
+
+Terminal window used:
+- **Linux**: konsole, gnome-terminal, xfce4-terminal, kitty, alacritty, foot, wezterm, x-terminal-emulator or
+  xterm, in that order. The `P2PCHAT_TERMINAL` variable forces another one (called with `-e command`).
+- **macOS**: iTerm2 if installed, otherwise Terminal. `P2PCHAT_TERMINAL=Ghostty` (application name) forces
+  another one. The shell runs as a login shell, as in Terminal (`~/.zprofile` is read).
+- **Windows**: not available yet; an incoming offer is declined automatically.
+
+In the shared shell, the `P2PCHAT_SHARED_WITH` variable holds the guest's nickname (handy to show it in your
+prompt).
+
+---
+
+## 🚀 Getting started
+
+### Install tor
+
+P2P Chat starts its **own** tor instance. It is independent of any system service, and its SOCKS port is picked
+at random.
+
+| System | Installation |
 |---|---|
-| Linux | `sudo apt install tor`. Inutile d'activer le service. |
-| macOS | `brew install tor`, **ou** Tor Browser installé dans Applications, **ou** copier `tor` (+ ses `.dylib`) dans `P2PChat.app/Contents/MacOS/` |
-| Windows | « Tor Expert Bundle » (torproject.org) : copier son dossier `tor\` à côté de `p2pchat.exe`. Tor Browser sur le Bureau fonctionne aussi. |
+| Linux | `sudo apt install tor`. No need to enable the service. |
+| macOS | `brew install tor`, **or** Tor Browser installed in Applications, **or** copy `tor` (+ its `.dylib` files) into `P2PChat.app/Contents/MacOS/` |
+| Windows | “Tor Expert Bundle” (torproject.org): copy its `tor\` folder next to `p2pchat.exe`. Tor Browser on the Desktop works too. |
 
-Le programme cherche aussi dans `/opt/homebrew/bin`, `/usr/local/bin` et le `PATH`. Le menu d'erreur
-permet de choisir l'exécutable à la main (clé `torPath` de la configuration).
+The program also looks in `/opt/homebrew/bin`, `/usr/local/bin` and the `PATH`. The error menu lets you pick the
+executable by hand (`torPath` setting).
 
-## Compiler
+### Install P2P Chat
 
-Dépendances : Qt 6 (Widgets, Network, et `lrelease` pour compiler les traductions) et OpenSSL 3 (libcrypto).
-Qt 5.15 fonctionne aussi (`qtbase5-dev qttools5-dev-tools`, puis `qmake` au lieu de `qmake6`).
-Facultatif : Hunspell pour le correcteur orthographique (sans lui, l'application se compile sans correcteur).
-qmake le trouve par pkg-config (Linux, Homebrew), ou dans `HUNSPELL_DIR` (dossier avec `include/` et `lib/`,
-celui de vcpkg sous Windows).
+There are no prebuilt packages yet: build it from source as explained in
+[DEVELOPMENT.md](DEVELOPMENT.md#building). On macOS, the application is not signed: on first launch,
+right-click → **Open**.
 
-**Dictionnaires** (`<langue>.aff` + `<langue>.dic`, ceux de LibreOffice : `fr`/`fr_FR`, `en_US`/`en_GB`/`en`),
-cherchés dans cet ordre : dossier `dictionaries/` à côté de l'exécutable (sous macOS :
-`P2PChat.app/Contents/Resources/dictionaries/`), dossier de données de P2P Chat (`…/dictionaries/`), puis
-ceux du système (`/usr/share/hunspell` sous Linux ; `$(brew --prefix)/share/hunspell` et `~/Library/Spelling`
-sous macOS). Pour une version autonome sous Windows ou macOS, copier les dictionnaires dans `dictionaries/`
-(dépôt `LibreOffice/dictionaries` : `fr_FR/fr.aff`, `fr_FR/fr.dic`, `en/en_US.aff`, `en/en_US.dic`).
+---
 
-**Linux**
-```bash
-sudo apt install qt6-base-dev qt6-l10n-tools libssl-dev libhunspell-dev hunspell-fr hunspell-en-us tor
-mkdir build && cd build && qmake6 ../p2pchat.pro && make -j
-./p2pchat
-make install   # facultatif : installe dans ~/.local (menu des applications + icône des notifications)
-```
+## 🔒 Security
 
-**macOS**
-```bash
-brew install qt openssl@3 hunspell pkgconf tor     # macOS 11 minimum
-mkdir build && cd build && qmake ../p2pchat.pro && make -j
-macdeployqt P2PChat.app           # rend l'application autonome
-open P2PChat.app
-```
-Le `.pro` trouve OpenSSL dans `/opt/homebrew/opt/openssl@3` (Apple Silicon) ou `/usr/local/opt/openssl@3` (Intel).
-Sinon, définir `OPENSSL_DIR`. L'application n'étant pas signée, au premier lancement il faut faire
-clic droit → **Ouvrir**.
+**Verify a member's identity** (⋮ → *Verify a member's identity…*). A member's key is remembered the first time
+you meet: if someone had altered the invitation code on the way, nothing would point it out. The safety code
+(30 digits, a fingerprint of both identities) is the same on both computers: compare it out loud, on the phone
+or in person. If it matches, click *The codes match*: the member is marked ✔ (next to their name in the
+conversation and in the members' status).
 
-**Windows** (MSYS2 / MinGW)
-```bash
-pacman -S mingw-w64-x86_64-qt6-base mingw-w64-x86_64-qt6-tools mingw-w64-x86_64-openssl mingw-w64-x86_64-hunspell
-mkdir build && cd build && qmake6 ../p2pchat.pro && mingw32-make
-windeployqt release/p2pchat.exe   # + copier libcrypto-3-x64.dll et le dossier tor\
-```
+- **Transport**: Tor onion service. Traffic is encrypted end to end, no relay knows both the sender and the
+  recipient, and members do not see each other's IP address.
+- **Channel**: on each connection, an ephemeral **X25519** key exchange, then **HKDF-SHA256** salted with the
+  group secret, then **ChaCha20-Poly1305**, with counters that prevent replay and reordering. Without the secret,
+  the connection is refused from the first message. Recorded traffic stays unreadable even if the secret leaks
+  later.
+- **Identity**: each device has an **Ed25519** key. The invitation code contains the inviter's key, and the other
+  members' keys are remembered the first time they meet (the keyring is kept even after leaving the group). Each
+  device signs its handshake (its two ephemeral keys and its onion address): someone who has the code cannot
+  impersonate another member.
+- **Messages**: the author signs every message (ID, address, nickname, text, time). A message altered on the way
+  or attributed to someone else is rejected.
+- **Linked devices**: one person can use several devices, attached to a shared person key by a certificate signed
+  twice, by the person and by the device. Without the device's key, nobody can claim someone else's device. The
+  first certificate seen for a device sets its person: a device that later claims to belong to someone else is
+  refused. The safety code between two people is derived from their person keys: a single check covers all their
+  devices.
+- **Unlinked device**: a revocation signed by the person, relayed by each conversation and sent along with the
+  certificates; it is final, even against a more recent certificate. A stolen device keeps the person key: it must
+  be excluded from your conversations (secret renewed), and it could still unlink the person's other devices;
+  changing the person key is not supported.
+- **Linking a device**: the linking code gives the person key to whoever enters it; it works only once, for 10
+  minutes, and must only be passed on to yourself. The connection is encrypted like a conversation's, with the
+  code's secret acting as the password, and the new device checks that the key of the device it reaches is the
+  one in the code.
+- **Avatars**: signed by their author (a conversation's by an administrator, and tied to the group), accepted
+  only for members of the conversation. A received image is only decoded if it is a JPEG of at most 16 KB and
+  192 × 192 pixels. A member only receives the avatars of the conversation's members, nothing about the contacts
+  of your other conversations.
+- **Exclusion and secret** (⋮ → *Members…*: roles, presence, *Make administrator*, *Exclude…*, *Renew
+  secret…*): the group's creator is its first administrator; an administrator can appoint others, remove that
+  role or step down, as long as one remains (without changing the secret). Decisions (exclusions, new secret)
+  form a chain of records signed by an administrator, which every member checks and passes on; the fingerprint
+  of the first one identifies the group and is part of the invitation codes. Excluding a member renews the
+  secret: the new one only travels over encrypted connections, to the remaining members. The old one stays
+  accepted for 30 days, but only for already known, non-excluded members, who then receive the new one; an old
+  invitation code no longer lets anyone in. The excluded member is told. Leaving the group is announced to the
+  others (signed announcement).
+- **History**: each line is stored with its author's signature and checked again on load. “⚠ invalid signature”
+  flags an altered or made-up line, and “⚠ unsigned” a line in the old format. Deleting a line is not detected.
+  The history is **not encrypted**: it is protected by the file permissions (600) and by disk encryption
+  (FileVault / LUKS) if enabled.
+- **Sensitive files**: the configuration (group secret, identity key, keyring) and the history are readable by
+  the user only. The local server only listens on `127.0.0.1`.
 
-### Traductions
+> [!WARNING]
+> **Limits**
+> - the invitation code lets people into the group: send it over a trusted channel;
+> - an excluded member keeps the history already received; members on a version before 11 do not follow a secret
+>   renewal and must be invited again;
+> - notifications show the text of messages;
+> - **shared console**: the guest sees everything displayed in the console and, with control, runs commands with
+>   the host's rights. Only give control to someone you trust. Only the chosen member can join the session
+>   (identity checked with their Ed25519 key), and nothing is accessible without the host's consent for each
+>   session.
 
-Les textes sont écrits en français, dans le code (`tr()`). La traduction anglaise est dans
-`translations/p2pchat_en.ts`, compilée par `lrelease` pendant le build et embarquée dans l'application. Après
-avoir ajouté ou modifié des textes :
+---
 
-```bash
-lupdate -no-obsolete -locations none p2pchat.pro   # met à jour translations/p2pchat_en.ts
-linguist translations/p2pchat_en.ts                # traduire les nouveaux textes
-```
+## 📁 Where your data lives
 
-`tst_language` échoue tant qu'un texte n'est pas traduit, ou qu'une traduction perd un `%1`.
-
-### Tests unitaires
-
-Qt Test (module `testlib`, inclus dans `qtbase`) : un exécutable par fichier `tests/tst_*/`.
-
-```bash
-mkdir build-tests && cd build-tests && qmake ../tests/tests.pro && make -j && make check
-```
-
-Sous AddressSanitizer et UndefinedBehaviorSanitizer (accès mémoire, fuites, comportements indéfinis) :
-`tests/run-sanitizers.sh` (compile dans `build-asan/`). `tests/lsan.supp` écarte une fuite connue de Qt 5.
-
-Ils couvrent la cryptographie, les codes d'invitation, la signature des messages, l'état du groupe (membres,
-trousseau), l'historique et sa synchronisation, les règles de reconnexion, la poignée de main entre deux
-`PeerConnection` reliées en local (sans Tor), des scénarios complets entre plusieurs membres
-(`tst_groupnode` : maillage, relais, réactions, rattrapage après une absence, message falsifié, imposteur,
-fichiers téléchargés automatiquement ou à la demande, reprise après coupure, source au fichier abîmé…),
-la négociation de la console partagée (`tst_terminalsharing`, sans ouvrir de terminal), la console de bout en bout
-(`tst_terminalsession`, Linux : vrai shell dans un pseudo-terminal, faux terminal, contrôle donné ou non), le lancement
-de tor (`tst_torservice` : torrc, progression, adresse onion, erreurs, avec un faux tor), l'instance unique, le modèle
-de la liste de messages, ce qu'une conversation affiche (`tst_conversation` : nom, aperçu, notifications, ligne d'état ;
-rendu hors écran) et la fenêtre principale (`tst_mainwindow` : actions indisponibles grisées, sous-menus, recherche,
-colonne repliée quand la fenêtre est étroite), la langue, le correcteur orthographique et les avatars.
-
-**Intégration continue** (`.github/workflows/ci.yml`, GitHub Actions) : à chaque push et pull request, compilation
-de l'application et des tests sous Linux (gcc, avec un second passage sous sanitizers), macOS (clang, Qt et OpenSSL
-de Homebrew) et Windows (MSVC, Qt 5.15.2, OpenSSL de vcpkg), puis `make check`.
-
-## Sécurité
-
-**Vérifier l'identité d'un membre** (⋮ → *Vérifier l'identité d'un membre…*). La clé d'un membre est mémorisée
-à la première rencontre : si quelqu'un avait modifié le code d'invitation en route, rien ne le signalerait. Le
-code de sécurité (30 chiffres, empreinte des deux identités) est le même sur les deux postes : comparez-le de
-vive voix, au téléphone ou en personne. S'il est identique, cliquez *Les codes sont identiques* : le membre est
-marqué ✔ (à côté de son nom dans la conversation et dans l'état des membres).
-
-
-- **Transport** : service onion Tor. Le trafic est chiffré de bout en bout, aucun relais ne connaît à la
-  fois l'expéditeur et le destinataire, et les membres ne voient pas l'adresse IP des autres.
-- **Canal** : à chaque connexion, échange de clés **X25519** éphémère, puis **HKDF-SHA256** salé avec le
-  secret du groupe, puis **ChaCha20-Poly1305**, avec des compteurs qui empêchent rejeu et réordonnancement.
-  Sans le secret, la connexion est refusée dès le premier message. Le trafic enregistré reste illisible même
-  si le secret fuit plus tard.
-- **Identité** : chaque poste a une clé **Ed25519**. Le code d'invitation contient celle de l'invitant, et
-  les clés des autres membres sont mémorisées à la première rencontre (trousseau conservé même après avoir
-  quitté le groupe). Chaque poste signe sa poignée de main (ses deux clés éphémères et son adresse onion) :
-  quelqu'un qui possède le code ne peut pas se faire passer pour un autre membre.
-- **Messages** : l'auteur signe chaque message (identifiant, adresse, pseudo, texte, heure). Un message
-  modifié en route ou attribué à quelqu'un d'autre est rejeté.
-- **Postes liés** : une personne peut utiliser plusieurs postes, rattachés à une clé de personne commune par un
-  certificat signé deux fois, par la personne et par le poste. Sans la clé du poste, personne ne peut réclamer le
-  poste d'un autre. Le premier certificat vu pour un poste fixe sa personne : un poste qui prétend ensuite
-  appartenir à quelqu'un d'autre est refusé (« identité refusée »). Le code de sécurité entre deux personnes est
-  tiré de leurs clés de personne : une seule vérification couvre tous leurs postes.
-- **Poste délié** : une révocation signée par la personne, relayée par chaque conversation et envoyée avec les
-  certificats ; elle est définitive, même face à un certificat plus récent. Un poste volé garde la clé de
-  personne : il faut l'exclure de ses conversations (secret renouvelé), et il pourrait encore délier les autres
-  postes de la personne ; changer de clé de personne n'est pas prévu.
-- **Liaison d'un poste** : le code de liaison donne la clé de personne à qui le saisit ; il ne sert qu'une fois,
-  pendant 10 minutes, et ne doit être transmis qu'à soi-même. La connexion est chiffrée comme celle d'une
-  conversation, le secret du code tenant lieu de mot de passe, et le nouveau poste vérifie que la clé du poste
-  joint est bien celle du code.
-- **Avatars** : signés par leur auteur (celui d'une conversation, par un administrateur, et lié au groupe),
-  acceptés seulement pour les membres de la conversation. Une image reçue
-  n'est décodée que si c'est un JPEG d'au plus 16 Ko et 192 × 192 pixels. Un membre ne reçoit que les avatars
-  des membres de la conversation, rien sur les contacts de vos autres conversations.
-- **Exclusion et secret** (⋮ → *Membres…* : rôles, présence, *Nommer administrateur*, *Exclure…*,
-  *Renouveler le secret…*) : le créateur du groupe en est le premier administrateur ; un administrateur peut en
-  nommer d'autres, retirer ce rôle ou s'en retirer, tant qu'il en reste un (sans changer le secret). Les décisions (exclusions,
-  nouveau secret) forment une chaîne d'enregistrements signés par un administrateur, que tous les membres
-  vérifient et se transmettent ; l'empreinte du premier identifie le groupe et figure dans les codes
-  d'invitation. Exclure un membre renouvelle le secret : le nouveau ne voyage que par les connexions
-  chiffrées, vers les membres restants. L'ancien reste accepté 30 jours, mais seulement pour les membres déjà
-  connus et non exclus, qui reçoivent alors le nouveau ; un ancien code d'invitation ne fait plus entrer
-  personne. Le membre exclu en est averti. Quitter le groupe est annoncé aux autres (annonce signée).
-- **Historique** : chaque ligne est enregistrée avec la signature de son auteur et revérifiée au chargement.
-  « ⚠ signature invalide » signale une ligne modifiée ou inventée, et « ⚠ non signé » une ligne de l'ancien
-  format. La suppression d'une ligne n'est pas détectée. L'historique n'est **pas chiffré** : il est protégé
-  par les droits du fichier (600) et par le chiffrement du disque (FileVault / LUKS) s'il est activé.
-- **Fichiers sensibles** : la configuration (secret du groupe, clé d'identité, trousseau) et l'historique
-  sont lisibles par le seul utilisateur. Le serveur local n'écoute que sur `127.0.0.1`.
-- **Limites** :
-  - le code d'invitation permet d'entrer dans le groupe : envoyez-le par un canal de confiance ;
-  - un membre exclu garde l'historique déjà reçu ; les membres d'une version antérieure à la 11 ne suivent
-    pas un renouvellement du secret et doivent être réinvités ;
-  - les notifications affichent le texte des messages ;
-  - **console partagée** : l'invité voit tout ce qui s'affiche dans la console et, avec le contrôle, exécute
-    des commandes avec les droits de l'hôte. Ne donnez le contrôle qu'à quelqu'un de confiance. Seul le membre
-    choisi peut se joindre à la session (identité vérifiée par sa clé Ed25519), et rien n'est accessible sans
-    l'accord de l'hôte à chaque session.
-
-## Fichiers
-
-Les sources sont dans `src/`, un dossier par fonctionnalité. Les `#include` n'ont pas de chemin : chaque dossier est
-dans le chemin d'inclusion (`src/core.pri`, `src/ui.pri`).
-
-**`src/app/`** — Application
-
-| Fichier | Rôle |
-|---|---|
-| `main.cpp` | Démarrage : langue, instance unique, pseudo, fenêtre |
-| `mainwindow.*` | Fenêtre : colonne des conversations, zone de saisie, Tor, notifications |
-| `mainwindow_ui.cpp` | Construction de la fenêtre : colonne, barre du haut et menu ⋮, recherche, accueil, bandeaux, zone de saisie |
-| `mainwindow_dialogs.cpp` | Dialogues de la fenêtre : invitation, membres et gouvernance, code de sécurité, console partagée |
-| `mainwindow_files.cpp` | Images et fichiers joints : choisis, collés ou déposés ; ouverture, enregistrement |
-| `mainwindow_link.cpp` | Postes liés : lier un autre poste, lier ce poste à un compte, délier |
-| `mainwindow_sync.cpp` | Synchronisation entre nos postes : groupe caché, ce que la synchronisation demande à la fenêtre |
-| `appstyle.*` | Feuille de style et icônes dessinées de la fenêtre |
-| `language.*` | Langue de l'interface (réglage, système), traductions (`translations/`) de P2P Chat et de Qt |
-| `singleinstance.*` | Une seule instance par utilisateur ; la suivante affiche la fenêtre existante |
-
-**`src/chat/`** — Conversation affichée
-
-| Fichier | Rôle |
-|---|---|
-| `conversation.*` | Une conversation affichable : son groupe et sa vue, ce que la fenêtre en montre (nom, aperçu, état, non-lus, notifications) |
-| `chatview.*`, `hoverbar.h` | Liste des messages : défilement, séparateur, bouton ↓, barre de survol, GIF, images en grand |
-| `chatmodel.*` | Contenu de la conversation : messages, lignes système et de présence, citations, réactions, recherche |
-| `chatdelegate.*` | Dessin des bulles (citation, image, texte, réactions) et de ce qui y est cliquable |
-| `chatstyle.*` | Couleurs, dimensions, polices et mise en page du texte des bulles |
-| `composer.*` | Zone de saisie sur plusieurs lignes (Entrée / Maj+Entrée, hauteur, collage d'images) |
-| `mentioncompleter.*` | Autocomplétion des « @pseudo » dans la zone de saisie |
-
-**`src/group/`** — Groupe
-
-| Fichier | Rôle |
-|---|---|
-| `groupnode.*` | Le groupe, sans interface : maillage, reconnexion, présence, synchronisation, messages, réactions, historique |
-| `groupnode_files.cpp` | `GroupNode`, fichiers joints : annonces, morceaux, sources, reprise |
-| `groupnode_governance.cpp` | `GroupNode`, gouvernance (administrateurs, exclusions, secret), nom et avatar de la conversation, invitations directes, avatars des membres |
-| `groupnode_p.h` | Commun aux fichiers de `GroupNode` |
-| `groupstore.*` | État persistant : pseudo, avatars, identité et trousseau (communs), secret et membres (par conversation) |
-| `governance.*` | Gouvernance du groupe : administrateurs, exclusions, secret en vigueur (enregistrements signés) |
-| `invitation.*` | Encodage / décodage du code d'invitation |
-| `person.*` | Postes liés : certificat de poste, signé par la personne et par le poste ; révocation |
-| `devicelink.*` | Liaison d'un poste : code à usage unique, transmission de la personne, du profil et des conversations |
-| `devicesync.*` | Synchronisation entre postes liés : profil, conversations rejointes et quittées |
-| `history.*` | Historique local, inventaire et lots de synchronisation |
-| `conversations.*` | Liste des conversations, leurs dossiers, reprise de l'ancienne disposition (un seul groupe) |
-
-**`src/network/`** — Réseau
-
-| Fichier | Rôle |
-|---|---|
-| `protocol.*` | Formats communs (adresse onion, base64), messages signés |
-| `peerconnection.*` | Trames, poignée de main, messages chiffrés, ping |
-| `switchboard.*` | Écoute locale commune : chaque connexion entrante va à la conversation dont elle présente le secret |
-| `connectionpolicy.*` | Espacement des appels, appels croisés, présence relayée |
-| `torservice.*` | Lancement de tor, torrc, progression, adresse onion |
-
-**`src/crypto/`** — Cryptographie
-
-| Fichier | Rôle |
-|---|---|
-| `crypto.*` | X25519, Ed25519, HKDF, ChaCha20-Poly1305 (OpenSSL) |
-| `safetynumber.*` | Code de sécurité entre deux membres |
-
-**`src/messages/`** — Contenu des messages
-
-| Fichier | Rôle |
-|---|---|
-| `attachment.*` | Images jointes : chargement, réduction et compression, décodage sûr à la réception |
-| `avatar.*` | Avatars : image recadrée et réduite, enregistrement signé, décodage prudent d'une image reçue |
-| `edits.*` | Modification et suppression des messages : enregistrements signés |
-| `reactions.*` | Réactions : enregistrements signés, état (le plus récent l'emporte) |
-
-**`src/text/`** — Texte
-
-| Fichier | Rôle |
-|---|---|
-| `markup.*` | Repérage de `code` et des blocs ``` dans le texte |
-| `links.*` | Détection des liens dans le texte des messages |
-| `mentions.*` | Détection des « @pseudo » dans le texte |
-| `spellchecker.*` | Correcteur orthographique (Hunspell) : dictionnaires, mots à souligner, suggestions |
-
-**`src/files/`** — Fichiers joints
-
-| Fichier | Rôle |
-|---|---|
-| `filestore.*` | Fichiers joints : découpage en morceaux, empreintes, stockage, reprise, ménage à 30 jours |
-
-**`src/notifications/`** — Notifications
-
-| Fichier | Rôle |
-|---|---|
-| `notifications.*` | Réglage des notifications (lesquelles, pause) |
-| `notifier.*`, `notifier_mac.mm` | Notifications natives (D-Bus sous Linux, UserNotifications sous macOS) |
-
-**`src/terminal/`** — Console partagée (Linux, macOS)
-
-| Fichier | Rôle |
-|---|---|
-| `terminalsession.*` | Console partagée : shell dans un pseudo-terminal (hôte), miroir (invité), échanges avec l'autre membre |
-| `terminalsharing.*` | Console partagée : proposition, réponse, annulation, une session à la fois |
-| `terminalclient.*` | Mode `p2pchat --terminal` exécuté dans la fenêtre de terminal (mode brut, relais vers P2P Chat) |
-
-**Autour**
-
-| Fichier | Rôle |
-|---|---|
-| `src/core.pri` | Fichiers sans interface (protocole, crypto, groupe, historique…), partagés par l'application et les tests ; OpenSSL et Hunspell |
-| `src/ui.pri` | Composants de la conversation, partagés par l'application et les tests graphiques |
-| `resources/` | Icône (`icons/` : `p2pchat.svg` source, `.icns` macOS, `.ico` Windows, `.png`), entrée de menu Linux (`p2pchat.desktop`), ressources Qt |
-| `translations/` | Traduction anglaise (cf. *Traductions*) |
-| `tests/` | Tests unitaires (Qt Test) |
-
-La configuration (`p2pchat.ini`) est dans `~/.config/p2pchat/` (Linux), `~/Library/Preferences/p2pchat/` (macOS)
-ou `%APPDATA%\p2pchat\` (Windows). Les clés Tor et les conversations sont dans le dossier de données de
-l'application (`~/.local/share/p2pchat/p2pchat/`, `~/Library/Application Support/p2pchat/p2pchat/`…) : un
-sous-dossier `conversations/<identifiant>/` par conversation, avec son historique et ses fichiers.
-Supprimer le sous-dossier `tor/hs` change votre adresse onion.
+The configuration (`p2pchat.ini`) is in `~/.config/p2pchat/` (Linux), `~/Library/Preferences/p2pchat/` (macOS)
+or `%APPDATA%\p2pchat\` (Windows). Tor keys and conversations are in the application's data folder
+(`~/.local/share/p2pchat/p2pchat/`, `~/Library/Application Support/p2pchat/p2pchat/`…): one
+`conversations/<id>/` subfolder per conversation, with its history and files.
+Deleting the `tor/hs` subfolder changes your onion address.

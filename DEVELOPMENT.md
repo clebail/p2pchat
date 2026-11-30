@@ -1,0 +1,242 @@
+# 🛠️ Developing P2P Chat
+
+> Building, translating, testing, and finding your way around the code.
+
+What P2P Chat does and how to use it is covered in the [README](README.md).
+
+---
+
+## Building
+
+Dependencies: Qt 6 (Widgets, Network, and `lrelease` to compile the translations) and OpenSSL 3 (libcrypto).
+Qt 5.15 works too (`qtbase5-dev qttools5-dev-tools`, then `qmake` instead of `qmake6`).
+
+Optional: Hunspell for spell checking (without it, the application builds without a spell checker). qmake finds
+it through pkg-config (Linux, Homebrew), or in `HUNSPELL_DIR` (a folder with `include/` and `lib/`, vcpkg's on
+Windows).
+
+### Linux
+
+```bash
+sudo apt install qt6-base-dev qt6-l10n-tools libssl-dev libhunspell-dev hunspell-fr hunspell-en-us tor
+mkdir build && cd build && qmake6 ../p2pchat.pro && make -j
+./p2pchat
+make install   # optional: installs into ~/.local (application menu + notification icon)
+```
+
+### macOS
+
+```bash
+brew install qt openssl@3 hunspell pkgconf tor     # macOS 11 minimum
+mkdir build && cd build && qmake ../p2pchat.pro && make -j
+macdeployqt P2PChat.app           # makes the application self-contained
+open P2PChat.app
+```
+
+The `.pro` file finds OpenSSL in `/opt/homebrew/opt/openssl@3` (Apple Silicon) or `/usr/local/opt/openssl@3`
+(Intel). Otherwise, set `OPENSSL_DIR`. The application is not signed: on first launch, right-click → **Open**.
+
+### Windows (MSYS2 / MinGW)
+
+```bash
+pacman -S mingw-w64-x86_64-qt6-base mingw-w64-x86_64-qt6-tools mingw-w64-x86_64-openssl mingw-w64-x86_64-hunspell
+mkdir build && cd build && qmake6 ../p2pchat.pro && mingw32-make
+windeployqt release/p2pchat.exe   # + copy libcrypto-3-x64.dll and the tor\ folder
+```
+
+### Dictionaries
+
+Spell checking uses the LibreOffice dictionaries (`<language>.aff` + `<language>.dic`: `fr`/`fr_FR`,
+`en_US`/`en_GB`/`en`), looked up in this order:
+1. a `dictionaries/` folder next to the executable (on macOS: `P2PChat.app/Contents/Resources/dictionaries/`);
+2. P2P Chat's data folder (`…/dictionaries/`);
+3. the system's (`/usr/share/hunspell` on Linux; `$(brew --prefix)/share/hunspell` and `~/Library/Spelling` on
+   macOS).
+
+For a self-contained build on Windows or macOS, copy the dictionaries into `dictionaries/` (from the
+`LibreOffice/dictionaries` repository: `fr_FR/fr.aff`, `fr_FR/fr.dic`, `en/en_US.aff`, `en/en_US.dic`).
+
+---
+
+## 🌍 Translations
+
+Strings are written in French, in the code (`tr()`). The English translation lives in
+`translations/p2pchat_en.ts`, compiled by `lrelease` during the build and embedded in the application. After
+adding or changing strings:
+
+```bash
+lupdate -no-obsolete -locations none p2pchat.pro   # updates translations/p2pchat_en.ts
+linguist translations/p2pchat_en.ts                # translate the new strings
+```
+
+`tst_language` fails as long as a string is untranslated, or a translation drops a `%1`.
+
+---
+
+## 🧪 Tests
+
+Qt Test (the `testlib` module, part of `qtbase`): one executable per `tests/tst_*/` folder.
+
+```bash
+mkdir build-tests && cd build-tests && qmake ../tests/tests.pro && make -j && make check
+```
+
+Under AddressSanitizer and UndefinedBehaviorSanitizer (memory access, leaks, undefined behaviour):
+`tests/run-sanitizers.sh` (builds in `build-asan/`). `tests/lsan.supp` suppresses a known Qt 5 leak.
+
+They cover:
+- cryptography, invitation codes, message signatures, group state (members, keyring), history and its
+  synchronization, reconnection rules;
+- the handshake between two `PeerConnection`s connected locally (without Tor);
+- full scenarios between several members (`tst_groupnode`: mesh, relaying, reactions, catching up after an
+  absence, forged message, impostor, files downloaded automatically or on demand, resuming after an outage,
+  source with a damaged file…);
+- linked devices (`tst_person`, `tst_devicelink`);
+- shared console negotiation (`tst_terminalsharing`, without opening a terminal) and the console end to end
+  (`tst_terminalsession`, Linux: a real shell in a pseudo-terminal, a fake terminal, control given or not);
+- starting tor (`tst_torservice`: torrc, progress, onion address, errors, with a fake tor);
+- the single instance, the message list model, what a conversation shows (`tst_conversation`: name, preview,
+  notifications, status line; off-screen rendering) and the main window (`tst_mainwindow`: unavailable actions
+  greyed out, submenus, search, column collapsed when the window is narrow);
+- the language, spell checking and avatars.
+
+### Continuous integration
+
+`.github/workflows/ci.yml` (GitHub Actions): on every push and pull request, builds the application and the tests
+on Linux (gcc, with a second pass under sanitizers), macOS (clang, Qt and OpenSSL from Homebrew) and Windows
+(MSVC, Qt 5.15.2, OpenSSL from vcpkg), then runs `make check`.
+
+---
+
+## ⚙️ Internals worth knowing
+
+- **Protocol**: version 16. Messages, edits, reactions, avatars, conversation names, governance records,
+  device certificates and revocations are all signed records, relayed and synchronized like messages.
+- **File transfer**: a file is requested from up to 4 members at once, with two pieces in flight each to hide
+  Tor's latency, rarest pieces first. The last pieces are also requested from idle sources, and a slow source is
+  asked less often. Pieces travel in binary frames, without base64, and each one is checked against the author's
+  signed announcement.
+- **Images** travel inside the message itself (JPEG ≤ 150 KB, or GIF ≤ 150 KB as is). For versions that cannot
+  show them, the message carries the text `📷 Image (mettez à jour P2P Chat pour la voir)`.
+- **Mentions** (`@pseudo`, `@tous`) are detected in the signed text: they need no protocol change.
+- **Linked devices** sync through a hidden group that only contains the person's devices.
+
+---
+
+## 📂 Source layout
+
+Sources live in `src/`, one folder per feature. `#include`s have no path: every folder is on the include path
+(`src/core.pri`, `src/ui.pri`).
+
+**`src/app/`**: application
+
+| File | Role |
+|---|---|
+| `main.cpp` | Startup: language, single instance, nickname, window |
+| `mainwindow.*` | Window: conversation column, input field, Tor, notifications |
+| `mainwindow_ui.cpp` | Building the window: column, top bar and ⋮ menu, search, home screen, banners, input field |
+| `mainwindow_dialogs.cpp` | Window dialogs: invitation, members and governance, safety code, shared console |
+| `mainwindow_files.cpp` | Images and attached files: picked, pasted or dropped; opening, saving |
+| `mainwindow_link.cpp` | Linked devices: link another device, link this device to an account, unlink |
+| `mainwindow_sync.cpp` | Sync between our devices: hidden group, what the sync asks of the window |
+| `appstyle.*` | Window style sheet and drawn icons |
+| `language.*` | Interface language (setting, system), translations (`translations/`) of P2P Chat and Qt |
+| `singleinstance.*` | One instance per user; the next one shows the existing window |
+
+**`src/chat/`**: displayed conversation
+
+| File | Role |
+|---|---|
+| `conversation.*` | A displayable conversation: its group and view, what the window shows of it (name, preview, status, unread, notifications) |
+| `chatview.*`, `hoverbar.h` | Message list: scrolling, separator, ↓ button, hover bar, GIFs, full-size images |
+| `chatmodel.*` | Conversation content: messages, system and presence lines, quotes, reactions, search |
+| `chatdelegate.*` | Drawing the bubbles (quote, image, text, reactions) and their clickable parts |
+| `chatstyle.*` | Colours, sizes, fonts and text layout of the bubbles |
+| `composer.*` | Multi-line input field (Enter / Shift+Enter, height, pasting images) |
+| `mentioncompleter.*` | `@nickname` autocompletion in the input field |
+
+**`src/group/`**: group
+
+| File | Role |
+|---|---|
+| `groupnode.*` | The group, without UI: mesh, reconnection, presence, sync, messages, reactions, history |
+| `groupnode_files.cpp` | `GroupNode`, attached files: announcements, pieces, sources, resuming |
+| `groupnode_governance.cpp` | `GroupNode`, governance (administrators, exclusions, secret), conversation name and avatar, direct invitations, member avatars |
+| `groupnode_p.h` | Shared by the `GroupNode` files |
+| `groupstore.*` | Persistent state: nickname, avatars, identity and keyring (shared), secret and members (per conversation) |
+| `governance.*` | Group governance: administrators, exclusions, current secret (signed records) |
+| `invitation.*` | Encoding / decoding the invitation code |
+| `person.*` | Linked devices: device certificate, signed by the person and by the device; revocation |
+| `devicelink.*` | Linking a device: one-time code, handing over the person, profile and conversations |
+| `devicesync.*` | Sync between linked devices: profile, conversations joined and left |
+| `history.*` | Local history, inventory and sync batches |
+| `conversations.*` | Conversation list, their folders, migration from the old layout (single group) |
+
+**`src/network/`**: network
+
+| File | Role |
+|---|---|
+| `protocol.*` | Common formats (onion address, base64), signed messages |
+| `peerconnection.*` | Frames, handshake, encrypted messages, ping |
+| `switchboard.*` | Shared local listener: each incoming connection goes to the conversation whose secret it presents |
+| `connectionpolicy.*` | Call spacing, crossed calls, relayed presence |
+| `torservice.*` | Starting tor, torrc, progress, onion address |
+
+**`src/crypto/`**: cryptography
+
+| File | Role |
+|---|---|
+| `crypto.*` | X25519, Ed25519, HKDF, ChaCha20-Poly1305 (OpenSSL) |
+| `safetynumber.*` | Safety code between two members |
+
+**`src/messages/`**: message content
+
+| File | Role |
+|---|---|
+| `attachment.*` | Attached images: loading, scaling and compression, safe decoding on receipt |
+| `avatar.*` | Avatars: cropped and scaled image, signed record, careful decoding of a received image |
+| `edits.*` | Editing and deleting messages: signed records |
+| `reactions.*` | Reactions: signed records, state (the most recent wins) |
+
+**`src/text/`**: text
+
+| File | Role |
+|---|---|
+| `markup.*` | Finding `code` and ``` blocks in the text |
+| `links.*` | Detecting links in message text |
+| `mentions.*` | Detecting `@nickname` in the text |
+| `spellchecker.*` | Spell checker (Hunspell): dictionaries, words to underline, suggestions |
+
+**`src/files/`**: attached files
+
+| File | Role |
+|---|---|
+| `filestore.*` | Attached files: splitting into pieces, hashes, storage, resuming, 30-day cleanup |
+
+**`src/notifications/`**: notifications
+
+| File | Role |
+|---|---|
+| `notifications.*` | Notification settings (which ones, pause) |
+| `notifier.*`, `notifier_mac.mm` | Native notifications (D-Bus on Linux, UserNotifications on macOS) |
+
+**`src/terminal/`**: shared console (Linux, macOS)
+
+| File | Role |
+|---|---|
+| `terminalsession.*` | Shared console: shell in a pseudo-terminal (host), mirror (guest), exchanges with the other member |
+| `terminalsharing.*` | Shared console: offer, answer, cancellation, one session at a time |
+| `terminalclient.*` | `p2pchat --terminal` mode run inside the terminal window (raw mode, relay to P2P Chat) |
+
+**Around it**
+
+| File | Role |
+|---|---|
+| `src/core.pri` | Non-UI files (protocol, crypto, group, history…), shared by the application and the tests; OpenSSL and Hunspell |
+| `src/ui.pri` | Conversation components, shared by the application and the UI tests |
+| `resources/` | Icon (`icons/`: `p2pchat.svg` source, `.icns` macOS, `.ico` Windows, `.png`), Linux menu entry (`p2pchat.desktop`), Qt resources |
+| `translations/` | English translation (see [Translations](#-translations)) |
+| `tests/` | Unit tests (Qt Test) |
+
+Where the configuration and data live at runtime is described in the
+[README](README.md#-where-your-data-lives).
