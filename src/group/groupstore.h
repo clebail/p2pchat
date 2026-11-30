@@ -120,6 +120,10 @@ public:
     QByteArray pinnedKey(const QString &onion) const;
     bool isKeyConfirmed(const QString &onion) const;
     Pin pinKey(const QString &onion, const QByteArray &pub, qint64 nowMs, bool confirmed = false);
+    // Vu pour la première fois dans une version qui lie ses enregistrements à leur conversation (cf.
+    // Protocol::Message::bindToGroup) : ses enregistrements plus récents sans ce lien sont refusés. 0 : jamais vu
+    qint64 boundSince(const QString &onion) const;
+    void noteBound(const QString &onion, qint64 nowMs);
     qint64 firstSeen(const QString &onion) const; // 0 : avant cette fonctionnalité, ou historique partagé
     void shareHistoryWith(const QString &onion); // il recevra les 30 derniers jours (un autre de nos postes)
     // Nos autres postes déjà nommés administrateurs par nous dans cette conversation (une seule fois : un retrait

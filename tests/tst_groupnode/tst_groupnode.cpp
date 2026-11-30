@@ -972,13 +972,71 @@ private slots:
         QTRY_VERIFY(b.node->latestEdit(b.node->storedMessage(fromB)).has_value()); // chez l'auteur aussi
 
         // Une « modération » signée par C (pas administrateur) ne compte pas
-        c.node->sendTo(b.onion, Edits::create(c.store->identitySeed(), c.onion, fromA, {}, true,
-                                              QDateTime::currentMSecsSinceEpoch()));
+        QJsonObject byC = Edits::create(c.store->identitySeed(), c.onion, fromA, {}, true,
+                                        QDateTime::currentMSecsSinceEpoch());
+        Protocol::Message::bindToGroup(byC, c.store->identitySeed(), c.node->groupId());
+        c.node->sendTo(b.onion, byC);
         QTest::qWait(150);
         QVERIFY(!b.node->latestEdit(b.node->storedMessage(fromA)).has_value());
         // … jusqu'à ce que C soit nommé : ses modérations reçues avant comptent alors
         QVERIFY(a.node->setAdmin(c.onion, true));
         QTRY_VERIFY(b.node->latestEdit(b.node->storedMessage(fromA)).has_value());
+    }
+
+    void formerAdminKeepsOnlyEarlierModeration()
+    {
+        mesh();
+        Peer &a = peer('a'), &b = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), a.node->groupId());
+        QVERIFY(a.node->setAdmin(b.onion, true));
+        QTRY_VERIFY(c.node->admins().contains(b.onion));
+        const QString before = Protocol::Message::id(c.node->sendMessage("Posté quand B administrait"));
+        QTRY_COMPARE(countId(a.added, before), 1);
+        QTest::qWait(5); // le retrait est strictement plus récent
+        QVERIFY(a.node->setAdmin(b.onion, false));
+        QTRY_VERIFY(!c.node->admins().contains(b.onion));
+        QTest::qWait(5);
+        const QString after = Protocol::Message::id(c.node->sendMessage("Posté après son retrait"));
+        QTRY_COMPARE(countId(a.added, after), 1);
+
+        // B, retiré, supprime les deux : seule compte la suppression du message posté quand il administrait
+        auto erase = [&](const QString &id) {
+            QJsonObject e = Edits::create(b.store->identitySeed(), b.onion, id, {}, true,
+                                          QDateTime::currentMSecsSinceEpoch());
+            Protocol::Message::bindToGroup(e, b.store->identitySeed(), b.node->groupId());
+            b.node->sendTo(a.onion, e);
+        };
+        erase(before);
+        erase(after);
+        QTRY_VERIFY(a.node->latestEdit(a.node->storedMessage(before)).has_value());
+        QTest::qWait(150);
+        QVERIFY(!a.node->latestEdit(a.node->storedMessage(after)).has_value());
+    }
+
+    void recordsStayInTheirConversation()
+    {
+        mesh();
+        Peer &a = peer('a'), &b = peer('b');
+        QTRY_VERIFY(!b.node->groupId().isEmpty());
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        // Messages de B bien signés, mais liés à une autre conversation, ou dont on a retiré le lien
+        QJsonObject foreign = Protocol::Message::create(b.store->identitySeed(), b.onion, b.nick, "ailleurs", now);
+        Protocol::Message::bindToGroup(foreign, b.store->identitySeed(), QString(64, 'f'));
+        const QJsonObject stripped = Protocol::Message::create(b.store->identitySeed(), b.onion, b.nick, "sans lien", now);
+        // Daté d'avant que B ne lie ses messages (version précédente) : accepté sans lien
+        const QJsonObject old = Protocol::Message::create(b.store->identitySeed(), b.onion, b.nick, "ancien",
+                                                          a.store->boundSince(b.onion) - 60000);
+        QVERIFY(a.store->boundSince(b.onion) > 0);
+        b.node->sendTo(a.onion, foreign);
+        b.node->sendTo(a.onion, stripped);
+        b.node->sendTo(a.onion, {{"t", "sync"}, {"m", QJsonArray{foreign, stripped}}});
+        b.node->sendTo(a.onion, old);
+        const QString ok = Protocol::Message::id(b.node->sendMessage("Ici"));
+        QTRY_COMPARE(countId(a.added, ok), 1);
+        QTRY_COMPARE(countId(a.added, Protocol::Message::id(old)), 1);
+        QCOMPARE(countId(a.added, Protocol::Message::id(foreign)), 0);
+        QCOMPARE(countId(a.added, Protocol::Message::id(stripped)), 0);
+        QVERIFY(a.system.contains("message falsifié " + b.nick));
     }
 
     void previousVersionGetsNoEdits()

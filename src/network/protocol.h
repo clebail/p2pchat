@@ -27,7 +27,9 @@ QString cleanNick(const QString &nick);
 // 15 : avatar des conversations
 // 16 : postes liés (une personne, plusieurs postes ; cf. person.h)
 // 17 : messages lus synchronisés entre nos postes (cf. devicesync.h ; sans effet pour les autres membres)
-constexpr int Version = 17;
+// 18 : messages, réactions et modifications liés à leur conversation (cf. Message::bindToGroup)
+constexpr int Version = 18;
+constexpr int GroupBindingVersion = 18;
 constexpr int FilesVersion = 9;
 constexpr int BinaryVersion = 10;
 // Types de trames binaires (cf. PeerConnection::sendBinary)
@@ -67,6 +69,13 @@ constexpr qint64 MaxClockSkewMs = 24LL * 3600 * 1000;   // date dans le futur to
 // identifiant présent et court, date pas trop dans le futur, taille bornée. Sans cela, un membre pourrait faire
 // déborder les trames de synchronisation (inventaire, lots) et couper durablement le groupe.
 bool wellFormed(const QJsonObject &m, qint64 nowMs);
+// Lien à la conversation (version 18) : "sg", signature par l'auteur de (identifiant, identifiant du groupe), à
+// côté de "s" (que les versions précédentes vérifient sans la connaître). Sans lui, un membre de deux
+// conversations pourrait recopier dans l'une un message, une réaction ou une modification signés pour l'autre.
+// Vaut pour tout enregistrement qui a un "id" (message, réaction, modification).
+void bindToGroup(QJsonObject &record, const QByteArray &identitySeed, const QString &groupId);
+enum class Binding { Bound, Missing, Foreign }; // lié à ce groupe ; sans lien (version précédente) ; à un autre
+Binding groupBinding(const QJsonObject &record, const QByteArray &authorKey, const QString &groupId);
 // Ce que l'auteur signe dans "s" : identifiant, adresse, pseudo, texte et heure
 QByteArray signingBytes(const QJsonObject &m);
 // Ce que l'auteur signe dans "sr" : la même chose, plus le message cité

@@ -63,6 +63,21 @@ private slots:
         QCOMPARE(cleanNick(QString(100, 'n')).size(), MaxNickLength);
     }
 
+    void recordsAreBoundToTheirGroup()
+    {
+        const QByteArray seed = Ed25519::generateSeed(), other = Ed25519::generateSeed();
+        const QString g(64, 'a'), h(64, 'b');
+        QJsonObject m = Message::create(seed, QString(56, 'x') + ".onion", "X", "bonjour", 1000);
+        QCOMPARE(Message::groupBinding(m, Ed25519::publicKey(seed), g), Message::Binding::Missing);
+        Message::bindToGroup(m, seed, g);
+        QVERIFY(Message::verify(m, Ed25519::publicKey(seed))); // "s" inchangée : lisible par les versions précédentes
+        QCOMPARE(Message::groupBinding(m, Ed25519::publicKey(seed), g), Message::Binding::Bound);
+        QCOMPARE(Message::groupBinding(m, Ed25519::publicKey(seed), h), Message::Binding::Foreign);
+        QCOMPARE(Message::groupBinding(m, Ed25519::publicKey(other), g), Message::Binding::Foreign);
+        m.insert("id", "autre");
+        QCOMPARE(Message::groupBinding(m, Ed25519::publicKey(seed), g), Message::Binding::Foreign);
+    }
+
     void base64()
     {
         const QByteArray raw("\xfb\xff\x00\x01", 4);

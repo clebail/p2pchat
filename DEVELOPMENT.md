@@ -117,11 +117,13 @@ on Linux (gcc, with a second pass under sanitizers), macOS (clang, Qt and OpenSS
 
 ## ⚙️ Internals worth knowing
 
-- **Protocol**: version 17. Messages, edits, reactions, avatars, conversation names, governance records,
+- **Protocol**: version 18. Messages, edits, reactions, avatars, conversation names, governance records,
   device certificates and revocations are all signed records, relayed and synchronized like messages. Every
   received record is first checked for shape (`Protocol::Message::wellFormed`: id ≤ 64 characters, date at most
   one day ahead, ≤ 240 KB) so that no member can make sync frames exceed the 256 KB limit; nicknames lose their
-  control characters (`Protocol::cleanNick`).
+  control characters (`Protocol::cleanNick`). Since version 18, records carry `sg`, a second signature binding
+  their id to the group id (`Protocol::Message::bindToGroup`); a record without it is only accepted if dated before
+  its author was first seen at version 18 (`GroupStore::boundSince`).
 - **File transfer**: a file is requested from up to 4 members at once, with two pieces in flight each to hide
   Tor's latency, rarest pieces first. The last pieces are also requested from idle sources, and a slow source is
   asked less often. Pieces travel in binary frames, without base64, and each one is checked against the author's

@@ -154,6 +154,29 @@ QByteArray GroupNode::authorKey(const QJsonObject &record, bool mine) const
     return mine ? m_group.identityKey() : m_group.pinnedKey(record.value("a").toString());
 }
 
+bool GroupNode::boundHere(const QJsonObject &record) const
+{
+    const QString g = groupId();
+    if (g.isEmpty())
+        return true; // conversation sans gouvernance (version précédente) : rien à quoi se lier
+    switch (Protocol::Message::groupBinding(record, authorKey(record, false), g)) {
+    case Protocol::Message::Binding::Bound:
+        return true;
+    case Protocol::Message::Binding::Foreign:
+        return false;
+    case Protocol::Message::Binding::Missing:
+        break;
+    }
+    // La date fait partie de la signature "s" : un message récent dont on a retiré "sg" reste refusé
+    const qint64 since = m_group.boundSince(record.value("a").toString());
+    return since == 0 || Protocol::Message::timestamp(record) < since;
+}
+
+void GroupNode::bind(QJsonObject &record) const
+{
+    Protocol::Message::bindToGroup(record, m_group.identitySeed(), groupId());
+}
+
 GroupNode::Trust GroupNode::verify(const QJsonObject &msg, bool mine) const
 {
     if (!msg.contains("s"))
@@ -353,8 +376,9 @@ QJsonObject GroupNode::sendMessage(const QString &text, const Protocol::Message:
 {
     if ((text.isEmpty() && extras.image.isEmpty() && extras.file.isEmpty()) || !canSend())
         return {};
-    const QJsonObject msg = Protocol::Message::create(m_group.identitySeed(), m_ownOnion, m_group.nickname(), text,
-                                                      now(), extras);
+    QJsonObject msg = Protocol::Message::create(m_group.identitySeed(), m_ownOnion, m_group.nickname(), text, now(),
+                                                extras);
+    bind(msg);
     m_seenIds.insert(Protocol::Message::id(msg));
     m_lastTypingSent = 0; // prochaine frappe : signalée tout de suite
     broadcast(msg);       // sans personne en ligne, il partira à la prochaine synchronisation
@@ -583,6 +607,9 @@ void GroupNode::setActive(PeerConnection *c)
         return;
     }
 
+    if (c->peerVersion() >= Protocol::GroupBindingVersion)
+        m_group.noteBound(onion, now()); // ses enregistrements sans lien à la conversation : refusés désormais
+
     // Revenu pendant le délai de grâce : la coupure passe inaperçue
     const bool graceReturn = m_dropped.remove(onion) > 0;
     const bool quietReturn = m_quietDrops.remove(onion) > 0;
@@ -746,6 +773,8 @@ void GroupNode::receiveSync(PeerConnection *from, const QJsonArray &messages)
         if (!Protocol::Message::wellFormed(m, now()) || m_store.contains(id) || Protocol::Message::timestamp(m) < cutoff)
             continue;
         const bool mine = !m_ownOnion.isEmpty() && m.value("a").toString() == m_ownOnion;
+        if (!mine && !boundHere(m))
+            continue; // signé pour une autre conversation
         if (Reactions::isReaction(m)) {
             if (verifyReaction(m, mine) && acceptReaction(m, mine, true))
                 accepted.append(m);
@@ -795,13 +824,15 @@ void GroupNode::onReceived(PeerConnection *c, const QJsonObject &o)
         receiveSync(c, o.value("m").toArray());
     } else if (type == "react") {
         const QString id = Protocol::Message::id(o);
-        if (!Protocol::Message::wellFormed(o, now()) || m_store.contains(id) || !verifyReaction(o, false))
+        if (!Protocol::Message::wellFormed(o, now()) || m_store.contains(id) || !verifyReaction(o, false)
+            || !boundHere(o))
             return;
         acceptReaction(o, false, true);
         broadcast(o, c, Reactions::Version); // relais, comme les messages
     } else if (type == "edit") {
         const QString id = Protocol::Message::id(o);
-        if (!Protocol::Message::wellFormed(o, now()) || m_store.contains(id) || !Edits::verify(o, authorKey(o, false)))
+        if (!Protocol::Message::wellFormed(o, now()) || m_store.contains(id) || !Edits::verify(o, authorKey(o, false))
+            || !boundHere(o))
             return;
         acceptEdit(o, false, true);
         broadcast(o, c, Edits::Version); // relais, comme les messages
@@ -904,7 +935,7 @@ void GroupNode::onChatMessage(PeerConnection *c, const QJsonObject &o)
         m_seenIds.clear();
     m_seenIds.insert(id);
 
-    if (verify(o, false) != Trust::Verified) {
+    if (verify(o, false) != Trust::Verified || !boundHere(o)) {
         emit invalidMessage(Protocol::cleanNick(o.value("n").toString()));
         return;
     }
@@ -940,8 +971,9 @@ void GroupNode::react(const QString &id, const QString &emoji)
     if (id.isEmpty() || m_ownOnion.isEmpty() || !m_group.inGroup() || !Reactions::Allowed.contains(emoji))
         return;
     const bool on = !m_reactions.mineOn(id, emoji); // la nôtre est déjà là : on la retire
-    const QJsonObject r = Reactions::create(m_group.identitySeed(), m_ownOnion, id, emoji, on,
-                                              m_reactions.nextTimestamp(id, m_ownOnion, emoji, now()));
+    QJsonObject r = Reactions::create(m_group.identitySeed(), m_ownOnion, id, emoji, on,
+                                        m_reactions.nextTimestamp(id, m_ownOnion, emoji, now()));
+    bind(r);
     acceptReaction(r, true, true);
     broadcast(r, nullptr, Reactions::Version);
 }
@@ -983,7 +1015,8 @@ bool GroupNode::editMessage(const QString &id, const QString &text)
     if (m_ownOnion.isEmpty() || !m_group.inGroup() || !canEdit(id) || trimmed.isEmpty()
         || trimmed.size() > Edits::MaxTextLength)
         return false;
-    const QJsonObject r = Edits::create(m_group.identitySeed(), m_ownOnion, id, trimmed, false, now());
+    QJsonObject r = Edits::create(m_group.identitySeed(), m_ownOnion, id, trimmed, false, now());
+    bind(r);
     acceptEdit(r, true, true);
     broadcast(r, nullptr, Edits::Version);
     return true;
@@ -993,7 +1026,8 @@ bool GroupNode::deleteMessage(const QString &id)
 {
     if (m_ownOnion.isEmpty() || !m_group.inGroup() || !canEdit(id))
         return false;
-    const QJsonObject r = Edits::create(m_group.identitySeed(), m_ownOnion, id, {}, true, now());
+    QJsonObject r = Edits::create(m_group.identitySeed(), m_ownOnion, id, {}, true, now());
+    bind(r);
     acceptEdit(r, true, true);
     broadcast(r, nullptr, Edits::Version);
     return true;
@@ -1007,13 +1041,20 @@ std::optional<Edits::Latest> GroupNode::latestEdit(const QJsonObject &msg) const
 
 QStringList GroupNode::editors(const QJsonObject &msg) const
 {
-    // Administrateur à un moment de la chaîne : une modération reste valable s'il est retiré ensuite, et
-    // tous les membres en jugent de la même façon
+    // L'auteur, les administrateurs actuels, et ceux qui l'étaient quand le message a été posté (sa date est
+    // signée par son auteur) : une modération reste valable si son auteur est retiré ensuite, mais un ancien
+    // administrateur ne touche pas aux messages postés après son retrait. Tous les membres en jugent de même.
     QStringList out{msg.value("a").toString()};
+    const qint64 posted = Protocol::Message::timestamp(msg);
+    const Governance::Record *atPost = nullptr;
     for (const Governance::Record &r : m_chain)
-        for (const QString &a : r.admins)
-            if (!out.contains(a))
-                out << a;
+        if (r.ts <= posted)
+            atPost = &r;
+    for (const Governance::Record *r : {atPost, m_chain.isEmpty() ? nullptr : &m_chain.last()})
+        if (r)
+            for (const QString &a : r->admins)
+                if (!out.contains(a))
+                    out << a;
     return out;
 }
 

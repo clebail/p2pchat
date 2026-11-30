@@ -127,7 +127,8 @@ connections are reopened without waiting for the idle timeout.
 - **Edit or delete a message** (right-click → *Edit*, *Delete*): the edit is signed, synchronized with absent
   members, and the message shows “edited”; once deleted, it becomes “Message deleted”, without image or file. An
   administrator can also edit or delete other people's messages (their name then appears: “edited by X”,
-  “Message deleted by X”). Versions before 13 do not see these changes, and nothing guarantees that a deleted
+  “Message deleted by X”). A former administrator keeps this right only over messages posted while they were one.
+  Versions before 13 do not see these changes, and nothing guarantees that a deleted
   message disappears from every disk.
 - **Reactions** (👍 ❤️ 😂 😮 😢 🎉): right-click a message → *React*, or click an existing badge to add or remove
   yours; hover over a badge to see who reacted. Each reaction is signed by its author, synchronized and relayed
@@ -288,7 +289,8 @@ conversation and in the members' status).
   P2P Chat itself connects to that member's onion address (which Tor guarantees) confirms it or replaces it, with
   a warning. A confirmed or verified key is never replaced.
 - **Messages**: the author signs every message (ID, address, nickname, text, time). A message altered on the way
-  or attributed to someone else is rejected.
+  or attributed to someone else is rejected. Messages, reactions and edits are also signed for their conversation:
+  a member of two conversations cannot copy one from one into the other.
 - **Linked devices**: one person can use several devices, attached to a shared person key by a certificate signed
   twice, by the person and by the device. Without the device's key, nobody can claim someone else's device. The
   first certificate seen for a device sets its person: a device that later claims to belong to someone else is

@@ -164,6 +164,27 @@ bool Protocol::Message::wellFormed(const QJsonObject &m, qint64 nowMs)
            && QJsonDocument(m).toJson(QJsonDocument::Compact).size() <= MaxRecordBytes;
 }
 
+namespace {
+const QByteArray GroupContext = QByteArrayLiteral("p2pchat-group-binding-v1");
+}
+
+void Protocol::Message::bindToGroup(QJsonObject &record, const QByteArray &identitySeed, const QString &groupId)
+{
+    if (groupId.isEmpty())
+        return;
+    const QByteArray bytes = Crypto::pack({GroupContext, id(record).toUtf8(), groupId.toUtf8()});
+    record.insert("sg", toB64(Ed25519::sign(identitySeed, bytes)));
+}
+
+Protocol::Message::Binding Protocol::Message::groupBinding(const QJsonObject &record, const QByteArray &authorKey,
+                                                           const QString &groupId)
+{
+    if (!record.contains("sg"))
+        return Binding::Missing;
+    const QByteArray bytes = Crypto::pack({GroupContext, id(record).toUtf8(), groupId.toUtf8()});
+    return Ed25519::verify(authorKey, bytes, fromB64(record.value("sg"))) ? Binding::Bound : Binding::Foreign;
+}
+
 QString Protocol::Message::id(const QJsonObject &m)
 {
     return m.value("id").toString();

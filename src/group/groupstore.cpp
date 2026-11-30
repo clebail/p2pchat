@@ -113,7 +113,7 @@ GroupStore::GroupStore(QSettings &settings, const QString &conversation)
 bool GroupStore::isPrivateKey(const QString &key)
 {
     static const QRegularExpression re(QStringLiteral(
-        "^(identity/(seed|person)|contact/secret|nickname|avatar/image|keyring|keyringConfirmed|verified|verifiedPersons|spelling/words|tor/key"
+        "^(identity/(seed|person)|contact/secret|nickname|avatar/image|keyring|keyringConfirmed|boundSince|verified|verifiedPersons|spelling/words|tor/key"
         "|self/conversations|(devices|avatars|unlinked)/[^/]+"
         "|(conversations/[^/]+/)?(group/(secret|previousSecrets|members|records|nameRecord|avatarRecord|departed"
         "|promotedDevices|expectedId)|firstSeen|name|draft|read|unread))$"));
@@ -551,6 +551,20 @@ void GroupStore::setVerified(const QString &onion, bool verified)
     else
         v.remove(onion);
     writeObject(m_settings, "verified", v);
+}
+
+qint64 GroupStore::boundSince(const QString &onion) const
+{
+    return qint64(readObject(m_settings, "boundSince").value(onion).toDouble());
+}
+
+void GroupStore::noteBound(const QString &onion, qint64 nowMs)
+{
+    if (!isValidOnion(onion) || boundSince(onion) > 0)
+        return;
+    QJsonObject since = readObject(m_settings, "boundSince");
+    since.insert(onion, double(nowMs));
+    writeObject(m_settings, "boundSince", since);
 }
 
 qint64 GroupStore::firstSeen(const QString &onion) const
