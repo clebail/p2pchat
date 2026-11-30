@@ -21,7 +21,10 @@ std::unique_ptr<Vault> &instance()
 
 } // namespace
 
-Vault::Vault(const QByteArray &master) : m_master(master), m_configKey(Crypto::deriveKey(master, "config")) {}
+Vault::Vault(const QByteArray &master)
+    : m_master(master), m_configKey(Crypto::deriveKey(master, "config")), m_namesKey(Crypto::deriveKey(master, "names"))
+{
+}
 
 const Vault *Vault::current()
 {
@@ -94,6 +97,11 @@ Vault::Status Vault::open(QSettings &settings, KeyStore *store, const std::funct
 QByteArray Vault::key(const QByteArray &label) const
 {
     return Crypto::deriveKey(m_master, label);
+}
+
+QString Vault::hideName(const QString &name) const
+{
+    return QString::fromLatin1(Crypto::deriveKey(m_namesKey, name.toUtf8(), 16).toHex());
 }
 
 QString Vault::sealValue(const QByteArray &plain) const

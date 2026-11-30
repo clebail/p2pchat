@@ -20,7 +20,9 @@ struct Member
 // Sans identifiant de conversation : identité seule, ou ancienne disposition (migration).
 // Ce qui est secret ou dit avec qui l'on parle (secrets et graines, pseudos, membres, noms, avatars, clés et
 // certificats des autres) est chiffré par le coffre s'il est ouvert (cf. vault.h), en clair sinon ; les deux se
-// relisent. Restent en clair les dates, les réglages, et les adresses onion qui servent de noms de clés.
+// relisent. Restent en clair les dates et les réglages. Les enregistrements rangés par adresse onion (devices/,
+// avatars/, unlinked/) le sont, coffre ouvert, sous un nom tiré de la clé (cf. Vault::hideName) : l'adresse
+// n'apparaît pas dans la configuration.
 class GroupStore
 {
 public:

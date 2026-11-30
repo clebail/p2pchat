@@ -39,6 +39,10 @@ public:
     // Clé dérivée pour un usage (historique, fichiers…)
     QByteArray key(const QByteArray &label) const;
 
+    // Nom de clé de la configuration qui dirait avec qui l'on parle (adresse onion) : remplacé par 32 caractères
+    // hexadécimaux tirés de la clé, toujours les mêmes pour ce nom
+    QString hideName(const QString &name) const;
+
     // Valeur de la configuration : chiffrée, ou relue
     QString sealValue(const QByteArray &plain) const;
     bool openValue(const QVariant &stored, QByteArray &plain) const;
@@ -46,5 +50,5 @@ public:
 
 private:
     explicit Vault(const QByteArray &master);
-    QByteArray m_master, m_configKey;
+    QByteArray m_master, m_configKey, m_namesKey;
 };

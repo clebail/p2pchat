@@ -334,8 +334,8 @@ conversation and in the members' status).
 > - the encryption key lives in the system keychain: if it is deleted from there, or the configuration is copied
 >   to another computer, the identity and the conversations of that configuration cannot be read any more. A
 >   program running under your account can also ask the keychain for it;
-> - the configuration still shows, unencrypted, the onion addresses of the members you met (they name some of its
->   entries), dates and settings;
+> - the configuration still shows, unencrypted, dates and settings (the onion addresses that name some of its
+>   entries are replaced by names derived from the key);
 > - **shared console**: the guest sees everything displayed in the console and, with control, runs commands with
 >   the host's rights. Only give control to someone you trust. Only the chosen member can join the session
 >   (identity checked with their Ed25519 key), and nothing is accessible without the host's consent for each

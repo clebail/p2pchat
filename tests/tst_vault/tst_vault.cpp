@@ -4,6 +4,7 @@
 #include "crypto.h"
 #include "protocol.h"
 #include "keystore.h"
+#include "person.h"
 #include "vault.h"
 
 #include <QSettings>
@@ -282,6 +283,35 @@ private slots:
         QCOMPARE(g.name(), QString("Projet secret"));
         QCOMPARE(g.pinnedKey(a), QByteArray(32, 'p'));
         QCOMPARE(g.ownAvatar(), QByteArray("JPEG"));
+    }
+
+    void onionNamesAreHidden()
+    {
+        const QString d = QString(56, 'd') + ".onion", b = QString(56, 'b') + ".onion";
+        auto s = settings();
+        {
+            GroupStore g(*s); // avant le coffre : adresses en clair dans les noms de clés, puis migrées
+            g.ensureIdentity();
+            g.setCertificate(d, Person::createCertificate(g.personSeed(), Ed25519::generateSeed(), d, 1000));
+            g.setAvatarRecord(b, {{"o", b}, {"ts", 1}});
+            s->sync();
+            QVERIFY(rawFile().contains(d.left(20).toLatin1()));
+        }
+        FakeStore store;
+        QCOMPARE(open(*s, &store), Vault::Ready);
+        GroupStore g(*s);
+        g.setRevocation(b, {{"o", b}});
+        s->sync();
+        const QByteArray raw = rawFile();
+        QVERIFY(!raw.contains(d.left(20).toLatin1()));
+        QVERIFY(!raw.contains(b.left(20).toLatin1()));
+        QVERIFY(g.isMyDevice(d));
+        QCOMPARE(g.myDevices(), QStringList({d}));
+        QCOMPARE(g.avatarRecord(b).value("ts").toInt(), 1);
+        QCOMPARE(g.revocation(b).value("o").toString(), b);
+        QVERIFY(g.certificate(b).isEmpty());
+        QCOMPARE(Vault::current()->hideName(d), Vault::current()->hideName(d));
+        QVERIFY(Vault::current()->hideName(d) != Vault::current()->hideName(b));
     }
 
     void historyIsSealedOnLoad()

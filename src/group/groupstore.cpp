@@ -38,6 +38,16 @@ void writeArray(QSettings &s, const QString &key, const QJsonArray &a)
     GroupStore::writePrivate(s, key, QJsonDocument(a).toJson(QJsonDocument::Compact));
 }
 
+// Enregistrements rangés par adresse onion (certificats, avatars, révocations) : sous un nom tiré de la clé si le
+// coffre est ouvert, l'adresse elle-même sinon
+const QStringList OnionSections{QStringLiteral("devices"), QStringLiteral("avatars"), QStringLiteral("unlinked")};
+
+QString onionKey(const QString &section, const QString &onion)
+{
+    const Vault *vault = Vault::current();
+    return section + '/' + (vault ? vault->hideName(onion) : onion);
+}
+
 // Chiffré, mais le coffre n'est pas ouvert : surtout ne pas remplacer la valeur
 bool unreadable(const QSettings &s, const QString &key)
 {
@@ -86,6 +96,20 @@ void GroupStore::sealPrivate(QSettings &settings)
 {
     if (!Vault::current())
         return;
+    // Adresses onion dans les noms de clés : remplacées
+    for (const QString &section : OnionSections) {
+        settings.beginGroup(section);
+        const QStringList names = settings.childKeys();
+        settings.endGroup();
+        for (const QString &onion : names) {
+            if (!isValidOnion(onion))
+                continue;
+            const QString from = section + '/' + onion, to = onionKey(section, onion);
+            if (!settings.contains(to))
+                settings.setValue(to, settings.value(from)); // chiffré ou non, tel quel : chiffré ci-dessous
+            settings.remove(from);
+        }
+    }
     for (const QString &key : settings.allKeys())
         if (isPrivateKey(key) && !Vault::isSealed(settings.value(key)))
             writePrivate(settings, key, settings.value(key).toByteArray());
@@ -267,13 +291,13 @@ void GroupStore::dropPerson()
 
 QJsonObject GroupStore::certificate(const QString &onion) const
 {
-    return isValidOnion(onion) ? readObject(m_settings, "devices/" + onion) : QJsonObject();
+    return isValidOnion(onion) ? readObject(m_settings, onionKey("devices", onion)) : QJsonObject();
 }
 
 void GroupStore::setCertificate(const QString &onion, const QJsonObject &certificate)
 {
     if (isValidOnion(onion))
-        writeObject(m_settings, "devices/" + onion, certificate);
+        writeObject(m_settings, onionKey("devices", onion), certificate);
 }
 
 QByteArray GroupStore::personOf(const QString &onion) const
@@ -284,24 +308,27 @@ QByteArray GroupStore::personOf(const QString &onion) const
 QStringList GroupStore::myDevices() const
 {
     m_settings.beginGroup("devices");
-    const QStringList onions = m_settings.childKeys();
+    const QStringList names = m_settings.childKeys();
     m_settings.endGroup();
     QStringList mine;
-    for (const QString &onion : onions)
-        if (isMyDevice(onion))
+    for (const QString &name : names) {
+        // Le nom de clé peut être caché (cf. onionKey) : l'adresse est celle du certificat
+        const QString onion = readObject(m_settings, "devices/" + name).value("o").toString();
+        if (isValidOnion(onion) && onionKey("devices", onion) == "devices/" + name && isMyDevice(onion))
             mine << onion;
+    }
     return mine;
 }
 
 QJsonObject GroupStore::revocation(const QString &onion) const
 {
-    return isValidOnion(onion) ? readObject(m_settings, "unlinked/" + onion) : QJsonObject();
+    return isValidOnion(onion) ? readObject(m_settings, onionKey("unlinked", onion)) : QJsonObject();
 }
 
 void GroupStore::setRevocation(const QString &onion, const QJsonObject &revocation)
 {
     if (isValidOnion(onion))
-        writeObject(m_settings, "unlinked/" + onion, revocation);
+        writeObject(m_settings, onionKey("unlinked", onion), revocation);
 }
 
 bool GroupStore::isUnlinked(const QString &onion) const
@@ -430,13 +457,13 @@ void GroupStore::setOwnAvatar(const QByteArray &jpeg, qint64 timestampMs)
 
 QJsonObject GroupStore::avatarRecord(const QString &onion) const
 {
-    return isValidOnion(onion) ? readObject(m_settings, "avatars/" + onion) : QJsonObject();
+    return isValidOnion(onion) ? readObject(m_settings, onionKey("avatars", onion)) : QJsonObject();
 }
 
 void GroupStore::setAvatarRecord(const QString &onion, const QJsonObject &record)
 {
     if (isValidOnion(onion))
-        writeObject(m_settings, "avatars/" + onion, record);
+        writeObject(m_settings, onionKey("avatars", onion), record);
 }
 
 bool GroupStore::isVerified(const QString &onion) const
