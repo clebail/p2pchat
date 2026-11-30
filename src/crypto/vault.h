@@ -12,8 +12,8 @@ class QSettings;
 // Chiffrement des données au repos. Une clé maîtresse aléatoire (32 octets), gardée par le trousseau du système
 // (cf. keystore.h) ; une clé par usage en est dérivée (Crypto::deriveKey).
 //
-// Les secrets de la configuration (secret des groupes, graines d'identité, cf. GroupStore) sont rangés
-// chiffrés, sous la forme « sealed:v1:<base64> ». La configuration garde :
+// Usages : la configuration (secrets, pseudos, membres… cf. GroupStore), rangée sous la forme
+// « sealed:v1:<base64> », et l'historique (cf. history.h). La configuration garde :
 //   vault/enabled  des secrets ont été chiffrés : sans la clé, rien n'est lisible
 //   vault/check    une valeur connue, chiffrée : la clé du trousseau est bien celle de cette configuration
 //
@@ -30,7 +30,7 @@ public:
     };
 
     // Ouvre le coffre de cette configuration : charge la clé, ou la crée au premier lancement. Une fois la clé
-    // prête, seal (cf. GroupStore::sealSecrets) chiffre les secrets encore en clair. store nul : pas de trousseau.
+    // prête, seal (cf. GroupStore::sealPrivate) chiffre ce qui est encore en clair. store nul : pas de trousseau.
     static Status open(QSettings &settings, KeyStore *store, const std::function<void(QSettings &)> &seal,
                        QString *error);
     static const Vault *current();

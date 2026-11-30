@@ -81,6 +81,47 @@ private slots:
         QCOMPARE(rows[0].ts, QDateTime(QDate(2020, 1, 2), QTime(3, 4, 5), QTimeZone::utc()).toMSecsSinceEpoch());
     }
 
+    void sealedLines()
+    {
+        const QByteArray key(32, 'k'), other(32, 'o');
+        QByteArray file = History::toLine(msg("a", 100), true, key);
+        QVERIFY(file.startsWith('~'));
+        QVERIFY(file.endsWith('\n'));
+        QVERIFY(!file.contains("Alice"));
+        file += History::toLine(msg("b", 200), false); // ancienne ligne en clair : toujours lue
+        int unreadable = -1;
+        QList<History::Row> rows = History::parse(file, 0, key, &unreadable);
+        QCOMPARE(unreadable, 0);
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows[0].msg.value("id").toString(), QString("a"));
+        QVERIFY(rows[0].mine);
+        // Sans la clé, ou avec une autre : la ligne chiffrée est ignorée, pas le reste
+        for (const QByteArray &k : {QByteArray(), other}) {
+            rows = History::parse(file, 0, k, &unreadable);
+            QCOMPARE(unreadable, 1);
+            QCOMPARE(rows.size(), 1);
+            QCOMPARE(rows[0].msg.value("id").toString(), QString("b"));
+        }
+    }
+
+    void sealContentsSealsOnlyPlainLines()
+    {
+        const QByteArray key(32, 'k');
+        const QByteArray sealedLine = History::toLine(msg("a", 100), false, key);
+        const QByteArray legacy = R"({"from":"Bob","text":"vieux","ts":"2020-01-02T03:04:05Z","mine":true})";
+        const QByteArray file = sealedLine + History::toLine(msg("b", 200), false) + "\n" + legacy;
+        QVERIFY(History::sealContents(file, {}).isEmpty()); // coffre fermé : rien à faire
+        const QByteArray sealed = History::sealContents(file, key);
+        QVERIFY(sealed.startsWith(sealedLine)); // déjà chiffrée : gardée telle quelle
+        for (const QByteArray &line : sealed.split('\n'))
+            QVERIFY(line.isEmpty() || line.startsWith('~'));
+        QVERIFY(History::sealContents(sealed, key).isEmpty()); // plus rien en clair
+        const QList<History::Row> rows = History::parse(sealed, 0, key);
+        QCOMPARE(rows.size(), 3);
+        QCOMPARE(rows[1].msg.value("id").toString(), QString("b"));
+        QVERIFY(rows[2].legacy); // 2020 : après les messages de test, datés de 1970
+    }
+
     void cutoffs()
     {
         const qint64 now = 100LL * 24 * 3600 * 1000;

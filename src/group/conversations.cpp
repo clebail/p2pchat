@@ -98,14 +98,14 @@ QString Conversations::migrate()
     const QString id = create();
     const QString prefix = "conversations/" + id + "/";
     // Membres rencontrés avant cette notion (date inconnue : 0, comme avant)
-    QJsonObject seen = QJsonDocument::fromJson(m_settings.value("firstSeen").toByteArray()).object();
-    const QJsonObject ring = QJsonDocument::fromJson(m_settings.value("keyring").toByteArray()).object();
+    QJsonObject seen = QJsonDocument::fromJson(GroupStore::readPrivate(m_settings, "firstSeen")).object();
+    const QJsonObject ring = QJsonDocument::fromJson(GroupStore::readPrivate(m_settings, "keyring")).object();
     for (auto it = ring.begin(); it != ring.end(); ++it)
         if (!seen.contains(it.key()))
             seen.insert(it.key(), 0.0);
     m_settings.remove("firstSeen");
     if (!seen.isEmpty())
-        m_settings.setValue(prefix + "firstSeen", QJsonDocument(seen).toJson(QJsonDocument::Compact));
+        GroupStore::writePrivate(m_settings, prefix + "firstSeen", QJsonDocument(seen).toJson(QJsonDocument::Compact));
     moveKey(m_settings, "group", prefix + "group");
     if (m_settings.contains("history/clearedBefore"))
         moveKey(m_settings, "history/clearedBefore", prefix + "history/clearedBefore");

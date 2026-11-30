@@ -1,5 +1,6 @@
 #include "history.h"
 
+#include "crypto.h"
 #include "protocol.h"
 
 #include <QDateTime>
@@ -10,11 +11,36 @@
 
 using Protocol::Message::timestamp;
 
-QList<History::Row> History::parse(const QByteArray &contents, qint64 clearedBefore)
+namespace {
+
+constexpr char SealedMark = '~'; // ligne chiffrée ; en clair, une ligne commence par « { »
+
+QByteArray sealLine(const QByteArray &json, const QByteArray &key)
+{
+    const QByteArray sealed = Crypto::seal(key, json);
+    return sealed.isEmpty() ? QByteArray() : SealedMark + sealed.toBase64();
+}
+
+} // namespace
+
+QList<History::Row> History::parse(const QByteArray &contents, qint64 clearedBefore, const QByteArray &key,
+                                   int *unreadable)
 {
     QList<Row> rows;
     QSet<QString> ids;
-    for (const QByteArray &line : contents.split('\n')) {
+    if (unreadable)
+        *unreadable = 0;
+    for (const QByteArray &raw : contents.split('\n')) {
+        QByteArray line = raw;
+        if (line.startsWith(SealedMark)) {
+            QByteArray plain;
+            if (key.isEmpty() || !Crypto::open(key, QByteArray::fromBase64(line.mid(1)), plain)) {
+                if (unreadable)
+                    ++*unreadable;
+                continue;
+            }
+            line = plain;
+        }
         const QJsonObject o = QJsonDocument::fromJson(line).object();
         if (o.isEmpty())
             continue;
@@ -48,9 +74,35 @@ QJsonObject History::stored(const QJsonObject &msg, bool mine)
     return o;
 }
 
-QByteArray History::toLine(const QJsonObject &msg, bool mine)
+QByteArray History::toLine(const QJsonObject &msg, bool mine, const QByteArray &key)
 {
-    return QJsonDocument(stored(msg, mine)).toJson(QJsonDocument::Compact) + '\n';
+    const QByteArray json = QJsonDocument(stored(msg, mine)).toJson(QJsonDocument::Compact);
+    if (key.isEmpty())
+        return json + '\n';
+    const QByteArray sealed = sealLine(json, key);
+    return sealed.isEmpty() ? QByteArray() : sealed + '\n'; // jamais en clair par erreur
+}
+
+QByteArray History::sealContents(const QByteArray &contents, const QByteArray &key)
+{
+    if (key.isEmpty())
+        return {};
+    QByteArray out;
+    bool changed = false;
+    for (const QByteArray &line : contents.split('\n')) {
+        if (line.trimmed().isEmpty())
+            continue;
+        if (line.startsWith(SealedMark)) {
+            out += line + '\n';
+            continue;
+        }
+        const QByteArray sealed = sealLine(line, key);
+        if (sealed.isEmpty())
+            return {};
+        out += sealed + '\n';
+        changed = true;
+    }
+    return changed ? out : QByteArray();
 }
 
 qint64 History::syncCutoff(qint64 nowMs, qint64 clearedBefore)

@@ -5,10 +5,12 @@
 #include "invitation.h"
 #include "peerconnection.h"
 #include "switchboard.h"
+#include "vault.h"
 
 #include <QDebug>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QTcpSocket>
 
 #include <algorithm>
@@ -234,12 +236,32 @@ void GroupNode::announceNickname()
 
 // ---------------------------------------------------------------- Historique
 
+// Clé de l'historique : vide si le coffre n'est pas ouvert (historique en clair)
+static QByteArray historyKey()
+{
+    const Vault *vault = Vault::current();
+    return vault ? vault->key("history") : QByteArray();
+}
+
 void GroupNode::loadHistory()
 {
     QFile file(m_historyPath);
     if (!file.open(QIODevice::ReadOnly))
         return;
-    const QList<History::Row> rows = History::parse(file.readAll(), m_group.clearedBefore());
+    const QByteArray contents = file.readAll();
+    file.close();
+    const QByteArray key = historyKey();
+    int unreadable = 0;
+    const QList<History::Row> rows = History::parse(contents, m_group.clearedBefore(), key, &unreadable);
+    if (unreadable > 0)
+        qWarning("GroupNode : %d ligne(s) de l'historique illisible(s) (coffre fermé ou autre clé)", unreadable);
+    // Lignes encore en clair (avant le coffre) : chiffrées une fois pour toutes
+    const QByteArray sealed = History::sealContents(contents, key);
+    if (!sealed.isEmpty()) {
+        QSaveFile out(m_historyPath);
+        if (out.open(QIODevice::WriteOnly) && out.write(sealed) == sealed.size() && out.commit())
+            QFile::setPermissions(m_historyPath, QFile::ReadOwner | QFile::WriteOwner);
+    }
     const qsizetype firstShown = qMax<qsizetype>(0, rows.size() - History::DisplayedRows);
     for (qsizetype i = 0; i < rows.size(); ++i) {
         const History::Row &row = rows[i];
@@ -313,7 +335,7 @@ void GroupNode::appendToHistoryFile(const QJsonObject &record, bool mine)
     if (file.open(QIODevice::Append)) {
         if (created)
             file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
-        file.write(History::toLine(record, mine));
+        file.write(History::toLine(record, mine, historyKey()));
     }
 }
 

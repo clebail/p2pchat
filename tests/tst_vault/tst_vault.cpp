@@ -1,4 +1,6 @@
+#include "groupnode.h"
 #include "groupstore.h"
+#include "protocol.h"
 #include "keystore.h"
 #include "vault.h"
 
@@ -66,7 +68,7 @@ private:
 
     Vault::Status open(QSettings &s, KeyStore *store, QString *error = nullptr)
     {
-        return Vault::open(s, store, &GroupStore::sealSecrets, error);
+        return Vault::open(s, store, &GroupStore::sealPrivate, error);
     }
 
     // Texte brut du fichier de configuration
@@ -216,9 +218,12 @@ private slots:
         auto s = settings();
         QCOMPARE(open(*s, &store), Vault::Ready);
         GroupStore(*s).setSecret("secret");
-        QString sealed = s->value("group/secret").toString();
-        sealed[sealed.size() - 3] = sealed.at(sealed.size() - 3) == 'A' ? 'B' : 'A';
-        s->setValue("group/secret", sealed);
+        // Un octet du chiffré modifié (pas un caractère du base64 : certains bits n'y comptent pas)
+        const QString sealed = s->value("group/secret").toString();
+        const int prefix = sealed.lastIndexOf(':') + 1;
+        QByteArray bytes = QByteArray::fromBase64(sealed.mid(prefix).toLatin1());
+        bytes[bytes.size() / 2] = char(bytes.at(bytes.size() / 2) ^ 0x01);
+        s->setValue("group/secret", sealed.left(prefix) + QString::fromLatin1(bytes.toBase64()));
         QVERIFY(GroupStore(*s).secret().isEmpty());
     }
 
@@ -233,17 +238,82 @@ private slots:
         QCOMPARE(v->key("history"), v->key("history"));
     }
 
-    void secretKeys()
+    void privateKeys()
     {
-        QVERIFY(GroupStore::isSecretKey("identity/seed"));
-        QVERIFY(GroupStore::isSecretKey("identity/person"));
-        QVERIFY(GroupStore::isSecretKey("group/secret"));
-        QVERIFY(GroupStore::isSecretKey("contact/secret"));
-        QVERIFY(GroupStore::isSecretKey("conversations/abc/group/secret"));
-        QVERIFY(GroupStore::isSecretKey("conversations/abc/group/previousSecrets"));
-        QVERIFY(!GroupStore::isSecretKey("identity/personSince"));
-        QVERIFY(!GroupStore::isSecretKey("conversations/abc/group/records"));
-        QVERIFY(!GroupStore::isSecretKey("nickname"));
+        for (const char *k : {"identity/seed", "identity/person", "group/secret", "contact/secret", "nickname",
+                              "avatar/image", "keyring", "verified", "verifiedPersons", "self/conversations",
+                              "devices/x.onion", "avatars/x.onion", "unlinked/x.onion", "firstSeen", "name",
+                              "conversations/abc/group/secret", "conversations/abc/group/previousSecrets",
+                              "conversations/abc/group/members", "conversations/abc/group/records",
+                              "conversations/abc/group/nameRecord", "conversations/abc/group/avatarRecord",
+                              "conversations/abc/group/departed", "conversations/abc/firstSeen",
+                              "conversations/abc/name"})
+            QVERIFY2(GroupStore::isPrivateKey(k), k);
+        for (const char *k : {"identity/personSince", "nicknameTime", "avatar/ts", "language", "vault/check",
+                              "conversations/order", "conversations/abc/group/founder",
+                              "conversations/abc/notify/mode", "conversations/abc/history/clearedBefore"})
+            QVERIFY2(!GroupStore::isPrivateKey(k), k);
+    }
+
+    void metadataIsSealed()
+    {
+        const QString a = QString(56, 'a') + ".onion";
+        auto s = settings();
+        {
+            GroupStore g(*s, "c1"); // avant le coffre : en clair, puis migré
+            g.setNickname("Pseudonyme");
+            g.setMembers({{a, "Alice Martin"}});
+        }
+        FakeStore store;
+        QCOMPARE(open(*s, &store), Vault::Ready);
+        GroupStore g(*s, "c1");
+        g.setName("Projet secret");
+        g.pinKey(a, QByteArray(32, 'p'), 1000);
+        g.setOwnAvatar("JPEG", 1);
+        s->sync();
+        const QByteArray raw = rawFile();
+        for (const char *text : {"Pseudonyme", "Alice Martin", "Projet secret"})
+            QVERIFY2(!raw.contains(text), text);
+        QCOMPARE(g.nickname(), QString("Pseudonyme"));
+        QCOMPARE(g.members().size(), 1);
+        QCOMPARE(g.nickOf(a), QString("Alice Martin"));
+        QCOMPARE(g.name(), QString("Projet secret"));
+        QCOMPARE(g.pinnedKey(a), QByteArray(32, 'p'));
+        QCOMPARE(g.ownAvatar(), QByteArray("JPEG"));
+    }
+
+    void historyIsSealedOnLoad()
+    {
+        auto s = settings();
+        GroupStore g(*s, "c1");
+        g.ensureIdentity();
+        g.setNickname("Moi");
+        const QString onion = QString(56, 'm') + ".onion";
+        const QJsonObject msg = Protocol::Message::create(g.identitySeed(), onion, "Moi", "texte confidentiel", 1000);
+        const QString path = m_dir.filePath(QString("h%1.jsonl").arg(m_counter));
+        {
+            QFile f(path); // historique d'avant le coffre
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(History::toLine(msg, true));
+        }
+        FakeStore store;
+        QCOMPARE(open(*s, &store), Vault::Ready);
+        {
+            GroupNode node(g, path);
+            QList<GroupNode::Trust> added;
+            connect(&node, &GroupNode::messageAdded, this,
+                    [&added](const QJsonObject &, bool, GroupNode::Trust trust) { added << trust; });
+            node.loadHistory();
+            QCOMPARE(added, QList<GroupNode::Trust>{GroupNode::Trust::Verified});
+        }
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray contents = f.readAll();
+        QVERIFY(!contents.contains("confidentiel"));
+        QVERIFY(contents.startsWith('~'));
+        QCOMPARE(contents.count('\n'), 1);
+        QCOMPARE(History::parse(contents, 0, Vault::current()->key("history")).size(), 1);
+        QCOMPARE(QFileInfo(path).permissions() & (QFile::ReadGroup | QFile::ReadOther), QFileDevice::Permissions());
     }
 };
 

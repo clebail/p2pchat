@@ -20,16 +20,33 @@ namespace {
 
 QJsonObject readObject(const QSettings &s, const QString &key)
 {
-    return QJsonDocument::fromJson(s.value(key).toByteArray()).object();
+    return QJsonDocument::fromJson(GroupStore::readPrivate(s, key)).object();
 }
 
 void writeObject(QSettings &s, const QString &key, const QJsonObject &o)
 {
-    s.setValue(key, QJsonDocument(o).toJson(QJsonDocument::Compact));
+    GroupStore::writePrivate(s, key, QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
-// Secrets (cf. GroupStore::isSecretKey) : chiffrés par le coffre s'il est ouvert, en clair sinon
-QByteArray readSecret(const QSettings &s, const QString &key)
+QJsonArray readArray(const QSettings &s, const QString &key)
+{
+    return QJsonDocument::fromJson(GroupStore::readPrivate(s, key)).array();
+}
+
+void writeArray(QSettings &s, const QString &key, const QJsonArray &a)
+{
+    GroupStore::writePrivate(s, key, QJsonDocument(a).toJson(QJsonDocument::Compact));
+}
+
+// Chiffré, mais le coffre n'est pas ouvert : surtout ne pas remplacer la valeur
+bool unreadable(const QSettings &s, const QString &key)
+{
+    return Vault::isSealed(s.value(key)) && !Vault::current();
+}
+
+} // namespace
+
+QByteArray GroupStore::readPrivate(const QSettings &s, const QString &key)
 {
     const QVariant v = s.value(key);
     if (!Vault::isSealed(v))
@@ -41,7 +58,7 @@ QByteArray readSecret(const QSettings &s, const QString &key)
     return {};
 }
 
-void writeSecret(QSettings &s, const QString &key, const QByteArray &value)
+void GroupStore::writePrivate(QSettings &s, const QString &key, const QByteArray &value)
 {
     if (const Vault *vault = Vault::current())
         s.setValue(key, vault->sealValue(value));
@@ -49,34 +66,29 @@ void writeSecret(QSettings &s, const QString &key, const QByteArray &value)
         s.setValue(key, value);
 }
 
-// Chiffré, mais le coffre n'est pas ouvert : surtout ne pas remplacer la valeur
-bool unreadable(const QSettings &s, const QString &key)
-{
-    return Vault::isSealed(s.value(key)) && !Vault::current();
-}
-
-} // namespace
-
 GroupStore::GroupStore(QSettings &settings, const QString &conversation)
     : m_settings(settings), m_conversation(conversation),
       m_prefix(conversation.isEmpty() ? QString() : "conversations/" + conversation + "/")
 {
 }
 
-bool GroupStore::isSecretKey(const QString &key)
+bool GroupStore::isPrivateKey(const QString &key)
 {
     static const QRegularExpression re(QStringLiteral(
-        "^(identity/(seed|person)|contact/secret|(conversations/[^/]+/)?group/(secret|previousSecrets))$"));
+        "^(identity/(seed|person)|contact/secret|nickname|avatar/image|keyring|verified|verifiedPersons"
+        "|self/conversations|(devices|avatars|unlinked)/[^/]+"
+        "|(conversations/[^/]+/)?(group/(secret|previousSecrets|members|records|nameRecord|avatarRecord|departed)"
+        "|firstSeen|name))$"));
     return re.match(key).hasMatch();
 }
 
-void GroupStore::sealSecrets(QSettings &settings)
+void GroupStore::sealPrivate(QSettings &settings)
 {
     if (!Vault::current())
         return;
     for (const QString &key : settings.allKeys())
-        if (isSecretKey(key) && !Vault::isSealed(settings.value(key)))
-            writeSecret(settings, key, settings.value(key).toByteArray());
+        if (isPrivateKey(key) && !Vault::isSealed(settings.value(key)))
+            writePrivate(settings, key, settings.value(key).toByteArray());
 }
 
 void GroupStore::migrateLegacy()
@@ -92,12 +104,12 @@ void GroupStore::migrateLegacy()
 
 QString GroupStore::nickname() const
 {
-    return m_settings.value("nickname").toString();
+    return QString::fromUtf8(readPrivate(m_settings, "nickname"));
 }
 
 void GroupStore::setNickname(const QString &nick, qint64 timestampMs)
 {
-    m_settings.setValue("nickname", nick.left(Protocol::MaxNickLength));
+    writePrivate(m_settings, "nickname", nick.left(Protocol::MaxNickLength).toUtf8());
     m_settings.setValue("nicknameTime", timestampMs > 0 ? timestampMs : QDateTime::currentMSecsSinceEpoch());
 }
 
@@ -108,12 +120,12 @@ qint64 GroupStore::nicknameTime() const
 
 QByteArray GroupStore::secret() const
 {
-    return readSecret(m_settings, key("group/secret"));
+    return readPrivate(m_settings, key("group/secret"));
 }
 
 void GroupStore::setSecret(const QByteArray &secret)
 {
-    writeSecret(m_settings, key("group/secret"), secret);
+    writePrivate(m_settings, key("group/secret"), secret);
 }
 
 void GroupStore::leaveGroup()
@@ -123,11 +135,11 @@ void GroupStore::leaveGroup()
 
 void GroupStore::retireSecret(const QByteArray &secret, qint64 untilMs)
 {
-    QJsonArray previous = QJsonDocument::fromJson(readSecret(m_settings, key("group/previousSecrets"))).array();
+    QJsonArray previous = QJsonDocument::fromJson(readPrivate(m_settings, key("group/previousSecrets"))).array();
     previous.prepend(QJsonObject{{"k", Protocol::toB64(secret)}, {"until", double(untilMs)}});
     while (previous.size() > 3) // le secret actuel et trois précédents au plus
         previous.removeLast();
-    writeSecret(m_settings, key("group/previousSecrets"), QJsonDocument(previous).toJson(QJsonDocument::Compact));
+    writePrivate(m_settings, key("group/previousSecrets"), QJsonDocument(previous).toJson(QJsonDocument::Compact));
 }
 
 QList<QByteArray> GroupStore::acceptedSecrets(qint64 nowMs) const
@@ -135,7 +147,7 @@ QList<QByteArray> GroupStore::acceptedSecrets(qint64 nowMs) const
     QList<QByteArray> out;
     if (!secret().isEmpty())
         out << secret();
-    const QJsonArray previous = QJsonDocument::fromJson(readSecret(m_settings, key("group/previousSecrets"))).array();
+    const QJsonArray previous = QJsonDocument::fromJson(readPrivate(m_settings, key("group/previousSecrets"))).array();
     for (const QJsonValue &v : previous) {
         const QJsonObject o = v.toObject();
         const QByteArray k = Protocol::fromB64(o.value("k"));
@@ -148,16 +160,16 @@ QList<QByteArray> GroupStore::acceptedSecrets(qint64 nowMs) const
 QList<QJsonObject> GroupStore::governanceRecords() const
 {
     QList<QJsonObject> out;
-    for (const QJsonValue &v : QJsonDocument::fromJson(m_settings.value(key("group/records")).toByteArray()).array())
+    for (const QJsonValue &v : readArray(m_settings, key("group/records")))
         out << v.toObject();
     return out;
 }
 
 void GroupStore::appendGovernanceRecord(const QJsonObject &record)
 {
-    QJsonArray records = QJsonDocument::fromJson(m_settings.value(key("group/records")).toByteArray()).array();
+    QJsonArray records = readArray(m_settings, key("group/records"));
     records.append(record);
-    m_settings.setValue(key("group/records"), QJsonDocument(records).toJson(QJsonDocument::Compact));
+    writeArray(m_settings, key("group/records"), records);
 }
 
 bool GroupStore::isFounder() const
@@ -202,14 +214,14 @@ void GroupStore::ensureIdentity()
 {
     // Une graine chiffrée sans coffre ouvert n'est pas perdue : on ne la remplace pas
     if (identitySeed().size() != 32 && !unreadable(m_settings, "identity/seed"))
-        writeSecret(m_settings, "identity/seed", Ed25519::generateSeed());
+        writePrivate(m_settings, "identity/seed", Ed25519::generateSeed());
     if (personSeed().size() != 32 && !personUnlinked() && !unreadable(m_settings, "identity/person"))
         setPersonSeed(Ed25519::generateSeed(), QDateTime::currentMSecsSinceEpoch());
 }
 
 QByteArray GroupStore::personSeed() const
 {
-    return readSecret(m_settings, "identity/person");
+    return readPrivate(m_settings, "identity/person");
 }
 
 QByteArray GroupStore::personKey() const
@@ -225,7 +237,7 @@ qint64 GroupStore::personSince() const
 
 void GroupStore::setPersonSeed(const QByteArray &seed, qint64 sinceMs)
 {
-    writeSecret(m_settings, "identity/person", seed);
+    writePrivate(m_settings, "identity/person", seed);
     m_settings.setValue("identity/personSince", sinceMs);
 }
 
@@ -306,7 +318,7 @@ bool GroupStore::isMyDevice(const QString &onion) const
 
 QByteArray GroupStore::identitySeed() const
 {
-    return readSecret(m_settings, "identity/seed");
+    return readPrivate(m_settings, "identity/seed");
 }
 
 QByteArray GroupStore::identityKey() const
@@ -317,7 +329,7 @@ QByteArray GroupStore::identityKey() const
 QList<Member> GroupStore::members() const
 {
     QList<Member> list;
-    const QJsonArray arr = QJsonDocument::fromJson(m_settings.value(key("group/members")).toByteArray()).array();
+    const QJsonArray arr = readArray(m_settings, key("group/members"));
     for (const QJsonValue &v : arr) {
         const QJsonObject o = v.toObject();
         if (isValidOnion(o["o"].toString()))
@@ -331,7 +343,7 @@ void GroupStore::setMembers(const QList<Member> &list)
     QJsonArray arr;
     for (const Member &m : list)
         arr.append(QJsonObject{{"o", m.onion}, {"n", m.nick}});
-    m_settings.setValue(key("group/members"), QJsonDocument(arr).toJson(QJsonDocument::Compact));
+    writeArray(m_settings, key("group/members"), arr);
 }
 
 bool GroupStore::mergeMember(const QString &onion, const QString &nick, const QString &ownOnion)
@@ -399,7 +411,7 @@ bool GroupStore::pinKey(const QString &onion, const QByteArray &pub, qint64 nowM
 
 QByteArray GroupStore::ownAvatar() const
 {
-    return Protocol::fromB64(m_settings.value("avatar/image").toString());
+    return Protocol::fromB64(QString::fromLatin1(readPrivate(m_settings, "avatar/image")));
 }
 
 qint64 GroupStore::ownAvatarTime() const
@@ -412,7 +424,7 @@ void GroupStore::setOwnAvatar(const QByteArray &jpeg, qint64 timestampMs)
     if (jpeg.isEmpty())
         m_settings.remove("avatar/image");
     else
-        m_settings.setValue("avatar/image", Protocol::toB64(jpeg));
+        writePrivate(m_settings, "avatar/image", Protocol::toB64(jpeg).toLatin1());
     m_settings.setValue("avatar/ts", timestampMs);
 }
 
@@ -513,7 +525,7 @@ void GroupStore::setClearedBefore(qint64 ms)
 
 QString GroupStore::name() const
 {
-    return m_settings.value(key("name")).toString();
+    return QString::fromUtf8(readPrivate(m_settings, key("name")));
 }
 
 void GroupStore::setName(const QString &name)
@@ -521,7 +533,7 @@ void GroupStore::setName(const QString &name)
     if (name.trimmed().isEmpty())
         m_settings.remove(key("name"));
     else
-        m_settings.setValue(key("name"), name.trimmed().left(60));
+        writePrivate(m_settings, key("name"), name.trimmed().left(60).toUtf8());
 }
 
 QString GroupStore::notifyMode() const

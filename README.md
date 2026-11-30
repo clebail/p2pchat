@@ -312,12 +312,13 @@ conversation and in the members' status).
   others (signed announcement).
 - **History**: each line is stored with its author's signature and checked again on load. “⚠ invalid signature”
   flags an altered or made-up line, and “⚠ unsigned” a line in the old format. Deleting a line is not detected.
-  The history is **not encrypted**: it is protected by the file permissions (600) and by disk encryption
-  (FileVault / LUKS) if enabled.
-- **Secrets on disk**: the group secrets and the identity keys are encrypted in the configuration
-  (ChaCha20-Poly1305), with a random key kept by the system keychain: Keychain on macOS, Secret Service (GNOME
-  Keyring, KWallet…) on Linux, DPAPI on Windows. Without a keychain (for example a minimal Linux desktop), they stay
-  unencrypted, and P2P Chat says so once; they are encrypted as soon as a keychain is available.
+- **Encryption on disk** (ChaCha20-Poly1305), with a random key kept by the system keychain: Keychain on macOS,
+  Secret Service (GNOME Keyring, KWallet…) on Linux, DPAPI on Windows. Encrypted: the history, line by line, and
+  in the configuration, the group secrets, the identity keys, and what tells who you talk to (nicknames, members,
+  conversation names, avatars, other members' keys and certificates). An existing history or configuration is
+  encrypted on the first launch with a keychain. Without a keychain (for example a minimal Linux desktop),
+  everything stays unencrypted, and P2P Chat says so once; it is encrypted as soon as a keychain is available.
+  Attached files are not encrypted yet.
 - **Sensitive files**: the configuration and the history are readable by the user only. The local server only
   listens on `127.0.0.1`.
 
@@ -330,6 +331,8 @@ conversation and in the members' status).
 > - the encryption key lives in the system keychain: if it is deleted from there, or the configuration is copied
 >   to another computer, the identity and the conversations of that configuration cannot be read any more. A
 >   program running under your account can also ask the keychain for it;
+> - the configuration still shows, unencrypted, the onion addresses of the members you met (they name some of its
+>   entries), dates and settings;
 > - **shared console**: the guest sees everything displayed in the console and, with control, runs commands with
 >   the host's rights. Only give control to someone you trust. Only the chosen member can join the session
 >   (identity checked with their Ed25519 key), and nothing is accessible without the host's consent for each

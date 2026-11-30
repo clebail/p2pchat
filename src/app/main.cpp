@@ -25,7 +25,7 @@ bool openVault(QSettings &settings)
     const std::unique_ptr<KeyStore> store = KeyStore::system(settings.fileName());
     for (;;) {
         QString error;
-        const Vault::Status status = Vault::open(settings, store.get(), &GroupStore::sealSecrets, &error);
+        const Vault::Status status = Vault::open(settings, store.get(), &GroupStore::sealPrivate, &error);
         if (status == Vault::Ready)
             return true;
         if (status == Vault::Unavailable) {

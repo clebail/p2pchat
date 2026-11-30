@@ -7,7 +7,8 @@
 // Historique local et synchronisation entre membres.
 //
 // Fichier : une ligne JSON par message, tel qu'il a été signé, plus "mine" (l'historique reste
-// vérifiable). À chaque connexion, chacun envoie l'inventaire de ses messages récents et reçoit en
+// vérifiable). Coffre ouvert (cf. vault.h) : chaque ligne est chiffrée à part, « ~<base64> » (ChaCha20-Poly1305,
+// clé Vault::key("history")) ; les lignes en clair d'avant restent lisibles, puis sont chiffrées (sealContents). À chaque connexion, chacun envoie l'inventaire de ses messages récents et reçoit en
 // retour, par lots, ceux qui lui manquent.
 namespace History {
 
@@ -28,11 +29,16 @@ struct Row
     qint64 ts = 0;
 };
 
-// Lignes du fichier, sans doublon ni message antérieur à clearedBefore, dans l'ordre chronologique
-QList<Row> parse(const QByteArray &contents, qint64 clearedBefore);
+// Lignes du fichier, sans doublon ni message antérieur à clearedBefore, dans l'ordre chronologique. key : clé de
+// l'historique (vide : coffre fermé, les lignes chiffrées sont ignorées) ; unreadable : lignes chiffrées illisibles.
+QList<Row> parse(const QByteArray &contents, qint64 clearedBefore, const QByteArray &key = {},
+                 int *unreadable = nullptr);
 // Forme enregistrée d'un message (fichier et Store)
 QJsonObject stored(const QJsonObject &msg, bool mine);
-QByteArray toLine(const QJsonObject &msg, bool mine);
+// Ligne du fichier, chiffrée si key n'est pas vide
+QByteArray toLine(const QJsonObject &msg, bool mine, const QByteArray &key = {});
+// Le même fichier, lignes en clair chiffrées ; vide s'il n'y en a aucune
+QByteArray sealContents(const QByteArray &contents, const QByteArray &key);
 
 // Rien d'antérieur n'est échangé
 qint64 syncCutoff(qint64 nowMs, qint64 clearedBefore);
