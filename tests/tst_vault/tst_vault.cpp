@@ -1,5 +1,7 @@
 #include "groupnode.h"
+#include "filestore.h"
 #include "groupstore.h"
+#include "crypto.h"
 #include "protocol.h"
 #include "keystore.h"
 #include "vault.h"
@@ -313,7 +315,42 @@ private slots:
         QVERIFY(contents.startsWith('~'));
         QCOMPARE(contents.count('\n'), 1);
         QCOMPARE(History::parse(contents, 0, Vault::current()->key("history")).size(), 1);
+#ifndef Q_OS_WIN
+        // Sous Windows, Qt ne fait que simuler ces droits Unix (cf. tst_filestore)
         QCOMPARE(QFileInfo(path).permissions() & (QFile::ReadGroup | QFile::ReadOther), QFileDevice::Permissions());
+#endif
+    }
+
+    void legacyFilesAreSealedInTheBackground()
+    {
+        auto s = settings();
+        GroupStore g(*s, "c1");
+        const QString path = m_dir.filePath(QString("h%1.jsonl").arg(m_counter));
+        const QString filesDir = m_dir.filePath(QString("f%1").arg(m_counter));
+        const QByteArray content = Crypto::randomBytes(3 * Files::ChunkBytes);
+        const QString source = m_dir.filePath(QString("source%1.bin").arg(m_counter));
+        {
+            QFile f(source);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(content);
+        }
+        QString id;
+        {
+            Files::FileStore before(filesDir); // d'avant le coffre
+            id = before.import(source)->id();
+        }
+        FakeStore store;
+        QCOMPARE(open(*s, &store), Vault::Ready);
+        GroupNode node(g, path);
+        node.setFilesDir(filesDir);
+        QVERIFY(node.files().has(id)); // lisible pendant le chiffrement
+        QTRY_VERIFY(node.files().legacyFiles().isEmpty());
+        QVERIFY(!QFile::exists(filesDir + "/" + id));
+        const QString out = m_dir.filePath(QString("out%1.bin").arg(m_counter));
+        QVERIFY(node.files().exportTo(id, out));
+        QFile f(out);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), content);
     }
 };
 

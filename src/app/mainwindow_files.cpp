@@ -144,8 +144,7 @@ void MainWindow::dropEvent(QDropEvent *event)
 void MainWindow::openFile(const QString &fileId)
 {
     const auto info = m_node->files().info(fileId);
-    const QString stored = m_node->files().path(fileId);
-    if (!info || stored.isEmpty())
+    if (!info || !m_node->files().has(fileId))
         return;
     if (Files::isRisky(info->name)
         && QMessageBox::warning(this, tr("Ouvrir le fichier"),
@@ -156,12 +155,10 @@ void MainWindow::openFile(const QString &fileId)
                                 QMessageBox::Open | QMessageBox::Cancel, QMessageBox::Cancel)
                != QMessageBox::Open)
         return;
-    // Le magasin range les fichiers sous leur empreinte : on l'ouvre sous son vrai nom, depuis une copie dans
-    // le dossier d'exécution de l'utilisateur (Linux : /run/user/<uid>, réservé et vidé à la déconnexion)
-    QString base = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-    if (base.isEmpty())
-        base = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-    const QString root = base + "/p2pchat-ouverts";
+    // Le magasin range les fichiers sous un autre nom, chiffrés : on l'ouvre sous son vrai nom, depuis une copie en
+    // clair dans le dossier d'exécution de l'utilisateur (Linux : /run/user/<uid>, en mémoire et vidé à la
+    // déconnexion ; ailleurs, effacée au démarrage et à la fermeture, cf. clearOpenedFiles)
+    const QString root = openedFilesDir();
     const QString dir = root + "/" + fileId.left(16);
     QDir().mkpath(dir);
     constexpr auto OwnerOnly = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
@@ -170,10 +167,11 @@ void MainWindow::openFile(const QString &fileId)
     const QString named = dir + "/" + info->name;
     if (QFileInfo(named).size() != info->size) {
         QFile::remove(named);
-        if (!QFile::copy(stored, named)) {
+        if (!m_node->files().exportTo(fileId, named)) {
             QMessageBox::warning(this, tr("Ouvrir le fichier"), tr("Impossible de préparer %1.").arg(info->name));
             return;
         }
+        QFile::setPermissions(named, QFile::ReadOwner | QFile::WriteOwner);
     }
     QDesktopServices::openUrl(QUrl::fromLocalFile(named));
 }
@@ -181,15 +179,27 @@ void MainWindow::openFile(const QString &fileId)
 void MainWindow::saveFileAs(const QString &fileId)
 {
     const auto info = m_node->files().info(fileId);
-    const QString stored = m_node->files().path(fileId);
-    if (!info || stored.isEmpty())
+    if (!info || !m_node->files().has(fileId))
         return;
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     const QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer le fichier"), dir + "/" + info->name);
     if (path.isEmpty())
         return;
-    if (QFile::exists(path))
-        QFile::remove(path); // le dialogue a déjà demandé confirmation
-    if (!QFile::copy(stored, path))
+    // Le dialogue a déjà demandé confirmation pour remplacer un fichier existant
+    if (!m_node->files().exportTo(fileId, path))
         QMessageBox::warning(this, tr("Enregistrer le fichier"), tr("Impossible d'enregistrer %1.").arg(path));
+}
+
+QString MainWindow::openedFilesDir()
+{
+    QString base = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (base.isEmpty())
+        base = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    return base + "/p2pchat-ouverts";
+}
+
+void MainWindow::clearOpenedFiles()
+{
+    // Un fichier encore ouvert par une autre application peut résister (Windows) : il sera effacé la fois suivante
+    QDir(openedFilesDir()).removeRecursively();
 }

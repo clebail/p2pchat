@@ -490,6 +490,14 @@
         <source>création impossible : %1</source>
         <translation>cannot create: %1</translation>
     </message>
+    <message>
+        <source>le fichier a changé pendant la copie</source>
+        <translation>the file changed while being copied</translation>
+    </message>
+    <message>
+        <source>fichier abîmé</source>
+        <translation>damaged file</translation>
+    </message>
 </context>
 <context>
     <name>GroupNode</name>

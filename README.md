@@ -313,12 +313,14 @@ conversation and in the members' status).
 - **History**: each line is stored with its author's signature and checked again on load. “⚠ invalid signature”
   flags an altered or made-up line, and “⚠ unsigned” a line in the old format. Deleting a line is not detected.
 - **Encryption on disk** (ChaCha20-Poly1305), with a random key kept by the system keychain: Keychain on macOS,
-  Secret Service (GNOME Keyring, KWallet…) on Linux, DPAPI on Windows. Encrypted: the history, line by line, and
-  in the configuration, the group secrets, the identity keys, and what tells who you talk to (nicknames, members,
-  conversation names, avatars, other members' keys and certificates). An existing history or configuration is
-  encrypted on the first launch with a keychain. Without a keychain (for example a minimal Linux desktop),
-  everything stays unencrypted, and P2P Chat says so once; it is encrypted as soon as a keychain is available.
-  Attached files are not encrypted yet.
+  Secret Service (GNOME Keyring, KWallet…) on Linux, DPAPI on Windows. Encrypted: the history, line by line; the
+  attached files, piece by piece, stored under names that do not reveal their content; and in the configuration,
+  the group secrets, the identity keys, and what tells who you talk to (nicknames, members, conversation names,
+  avatars, other members' keys and certificates). An existing history or configuration is encrypted on the first
+  launch with a keychain, and existing files in the background. Without a keychain (for example a minimal Linux
+  desktop), everything stays unencrypted, and P2P Chat says so once; it is encrypted as soon as a keychain is
+  available. To open a file, P2P Chat hands an unencrypted copy to the application that opens it; these copies are
+  deleted when P2P Chat starts and quits (on Linux, they live in memory, in `/run/user`).
 - **Sensitive files**: the configuration and the history are readable by the user only. The local server only
   listens on `127.0.0.1`.
 

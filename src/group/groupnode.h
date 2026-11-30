@@ -274,6 +274,7 @@ private:
     QJsonObject avatarRecordOf(const QString &onion) const; // le nôtre (signé à la volée) ou celui reçu
     QJsonObject ownCertificate() const;
     void sendCertificates(PeerConnection *c); // le nôtre et ceux des membres
+    void sealNextLegacyFile(); // fichier suivant d'avant le coffre, chiffré en tâche de fond
     void onCertificates(PeerConnection *c, const QJsonObject &o);
     void promoteMyDevices(); // administrateur : nos autres postes le deviennent aussi (une fois chacun)
     void sendAvatarInventory(PeerConnection *c);
@@ -364,6 +365,7 @@ private:
     QHash<QString, QList<QPair<QString, int>>> m_serveQueue; // membre -> morceaux qu'il nous a demandés
     QTimer m_fileTimer;
     qint64 m_lastCleanup = 0;
+    QStringList m_legacyFiles; // anciens fichiers en clair, à chiffrer (cf. sealNextLegacyFile)
     int m_binaryChunks = 0;
     int m_advertisedVersion = Protocol::Version;
 

@@ -1,5 +1,6 @@
 #include "filestore.h"
 
+#include "crypto.h"
 #include "protocol.h"
 
 #include <QCoreApplication>
@@ -16,6 +17,7 @@
 #include <QSaveFile>
 #include <QStorageInfo>
 #include <QTemporaryFile>
+#include <QtEndian>
 
 namespace Files {
 
@@ -160,7 +162,39 @@ std::optional<FileInfo> FileInfo::fromJson(const QJsonObject &o)
 
 // ---------------------------------------------------------------- Magasin
 
-FileStore::FileStore(const QString &dir) : m_dir(QDir(dir).absolutePath())
+namespace {
+
+constexpr int SealOverhead = 12 + 16; // nonce + tag de Crypto::seal
+
+bool isLegacyName(const QString &name)
+{
+    return Protocol::isHexDigest(name);
+}
+
+bool isSealedName(const QString &name)
+{
+    static const QRegularExpression re(QStringLiteral("^[0-9a-f]{32}$"));
+    return re.match(name).hasMatch();
+}
+
+// Données associées d'un morceau chiffré : il ne vaut que pour ce fichier et cette place
+QByteArray chunkContext(const QByteArray &sha256, int index)
+{
+    char be[4];
+    qToBigEndian<quint32>(quint32(index), be);
+    return sha256 + QByteArray(be, 4);
+}
+
+// Fichier temporaire du magasin (import, chiffrement d'un ancien fichier) : effacé s'il traîne
+bool isTemporaryName(const QString &name)
+{
+    return name.startsWith(QLatin1String("import-")) || name.startsWith(QLatin1String("seal-"));
+}
+
+} // namespace
+
+FileStore::FileStore(const QString &dir, const QByteArray &key)
+    : m_dir(QDir(dir).absolutePath()), m_key(key), m_nameKey(Crypto::deriveKey(key, "file-names"))
 {
     QDir().mkpath(m_dir);
     QFile::setPermissions(m_dir, OwnerRW | QFile::ExeOwner);
@@ -172,51 +206,106 @@ bool FileStore::validId(const QString &id)
     return Protocol::isHexDigest(id);
 }
 
-bool FileStore::has(const QString &id) const
+QString FileStore::diskName(const QString &id) const
 {
-    return validId(id) && QFileInfo(filePath(id)).isFile();
+    if (!sealed())
+        return id;
+    // Pas l'empreinte du contenu : sans la clé, on ne peut pas vérifier si un fichier connu est là
+    return QString::fromLatin1(Crypto::deriveKey(m_nameKey, QByteArray::fromHex(id.toLatin1()), 16).toHex());
 }
 
-QString FileStore::path(const QString &id) const
+FileStore::Layout FileStore::layout(const QString &id) const
 {
-    return has(id) ? filePath(id) : QString();
+    Layout l;
+    const QString base = m_dir + '/' + diskName(id);
+    l.sealed = sealed();
+    if (sealed() && !QFile::exists(base + ".json") && QFile::exists(m_dir + '/' + id + ".json")) {
+        l.sealed = false; // ancien fichier, en clair (cf. legacyFiles)
+        l.base = m_dir + '/' + id;
+    } else {
+        l.base = base;
+    }
+    return l;
+}
+
+qint64 FileStore::chunkOffset(const Layout &l, int index)
+{
+    return qint64(index) * (ChunkBytes + (l.sealed ? SealOverhead : 0));
+}
+
+qint64 FileStore::storedSize(const Layout &l, const FileInfo &info)
+{
+    return info.size + (l.sealed ? qint64(info.chunkCount()) * SealOverhead : 0);
+}
+
+bool FileStore::has(const QString &id) const
+{
+    return validId(id) && QFileInfo(layout(id).file()).isFile();
 }
 
 QStringList FileStore::complete() const
 {
     QStringList ids;
-    for (const QString &name : QDir(m_dir).entryList(QDir::Files))
-        if (validId(name))
+    const QStringList names = QDir(m_dir).entryList(QDir::Files);
+    for (const QString &name : names) {
+        if (isLegacyName(name)) {
             ids << name;
+        } else if (sealed() && name.endsWith(QLatin1String(".json")) && isSealedName(name.chopped(5))
+                   && names.contains(name.chopped(5))) {
+            // Le nom ne dit pas l'empreinte : elle est dans la fiche
+            if (const auto info = readMeta(m_dir + '/' + name, true))
+                ids << info->first.id();
+        }
+    }
     return ids;
 }
 
-bool FileStore::saveMeta(const FileInfo &info, const QBitArray &received) const
+bool FileStore::saveMeta(const Layout &l, const FileInfo &info, const QBitArray &received) const
 {
-    QSaveFile f(metaPath(info.id()));
+    QSaveFile f(l.meta());
     if (!f.open(QIODevice::WriteOnly))
         return false;
     f.setPermissions(OwnerRW);
-    const QJsonObject o{{"info", info.toJson()}, {"have", bitsToString(received)}};
-    f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    const QByteArray json =
+        QJsonDocument(QJsonObject{{"info", info.toJson()}, {"have", bitsToString(received)}}).toJson(QJsonDocument::Compact);
+    const QByteArray data = l.sealed ? Crypto::seal(m_key, json, "meta") : json;
+    if (data.isEmpty())
+        return false;
+    f.write(data);
     return f.commit();
+}
+
+std::optional<std::pair<FileInfo, QBitArray>> FileStore::readMeta(const QString &path, bool sealedMeta) const
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    QByteArray json = f.readAll();
+    if (sealedMeta) {
+        QByteArray plain;
+        if (!Crypto::open(m_key, json, plain, "meta"))
+            return std::nullopt;
+        json = plain;
+    }
+    const QJsonObject o = QJsonDocument::fromJson(json).object();
+    const auto parsed = FileInfo::fromJson(o.value("info").toObject());
+    if (!parsed)
+        return std::nullopt;
+    return std::make_pair(*parsed, bitsFromString(o.value("have").toString(), parsed->chunkCount()));
 }
 
 bool FileStore::loadMeta(const QString &id, FileInfo *info, QBitArray *received) const
 {
     if (!validId(id))
         return false;
-    QFile f(metaPath(id));
-    if (!f.open(QIODevice::ReadOnly))
-        return false;
-    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
-    const auto parsed = FileInfo::fromJson(o.value("info").toObject());
-    if (!parsed || parsed->id() != id)
+    const Layout l = layout(id);
+    const auto meta = readMeta(l.meta(), l.sealed);
+    if (!meta || meta->first.id() != id)
         return false;
     if (info)
-        *info = *parsed;
+        *info = meta->first;
     if (received)
-        *received = bitsFromString(o.value("have").toString(), parsed->chunkCount());
+        *received = meta->second;
     return true;
 }
 
@@ -235,6 +324,27 @@ QBitArray FileStore::received(const QString &id) const
     if (has(id))
         bits.fill(true);
     return bits;
+}
+
+bool FileStore::writeStoredChunk(QFile &file, const Layout &l, const FileInfo &info, int index,
+                                 const QByteArray &data) const
+{
+    const QByteArray stored = l.sealed ? Crypto::seal(m_key, data, chunkContext(info.sha256, index)) : data;
+    return !stored.isEmpty() && file.seek(chunkOffset(l, index)) && file.write(stored) == stored.size();
+}
+
+QByteArray FileStore::readStoredChunk(QFile &file, const Layout &l, const FileInfo &info, int index) const
+{
+    const qint64 size = info.chunkSize(index);
+    if (size <= 0 || !file.seek(chunkOffset(l, index)))
+        return {};
+    const QByteArray stored = file.read(size + (l.sealed ? SealOverhead : 0));
+    if (!l.sealed)
+        return stored.size() == size ? stored : QByteArray();
+    QByteArray plain;
+    if (!Crypto::open(m_key, stored, plain, chunkContext(info.sha256, index)) || plain.size() != size)
+        return {};
+    return plain;
 }
 
 std::optional<FileInfo> FileStore::import(const QString &path, QString *error)
@@ -257,11 +367,7 @@ std::optional<FileInfo> FileStore::import(const QString &path, QString *error)
     if (!in.open(QIODevice::ReadOnly))
         return fail(tr("fichier illisible : %1").arg(in.errorString()));
 
-    // Copie dans le magasin en calculant les empreintes au passage
-    QTemporaryFile out(m_dir + "/import-XXXXXX");
-    out.setAutoRemove(true);
-    if (!out.open())
-        return fail(tr("copie impossible : %1").arg(out.errorString()));
+    // Première lecture : les empreintes (le chiffrement des morceaux en dépend)
     FileInfo f;
     f.name = sanitizeName(source.fileName());
     f.mime = QMimeDatabase().mimeTypeForFile(source).name();
@@ -276,56 +382,73 @@ std::optional<FileInfo> FileStore::import(const QString &path, QString *error)
         total += chunk.size();
         if (total > MaxFileBytes)
             return fail(tr("fichier trop volumineux (%1 Mo au plus)").arg(MaxFileBytes / (1024 * 1024)));
-        if (out.write(chunk) != chunk.size())
-            return fail(tr("copie impossible : %1").arg(out.errorString()));
     }
     f.size = total;
     f.sha256 = whole.result();
     if (total <= 0)
         return fail(tr("fichier vide"));
-    out.close();
 
     const QString id = f.id();
+    const Layout l = layout(id);
     if (has(id)) { // déjà connu : on le garde 30 jours de plus
-        QFile existing(filePath(id));
+        QFile existing(l.file());
         if (existing.open(QIODevice::ReadWrite))
             existing.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
-    } else {
-        QFile::remove(partPath(id)); // téléchargement en cours du même contenu : inutile désormais
-        if (!out.rename(filePath(id)))
-            return fail(tr("copie impossible : %1").arg(out.errorString()));
-        out.setAutoRemove(false);
-        QFile::setPermissions(filePath(id), OwnerRW);
+        saveMeta(l, f, QBitArray(f.chunkCount(), true));
+        return f;
     }
-    QBitArray all(f.chunkCount(), true);
-    saveMeta(f, all);
+
+    // Seconde lecture : copie dans le magasin, morceau par morceau (chiffrés si le coffre est ouvert), en
+    // vérifiant que le fichier n'a pas changé entre-temps
+    QTemporaryFile out(m_dir + "/import-XXXXXX");
+    out.setAutoRemove(true);
+    if (!out.open())
+        return fail(tr("copie impossible : %1").arg(out.errorString()));
+    if (!in.seek(0))
+        return fail(tr("fichier illisible : %1").arg(in.errorString()));
+    for (int i = 0; i < f.chunkCount(); ++i) {
+        const QByteArray chunk = in.read(f.chunkSize(i));
+        if (chunk.size() != f.chunkSize(i) || sha256(chunk) != f.chunkHashes.at(i))
+            return fail(tr("le fichier a changé pendant la copie"));
+        if (!writeStoredChunk(out, l, f, i, chunk))
+            return fail(tr("copie impossible : %1").arg(out.errorString()));
+    }
+    out.close();
+
+    QFile::remove(l.part()); // téléchargement en cours du même contenu : inutile désormais
+    if (!out.rename(l.file()))
+        return fail(tr("copie impossible : %1").arg(out.errorString()));
+    out.setAutoRemove(false);
+    QFile::setPermissions(l.file(), OwnerRW);
+    saveMeta(l, f, QBitArray(f.chunkCount(), true));
     return f;
 }
 
 bool FileStore::begin(const FileInfo &info, QString *error)
 {
     const QString id = info.id();
-    if (has(id) || (QFile::exists(partPath(id)) && loadMeta(id, nullptr, nullptr)))
+    const Layout l = layout(id);
+    if (has(id) || (QFile::exists(l.part()) && loadMeta(id, nullptr, nullptr)))
         return true; // déjà là, ou reprise d'un téléchargement interrompu
     if (info.size <= 0 || info.size > MaxFileBytes || info.chunkCount() != FileInfo::expectedChunks(info.size)) {
         if (error)
             *error = tr("fiche de fichier invalide");
         return false;
     }
-    if (!enoughSpace(m_dir, info.size)) {
+    if (!enoughSpace(m_dir, storedSize(l, info))) {
         if (error)
             *error = tr("plus assez de place sur le disque");
         return false;
     }
-    QFile part(partPath(id));
-    if (!part.open(QIODevice::WriteOnly) || !part.resize(info.size)) {
+    QFile part(l.part());
+    if (!part.open(QIODevice::WriteOnly) || !part.resize(storedSize(l, info))) {
         if (error)
             *error = tr("création impossible : %1").arg(part.errorString());
         return false;
     }
     part.setPermissions(OwnerRW);
     part.close();
-    return saveMeta(info, QBitArray(info.chunkCount()));
+    return saveMeta(l, info, QBitArray(info.chunkCount()));
 }
 
 FileStore::ChunkResult FileStore::writeChunk(const QString &id, int index, const QByteArray &data)
@@ -344,27 +467,36 @@ FileStore::ChunkResult FileStore::writeChunk(const QString &id, int index, const
     if (data.size() != f.chunkSize(index) || sha256(data) != f.chunkHashes.at(index))
         return ChunkResult::Rejected;
 
-    QFile part(partPath(id));
-    if (!part.open(QIODevice::ReadWrite) || !part.seek(qint64(index) * ChunkBytes) || part.write(data) != data.size())
+    const Layout l = layout(id);
+    QFile part(l.part());
+    if (!part.open(QIODevice::ReadWrite) || !writeStoredChunk(part, l, f, index, data))
         return ChunkResult::Rejected;
-    part.close();
     have.setBit(index);
     if (have.count(true) < f.chunkCount()) {
-        saveMeta(f, have);
+        part.close();
+        saveMeta(l, f, have);
         return ChunkResult::Accepted;
     }
 
     // Dernier morceau : le fichier entier doit avoir l'empreinte annoncée (fiche incohérente sinon)
     QCryptographicHash whole(QCryptographicHash::Sha256);
-    if (!part.open(QIODevice::ReadOnly) || !whole.addData(&part) || whole.result() != f.sha256) {
-        part.close();
+    for (int i = 0; i < f.chunkCount(); ++i) {
+        const QByteArray chunk = readStoredChunk(part, l, f, i);
+        if (chunk.isEmpty()) {
+            part.close();
+            remove(id);
+            return ChunkResult::Rejected;
+        }
+        whole.addData(chunk);
+    }
+    part.close();
+    if (whole.result() != f.sha256) {
         remove(id);
         return ChunkResult::Rejected;
     }
-    part.close();
-    if (!part.rename(filePath(id)))
+    if (!part.rename(l.file()))
         return ChunkResult::Rejected;
-    saveMeta(f, have);
+    saveMeta(l, f, have);
     return ChunkResult::Completed;
 }
 
@@ -374,40 +506,151 @@ QByteArray FileStore::readChunk(const QString &id, int index) const
     QBitArray have;
     if (!loadMeta(id, &f, &have) || index < 0 || index >= f.chunkCount())
         return {};
-    const bool complete = has(id);
+    const Layout l = layout(id);
+    const bool complete = QFileInfo(l.file()).isFile();
     if (!complete && !have.testBit(index))
         return {};
-    QFile file(complete ? filePath(id) : partPath(id));
-    if (!file.open(QIODevice::ReadOnly) || !file.seek(qint64(index) * ChunkBytes))
+    QFile file(complete ? l.file() : l.part());
+    if (!file.open(QIODevice::ReadOnly))
         return {};
-    const QByteArray data = file.read(f.chunkSize(index));
-    return data.size() == f.chunkSize(index) ? data : QByteArray();
+    return readStoredChunk(file, l, f, index);
+}
+
+bool FileStore::exportTo(const QString &id, const QString &destination, QString *error) const
+{
+    FileInfo f;
+    if (!has(id) || !loadMeta(id, &f, nullptr)) {
+        if (error)
+            *error = tr("fichier introuvable");
+        return false;
+    }
+    const Layout l = layout(id);
+    QFile in(l.file());
+    QSaveFile out(destination);
+    if (!in.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly)) {
+        if (error)
+            *error = in.isOpen() ? out.errorString() : in.errorString();
+        return false;
+    }
+    for (int i = 0; i < f.chunkCount(); ++i) {
+        const QByteArray chunk = readStoredChunk(in, l, f, i);
+        if (chunk.isEmpty() || out.write(chunk) != chunk.size()) {
+            if (error)
+                *error = chunk.isEmpty() ? tr("fichier abîmé") : out.errorString();
+            out.cancelWriting();
+            return false;
+        }
+    }
+    if (out.commit())
+        return true;
+    if (error)
+        *error = out.errorString();
+    return false;
+}
+
+QStringList FileStore::legacyFiles() const
+{
+    QStringList ids;
+    if (!sealed())
+        return ids;
+    for (const QString &name : QDir(m_dir).entryList(QDir::Files))
+        if (isLegacyName(name) && QFile::exists(m_dir + '/' + name + ".json"))
+            ids << name;
+    return ids;
+}
+
+FileStore::SealJob FileStore::sealJob(const QString &id) const
+{
+    SealJob job;
+    const Layout l = layout(id);
+    const auto meta = readMeta(l.meta(), false);
+    if (!sealed() || l.sealed || !meta || meta->first.id() != id)
+        return job;
+    job.id = id;
+    job.info = meta->first;
+    job.source = l.file();
+    job.dir = m_dir;
+    job.key = m_key;
+    return job;
+}
+
+QString FileStore::runSealJob(const SealJob &job)
+{
+    // Sans accès au magasin lui-même : appelé hors du fil principal
+    QFile in(job.source);
+    QTemporaryFile out(job.dir + "/seal-XXXXXX");
+    if (job.id.isEmpty() || !in.open(QIODevice::ReadOnly) || !out.open())
+        return {};
+    const Layout sealedLayout{true, QString()};
+    for (int i = 0; i < job.info.chunkCount(); ++i) {
+        const QByteArray chunk = in.read(job.info.chunkSize(i));
+        if (chunk.size() != job.info.chunkSize(i) || sha256(chunk) != job.info.chunkHashes.at(i))
+            return {}; // ancien fichier abîmé : laissé tel quel (il expirera)
+        const QByteArray stored = Crypto::seal(job.key, chunk, chunkContext(job.info.sha256, i));
+        if (stored.isEmpty() || !out.seek(chunkOffset(sealedLayout, i)) || out.write(stored) != stored.size())
+            return {};
+    }
+    out.setAutoRemove(false);
+    return out.fileName();
+}
+
+bool FileStore::commitSealJob(const SealJob &job, const QString &sealedPath)
+{
+    const Layout legacy = layout(job.id);
+    if (sealedPath.isEmpty() || legacy.sealed || !QFileInfo(legacy.file()).isFile()) {
+        QFile::remove(sealedPath); // effacé entre-temps (conversation vidée, fichier expiré…)
+        return false;
+    }
+    Layout target{true, m_dir + '/' + diskName(job.id)};
+    // Même date que l'ancien : la durée de conservation ne repart pas de zéro
+    const QDateTime modified = QFileInfo(legacy.file()).lastModified();
+    if (!saveMeta(target, job.info, QBitArray(job.info.chunkCount(), true)) || !QFile::rename(sealedPath, target.file())) {
+        QFile::remove(sealedPath);
+        QFile::remove(target.meta());
+        return false;
+    }
+    QFile::setPermissions(target.file(), OwnerRW);
+    for (const QString &path : {target.file(), target.meta()}) {
+        QFile f(path);
+        if (f.open(QIODevice::ReadWrite))
+            f.setFileTime(modified, QFileDevice::FileModificationTime);
+    }
+    QFile::remove(legacy.file());
+    QFile::remove(legacy.meta());
+    QFile::remove(legacy.part());
+    return true;
 }
 
 void FileStore::remove(const QString &id)
 {
     if (!validId(id))
         return;
-    QFile::remove(filePath(id));
-    QFile::remove(partPath(id));
-    QFile::remove(metaPath(id));
+    for (const QString &base : {m_dir + '/' + id, m_dir + '/' + diskName(id)})
+        for (const char *suffix : {"", ".part", ".json"})
+            QFile::remove(base + QLatin1String(suffix));
 }
 
 int FileStore::cleanup(qint64 nowMs, qint64 maxAgeMs)
 {
-    // Tous les fichiers connus (complets, en cours, ou fiche seule), par identifiant
+    // Tous les fichiers connus (complets, en cours, ou fiche seule), par nom sur le disque
     QHash<QString, qint64> lastChange;
     const QFileInfoList entries = QDir(m_dir).entryInfoList(QDir::Files);
     for (const QFileInfo &e : entries) {
-        const QString id = e.fileName().section(QLatin1Char('.'), 0, 0);
-        if (!validId(id))
+        const QString base = e.fileName().section(QLatin1Char('.'), 0, 0);
+        if (isTemporaryName(e.fileName())) { // copie interrompue (programme arrêté) : plus d'un jour
+            if (nowMs - e.lastModified().toMSecsSinceEpoch() > 24LL * 3600 * 1000)
+                QFile::remove(e.absoluteFilePath());
             continue;
-        lastChange[id] = qMax(lastChange.value(id), e.lastModified().toMSecsSinceEpoch());
+        }
+        if (!isLegacyName(base) && !isSealedName(base))
+            continue;
+        lastChange[base] = qMax(lastChange.value(base), e.lastModified().toMSecsSinceEpoch());
     }
     int removed = 0;
     for (auto it = lastChange.cbegin(); it != lastChange.cend(); ++it)
         if (nowMs - it.value() > maxAgeMs) {
-            remove(it.key());
+            for (const char *suffix : {"", ".part", ".json"})
+                QFile::remove(m_dir + '/' + it.key() + QLatin1String(suffix));
             ++removed;
         }
     return removed;
@@ -418,7 +661,8 @@ void FileStore::clear()
     const QFileInfoList entries = QDir(m_dir).entryInfoList(QDir::Files);
     for (const QFileInfo &e : entries) {
         const QString name = e.fileName();
-        if (validId(name.section(QLatin1Char('.'), 0, 0)) || name.startsWith(QLatin1String("import-")))
+        const QString base = name.section(QLatin1Char('.'), 0, 0);
+        if (isLegacyName(base) || isSealedName(base) || isTemporaryName(name))
             QFile::remove(e.absoluteFilePath());
     }
 }

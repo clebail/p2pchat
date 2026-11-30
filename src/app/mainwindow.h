@@ -59,6 +59,10 @@ class MainWindow : public QMainWindow, private DeviceSync::Hooks
 {
     Q_OBJECT
 public:
+    // Copies en clair des fichiers ouverts (cf. openFile) : effacées au démarrage et à la fermeture
+    static QString openedFilesDir();
+    static void clearOpenedFiles();
+
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
     // Affiche la fenêtre (depuis la zone de notification, une notification ou une autre instance lancée)

@@ -2,11 +2,16 @@
 #include "groupnode_p.h"
 
 #include "peerconnection.h"
+#include "vault.h"
 
+#include <QCoreApplication>
 #include <QDebug>
+#include <QFile>
+#include <QPointer>
 #include <QtEndian>
 
 #include <algorithm>
+#include <thread>
 
 // GroupNode : fichiers joints (annonces, morceaux, sources, reprise) (le reste de GroupNode : groupnode.cpp)
 
@@ -16,9 +21,40 @@ using GroupNodePrivate::now;
 
 void GroupNode::setFilesDir(const QString &dir)
 {
-    m_files = std::make_unique<Files::FileStore>(dir);
+    const Vault *vault = Vault::current();
+    m_files = std::make_unique<Files::FileStore>(dir, vault ? vault->key("files") : QByteArray());
     m_files->cleanup(now());
     m_lastCleanup = now();
+    m_legacyFiles = m_files->legacyFiles();
+    sealNextLegacyFile();
+}
+
+void GroupNode::sealNextLegacyFile()
+{
+    // Fichiers d'avant le coffre : chiffrés un par un, hors du fil principal (jusqu'à 100 Mo chacun)
+    while (!m_legacyFiles.isEmpty()) {
+        const Files::FileStore::SealJob job = m_files->sealJob(m_legacyFiles.takeFirst());
+        if (job.id.isEmpty())
+            continue;
+        Files::FileStore *store = m_files.get();
+        QPointer<GroupNode> self(this);
+        std::thread([self, store, job] {
+            const QString sealed = Files::FileStore::runSealJob(job);
+            // De retour dans le fil principal ; rien si le groupe (et son magasin) a disparu entre-temps
+            QMetaObject::invokeMethod(
+                QCoreApplication::instance(),
+                [self, store, job, sealed] {
+                    if (!self || self->m_files.get() != store) {
+                        QFile::remove(sealed);
+                        return;
+                    }
+                    store->commitSealJob(job, sealed);
+                    self->sealNextLegacyFile();
+                },
+                Qt::QueuedConnection);
+        }).detach();
+        return;
+    }
 }
 
 std::optional<Files::FileInfo> GroupNode::verifiedFile(const QJsonObject &msg, bool mine) const

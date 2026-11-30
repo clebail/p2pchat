@@ -6,8 +6,10 @@
 #include "edits.h"
 #include "governance.h"
 #include "invitation.h"
+#include "keystore.h"
 #include "person.h"
 #include "switchboard.h"
+#include "vault.h"
 
 #include <QNetworkProxy>
 #include <QFile>
@@ -25,6 +27,25 @@
 
 // Tests de bout en bout : plusieurs membres (GroupNode) reliés en local par de vraies connexions
 // chiffrées, sans Tor. Le Dialer associe chaque adresse onion au port local du membre visé.
+// Trousseau en mémoire : chaque scénario tourne aussi coffre ouvert (configuration, historique et fichiers chiffrés)
+class MemoryKeyStore : public KeyStore
+{
+public:
+    QByteArray key;
+    Status load(QByteArray &out, QString *) override
+    {
+        if (key.isEmpty())
+            return NotFound;
+        out = key;
+        return Ok;
+    }
+    Status save(const QByteArray &k, QString *) override
+    {
+        key = k;
+        return Ok;
+    }
+};
+
 class TestGroupNode : public QObject
 {
     Q_OBJECT
@@ -43,6 +64,14 @@ private:
     };
 
     std::unique_ptr<QTemporaryDir> m_dir; // un par test : historiques et réglages repartent de zéro
+    MemoryKeyStore m_keyStore;
+    std::unique_ptr<QSettings> m_vaultSettings;
+
+    static bool sealed()
+    {
+        QFETCH_GLOBAL(bool, sealed);
+        return sealed;
+    }
     GroupNode::Timing m_timing;            // délais des membres créés ensuite (réglables par un test)
     std::map<char, std::unique_ptr<Peer>> m_peers;
     QHash<QString, Peer *> m_byOnion;      // adresse -> membre qui y répond
@@ -171,11 +200,22 @@ private:
     }
 
 private slots:
+    void initTestCase_data()
+    {
+        QTest::addColumn<bool>("sealed");
+        QTest::newRow("en clair") << false;
+        QTest::newRow("coffre ouvert") << true;
+    }
+
     void init()
     {
         m_timing = fastTiming();
         m_dir = std::make_unique<QTemporaryDir>();
         QVERIFY(m_dir->isValid());
+        if (sealed()) {
+            m_vaultSettings = std::make_unique<QSettings>(m_dir->filePath("coffre.ini"), QSettings::IniFormat);
+            QCOMPARE(Vault::open(*m_vaultSettings, &m_keyStore, {}, nullptr), Vault::Ready);
+        }
     }
 
     void cleanup()
@@ -186,6 +226,8 @@ private slots:
         m_peers.clear();
         m_byOnion.clear();
         m_cut.clear();
+        Vault::close();
+        m_vaultSettings.reset();
         m_dir.reset();
     }
 
@@ -405,9 +447,12 @@ private slots:
         return path;
     }
 
-    static QByteArray contentOf(Peer &p, const QString &id)
+    QByteArray contentOf(Peer &p, const QString &id)
     {
-        QFile f(p.node->files().path(id));
+        const QString out = m_dir->filePath("export-" + p.nick + "-" + id.left(8));
+        if (!p.node->files().exportTo(id, out))
+            return {};
+        QFile f(out);
         return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
     }
 
@@ -513,6 +558,10 @@ private slots:
 
     void corruptedSourceIsAvoided()
     {
+        // Coffre ouvert : un morceau abîmé sur le disque ne se déchiffre plus, B ne le fournit donc pas (cf.
+        // tst_filestore) ; il faut un magasin en clair pour qu'il en serve un faux
+        if (sealed())
+            QSKIP("magasin en clair seulement");
         mesh();
         Peer &a = peer('a'), &b = peer('b'), &c = peer('c');
         const QByteArray content = Crypto::randomBytes(3 * 1024 * 1024);
@@ -522,7 +571,7 @@ private slots:
         QTRY_COMPARE(b.node->fileState(id).kind, GroupNode::FileState::Complete);
         // Le fichier de B s'abîme (ou B triche) ; A s'absente
         {
-            QFile f(b.node->files().path(id));
+            QFile f(b.node->files().dir() + "/" + id);
             QVERIFY(f.open(QIODevice::ReadWrite) && f.seek(Files::ChunkBytes + 10));
             f.write("abime");
         }

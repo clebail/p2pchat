@@ -94,8 +94,11 @@ int main(int argc, char *argv[])
     }
     settings.sync();
 
+    MainWindow::clearOpenedFiles(); // restes d'une session interrompue
     MainWindow w;
     QObject::connect(&instance, &SingleInstance::activationRequested, &w, &MainWindow::showAndRaise);
     w.show();
-    return app.exec();
+    const int status = app.exec();
+    MainWindow::clearOpenedFiles();
+    return status;
 }

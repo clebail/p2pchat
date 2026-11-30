@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QRandomGenerator>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QtTest>
 
 #include <algorithm>
@@ -43,10 +44,36 @@ private:
             f.setFileTime(QDateTime::currentDateTime().addMSecs(-ms), QFileDevice::FileModificationTime);
     }
 
+    // Chaque test tourne deux fois : magasin en clair, puis chiffré (cf. initTestCase_data)
+    static QByteArray key()
+    {
+        QFETCH_GLOBAL(QByteArray, key);
+        return key;
+    }
+
+    static QStringList filesIn(const FileStore &store) { return QDir(store.dir()).entryList(QDir::Files); }
+
+    // Contenu en clair d'un fichier complet
+    QByteArray contentOf(const FileStore &store, const QString &id)
+    {
+        const QString out = m_dir.filePath(QStringLiteral("export%1").arg(++m_counter));
+        if (!store.exportTo(id, out))
+            return {};
+        QFile f(out);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+
 private slots:
+    void initTestCase_data()
+    {
+        QTest::addColumn<QByteArray>("key");
+        QTest::newRow("en clair") << QByteArray();
+        QTest::newRow("chiffré") << QByteArray(32, 'k');
+    }
+
     void importComputesFingerprints()
     {
-        FileStore store(newStoreDir());
+        FileStore store(newStoreDir(), key());
         const QByteArray content = randomBytes(2 * ChunkBytes + 1234);
         QString error;
         const auto info = store.import(source("rapport final.pdf", content), &error);
@@ -63,13 +90,13 @@ private slots:
 
         QVERIFY(store.has(info->id()));
         QCOMPARE(store.complete(), QStringList({info->id()}));
-        QFile stored(store.path(info->id()));
-        QVERIFY(stored.open(QIODevice::ReadOnly));
-        QCOMPARE(stored.readAll(), content);
+        QCOMPARE(contentOf(store, info->id()), content);
 #ifndef Q_OS_WIN
         // Sous Windows, Qt ne fait que simuler ces droits Unix (seul l'attribut lecture seule compte) : la
         // confidentialité y vient des droits d'accès du dossier de l'utilisateur
-        QCOMPARE(stored.permissions() & (QFile::ReadOther | QFile::ReadGroup), QFile::Permissions());
+        for (const QString &name : filesIn(store))
+            QCOMPARE(QFile(store.dir() + "/" + name).permissions() & (QFile::ReadOther | QFile::ReadGroup),
+                     QFile::Permissions());
 #endif
         QCOMPARE(store.readChunk(info->id(), 1), content.mid(ChunkBytes, ChunkBytes));
         QCOMPARE(store.received(info->id()).count(true), 3);
@@ -83,7 +110,7 @@ private slots:
 
     void importLimits()
     {
-        FileStore store(newStoreDir());
+        FileStore store(newStoreDir(), key());
         QString error;
         QVERIFY(!store.import(m_dir.filePath("absent.txt"), &error));
         QVERIFY(!error.isEmpty());
@@ -102,7 +129,7 @@ private slots:
 
     void infoRoundTripAndValidation()
     {
-        FileStore store(newStoreDir());
+        FileStore store(newStoreDir(), key());
         const FileInfo info = *store.import(source("a.txt", randomBytes(ChunkBytes + 1)));
         const auto back = FileInfo::fromJson(info.toJson());
         QVERIFY(back);
@@ -127,14 +154,14 @@ private slots:
 
     void downloadInAnyOrderAndResume()
     {
-        FileStore author(newStoreDir());
+        FileStore author(newStoreDir(), key());
         const QByteArray content = randomBytes(5 * ChunkBytes + 77);
         const FileInfo info = *author.import(source("video.mp4", content));
         const QString id = info.id();
 
         const QString dir = newStoreDir();
         {
-            FileStore receiver(dir);
+            FileStore receiver(dir, key());
             QVERIFY(!receiver.has(id));
             QCOMPARE(receiver.writeChunk(id, 0, author.readChunk(id, 0)), FileStore::ChunkResult::Unknown);
             QVERIFY(receiver.begin(info));
@@ -148,7 +175,7 @@ private slots:
             QVERIFY(!receiver.has(id));
         }
         // Redémarrage : la reprise repart des morceaux déjà reçus
-        FileStore receiver(dir);
+        FileStore receiver(dir, key());
         QVERIFY(receiver.begin(info)); // ne repart pas de zéro
         const QBitArray have = receiver.received(id);
         QCOMPARE(have.count(true), 3);
@@ -157,18 +184,16 @@ private slots:
         QCOMPARE(receiver.writeChunk(id, 2, author.readChunk(id, 2)), FileStore::ChunkResult::Accepted);
         QCOMPARE(receiver.writeChunk(id, 3, author.readChunk(id, 3)), FileStore::ChunkResult::Completed);
         QVERIFY(receiver.has(id));
-        QFile done(receiver.path(id));
-        QVERIFY(done.open(QIODevice::ReadOnly));
-        QCOMPARE(done.readAll(), content);
-        QVERIFY(!QFile::exists(receiver.dir() + "/" + id + ".part"));
+        QCOMPARE(contentOf(receiver, id), content);
+        QVERIFY(filesIn(receiver).filter(".part").isEmpty());
         QCOMPARE(receiver.writeChunk(id, 0, author.readChunk(id, 0)), FileStore::ChunkResult::Duplicate);
     }
 
     void badChunksAreRejected()
     {
-        FileStore author(newStoreDir());
+        FileStore author(newStoreDir(), key());
         const FileInfo info = *author.import(source("doc.odt", randomBytes(2 * ChunkBytes)));
-        FileStore receiver(newStoreDir());
+        FileStore receiver(newStoreDir(), key());
         QVERIFY(receiver.begin(info));
         const QString id = info.id();
         QByteArray forged = author.readChunk(id, 0);
@@ -186,11 +211,11 @@ private slots:
     void inconsistentAnnouncementIsDropped()
     {
         // Annonce piégée : empreintes de morceaux justes, empreinte du fichier entier fausse
-        FileStore author(newStoreDir());
+        FileStore author(newStoreDir(), key());
         FileInfo info = *author.import(source("piege.bin", randomBytes(ChunkBytes + 10)));
         const QString realId = info.id();
         info.sha256 = QCryptographicHash::hash("autre chose", QCryptographicHash::Sha256);
-        FileStore receiver(newStoreDir());
+        FileStore receiver(newStoreDir(), key());
         QVERIFY(receiver.begin(info));
         QCOMPARE(receiver.writeChunk(info.id(), 0, author.readChunk(realId, 0)), FileStore::ChunkResult::Accepted);
         QCOMPARE(receiver.writeChunk(info.id(), 1, author.readChunk(realId, 1)), FileStore::ChunkResult::Rejected);
@@ -239,20 +264,28 @@ private slots:
 
     void cleanupRemovesOldFiles()
     {
-        FileStore store(newStoreDir());
+        FileStore store(newStoreDir(), key());
+        // Les noms sur le disque ne disent pas l'empreinte (magasin chiffré) : repérés par ce qui apparaît
         const FileInfo old = *store.import(source("vieux.txt", randomBytes(100)));
+        const QStringList oldFiles = filesIn(store);
         const FileInfo recent = *store.import(source("recent.txt", randomBytes(100)));
-        FileStore author(newStoreDir());
+        FileStore author(newStoreDir(), key());
         const FileInfo partial = *author.import(source("partiel.bin", randomBytes(2 * ChunkBytes)));
+        const QStringList before = filesIn(store);
         QVERIFY(store.begin(partial));
         QCOMPARE(store.writeChunk(partial.id(), 0, author.readChunk(partial.id(), 0)),
                  FileStore::ChunkResult::Accepted);
+        QStringList partialFiles = filesIn(store);
+        for (const QString &name : before)
+            partialFiles.removeAll(name);
+        QCOMPARE(oldFiles.size(), 2);
+        QCOMPARE(partialFiles.size(), 2);
 
         const qint64 day = 24LL * 3600 * 1000;
-        for (const QString &suffix : {QString(), QString(".json")})
-            age(store.dir() + "/" + old.id() + suffix, 31 * day);
-        for (const QString &suffix : {QString(".part"), QString(".json")})
-            age(store.dir() + "/" + partial.id() + suffix, 40 * day);
+        for (const QString &name : oldFiles)
+            age(store.dir() + "/" + name, 31 * day);
+        for (const QString &name : partialFiles)
+            age(store.dir() + "/" + name, 40 * day);
         QCOMPARE(store.cleanup(QDateTime::currentMSecsSinceEpoch()), 2);
         QVERIFY(!store.has(old.id()));
         QVERIFY(store.received(partial.id()).isEmpty()); // téléchargement abandonné, effacé aussi
@@ -264,12 +297,107 @@ private slots:
 
     void invalidIdsAreHarmless()
     {
-        FileStore store(newStoreDir());
+        FileStore store(newStoreDir(), key());
         QVERIFY(!store.has("../etc/passwd"));
-        QVERIFY(store.path("..").isEmpty());
+        QVERIFY(!store.exportTo("..", m_dir.filePath("x")));
         QVERIFY(store.readChunk("../../x", 0).isEmpty());
         store.remove("../sources/a.txt"); // aucun effet hors du magasin
         QCOMPARE(store.writeChunk(QString(64, 'z'), 0, "x"), FileStore::ChunkResult::Unknown);
+    }
+
+    void sealedStoreHidesContentAndNames()
+    {
+        if (key().isEmpty())
+            QSKIP("magasin chiffré seulement");
+        FileStore store(newStoreDir(), key());
+        const QByteArray marker = "TEXTE-REPERABLE-" + randomBytes(16).toHex();
+        const QByteArray content = marker + randomBytes(ChunkBytes) + marker;
+        const FileInfo info = *store.import(source("secret.txt", content));
+        FileStore author(newStoreDir(), key());
+        QVERIFY(store.begin(*author.import(source("partiel.bin", marker + randomBytes(2 * ChunkBytes)))));
+        for (const QString &name : filesIn(store)) {
+            QVERIFY2(!name.contains(info.id().left(16)), qPrintable(name)); // ni l'empreinte…
+            QFile f(store.dir() + "/" + name);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray raw = f.readAll();
+            QVERIFY2(!raw.contains(marker) && !raw.contains("secret.txt"), qPrintable(name)); // …ni le contenu
+        }
+        QCOMPARE(contentOf(store, info.id()), content);
+        // Sans la clé, ou avec une autre : rien de lisible
+        FileStore other(store.dir(), QByteArray(32, 'x'));
+        QVERIFY(!other.has(info.id()));
+        QVERIFY(other.complete().isEmpty());
+        FileStore plain(store.dir());
+        QVERIFY(plain.complete().isEmpty());
+        QVERIFY(plain.readChunk(info.id(), 0).isEmpty());
+    }
+
+    void tamperedSealedChunkIsRefused()
+    {
+        if (key().isEmpty())
+            QSKIP("magasin chiffré seulement");
+        FileStore store(newStoreDir(), key());
+        const FileInfo info = *store.import(source("a.bin", randomBytes(2 * ChunkBytes)));
+        QStringList names = filesIn(store).filter(QRegularExpression("^[0-9a-f]{32}$"));
+        QCOMPARE(names.size(), 1);
+        {
+            QFile f(store.dir() + "/" + names.first());
+            QVERIFY(f.open(QIODevice::ReadWrite) && f.seek(100));
+            f.write("x");
+        }
+        QVERIFY(store.readChunk(info.id(), 0).isEmpty()); // jamais servi aux autres
+        QVERIFY(!store.readChunk(info.id(), 1).isEmpty());
+        QVERIFY(!store.exportTo(info.id(), m_dir.filePath("abime")));
+    }
+
+    void legacyFilesStayReadableThenGetSealed()
+    {
+        if (key().isEmpty())
+            QSKIP("magasin chiffré seulement");
+        const QString dir = newStoreDir();
+        const QByteArray content = randomBytes(2 * ChunkBytes + 7);
+        QString id, removedId;
+        {
+            FileStore before(dir); // d'avant le coffre
+            id = before.import(source("ancien.bin", content))->id();
+            removedId = before.import(source("efface.bin", randomBytes(50)))->id();
+        }
+        const qint64 oldDate = QFileInfo(dir + "/" + id).lastModified().toMSecsSinceEpoch();
+        FileStore store(dir, key());
+        QStringList legacy = store.legacyFiles();
+        legacy.sort();
+        QStringList expected{id, removedId};
+        expected.sort();
+        QCOMPARE(legacy, expected);
+        // Encore en clair, mais lisible et servi aux autres
+        QVERIFY(store.has(id));
+        QCOMPARE(store.readChunk(id, 2), content.mid(2 * ChunkBytes));
+        QCOMPARE(contentOf(store, id), content);
+
+        const FileStore::SealJob job = store.sealJob(id);
+        QCOMPARE(job.id, id);
+        const QString sealedPath = FileStore::runSealJob(job);
+        QVERIFY(!sealedPath.isEmpty());
+        QVERIFY(store.commitSealJob(job, sealedPath));
+        QVERIFY(!QFile::exists(dir + "/" + id));
+        QVERIFY(!QFile::exists(dir + "/" + id + ".json"));
+        QCOMPARE(store.legacyFiles(), QStringList({removedId}));
+        QVERIFY(store.has(id));
+        QVERIFY(store.complete().contains(id));
+        QCOMPARE(contentOf(store, id), content);
+        QVERIFY(store.sealJob(id).id.isEmpty()); // plus rien à faire
+        // La durée de conservation ne repart pas de zéro
+        for (const QString &name : filesIn(store).filter(QRegularExpression("^[0-9a-f]{32}")))
+            QVERIFY(qAbs(QFileInfo(dir + "/" + name).lastModified().toMSecsSinceEpoch() - oldDate) < 2000);
+
+        // Effacé pendant le chiffrement : rien n'est mis en place
+        const FileStore::SealJob late = store.sealJob(removedId);
+        const QString latePath = FileStore::runSealJob(late);
+        store.remove(removedId);
+        QVERIFY(!store.commitSealJob(late, latePath));
+        QVERIFY(!QFile::exists(latePath));
+        QVERIFY(store.legacyFiles().isEmpty());
+        QCOMPARE(store.complete(), QStringList({id}));
     }
 };
 
