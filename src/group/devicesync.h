@@ -19,13 +19,15 @@ class GroupStore;
 //    "c":[{"g" (identifiant du groupe), "in" (membre ou parti), "ts", "n" (nom donné ici), "c" (code pour nous
 //    rejoindre, préparé pour ce poste : historique partagé), "r" (identifiants des messages lus récemment, cf.
 //    GroupStore::readMessages ; ajouté en version 17, ignoré avant), "nm"/"nmt" (mode de notification de la
-//    conversation et date du choix : le plus récent l'emporte ; ajouté en version 17)}]}
+//    conversation et date du choix : le plus récent l'emporte ; ajouté en version 17), "d"/"dt" (brouillon et
+//    date : le plus récent l'emporte ; ajouté en version 17)}]}
 // Une conversation rejointe sur un poste l'est sur tous ; quittée sur un poste, elle l'est sur tous. Un message lu
 // sur un poste l'est sur tous (lus réunis) ; arrivé après, il n'y est ni compté ni notifié. Seules les
 // conversations avec gouvernance (identifiant de groupe) sont synchronisées.
 namespace DeviceSync {
 
 constexpr int MaxConversations = 256;
+constexpr int MaxDraftLength = 4000; // comme la zone de saisie
 
 // Ce que la synchronisation demande à l'application (la fenêtre, ou un test)
 class Hooks
@@ -46,6 +48,9 @@ public:
     // Mode de notification d'une conversation (cf. GroupStore::setNotifyMode) ; date 0 : jamais choisi
     virtual QString notifyMode(const QString &groupId, qint64 *timestampMs) const = 0;
     virtual void setNotifyMode(const QString &groupId, const QString &mode, qint64 timestampMs) = 0;
+    // Brouillon d'une conversation (cf. GroupStore::setDraft) ; date 0 : jamais écrit
+    virtual QString draft(const QString &groupId, qint64 *timestampMs) const = 0;
+    virtual void setDraft(const QString &groupId, const QString &text, qint64 timestampMs) = 0;
     // Reçus d'un autre de nos postes (déjà enregistrés pour le pseudo et l'avatar) : à annoncer, à afficher
     virtual void profileChanged(bool nickname, bool avatar, const QStringList &newWords) = 0;
 };

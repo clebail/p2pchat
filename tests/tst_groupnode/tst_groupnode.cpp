@@ -1539,6 +1539,13 @@ private:
             return modes.value(g).first;
         }
         void setNotifyMode(const QString &g, const QString &mode, qint64 ts) override { modes.insert(g, {mode, ts}); }
+        QHash<QString, QPair<QString, qint64>> drafts; // brouillon et date, par conversation
+        QString draft(const QString &g, qint64 *ts) const override
+        {
+            *ts = drafts.value(g).second;
+            return drafts.value(g).first;
+        }
+        void setDraft(const QString &g, const QString &text, qint64 ts) override { drafts.insert(g, {text, ts}); }
         QStringList readMessages(const QString &g) const override { return read.value(g); }
         bool markReadElsewhere(const QString &g, const QStringList &ids) override
         {
@@ -1612,6 +1619,20 @@ private slots:
         ee.publish();
         QTest::qWait(200);
         QCOMPARE(ha.modes.value(g1), qMakePair(QString(), qint64(3000)));
+
+        // Brouillon : le plus récent l'emporte, vidé compris (message envoyé)
+        ha.drafts.insert(g1, {"Commencé ici", 1000});
+        he.drafts.insert(g1, {"Continué là", 2000});
+        ea.publish();
+        ee.publish();
+        QTRY_COMPARE(ha.drafts.value(g1), qMakePair(QString("Continué là"), qint64(2000)));
+        QCOMPARE(he.drafts.value(g1).first, QString("Continué là"));
+        ha.drafts.insert(g1, {QString(), 3000});
+        ea.publish();
+        QTRY_COMPARE(he.drafts.value(g1), qMakePair(QString(), qint64(3000)));
+        he.drafts.insert(g1, {QString(5000, 'x'), 4000});
+        ee.publish();
+        QTRY_COMPARE(ha.drafts.value(g1).first.size(), DeviceSync::MaxDraftLength); // tronqué
 
         // Pseudo et avatar : le plus récent l'emporte
         const qint64 later = QDateTime::currentMSecsSinceEpoch() + 1000;

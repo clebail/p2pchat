@@ -46,8 +46,9 @@ After that, linked devices stay in sync through a hidden group that connects onl
 nickname, avatar and dictionary (the most recent wins, dictionaries are merged), conversations joined (on one
 device, then on all) and left (on one device, so on all). A device that administers a conversation makes the
 person's other devices administrators too, once each: removing that role later is respected. Each conversation's
-notification setting follows too (the most recent choice wins). Messages read on one device are read on all: they
-leave the unread count, and if they arrive later on another device, it neither counts nor notifies them.
+notification setting follows too (the most recent choice wins), and so does the message being written (draft):
+start it on one device, finish it on another. Messages read on one device are read on all: they leave the unread
+count, and if they arrive later on another device, it neither counts nor notifies them.
 
 ⋮ → *My devices* → *Linked devices…* lists the person's other devices; *Unlink…* removes one for good: it is no
 longer recognized as that person, neither by their other devices nor by the members of their conversations, is
@@ -94,7 +95,7 @@ connections are reopened without waiting for the idle timeout.
 ### Conversations
 
 - **Several conversations**, each with its own members, invitation code and history, listed in a column on the
-  left (name, last message, unread count, kept across restarts); it collapses when the window is narrow (☰ button). ＋ → *New
+  left (name, last message, unread count, kept across restarts, like the message being written); it collapses when the window is narrow (☰ button). ＋ → *New
   conversation…* or *Join with a code…* (without leaving the others). One identity and one Tor service for all
   of them. ⋮ → *Leave conversation…*, then *Delete conversation…* to erase its history.
 - **Direct invitation**: ⋮ → *New conversation with…* (tick members of the current conversation), or
@@ -317,7 +318,7 @@ conversation and in the members' status).
   Secret Service (GNOME Keyring, KWallet…) on Linux, DPAPI on Windows. Encrypted: the history, line by line; the
   attached files, piece by piece, stored under names that do not reveal their content; and in the configuration,
   the group secrets, the identity keys, and what tells who you talk to (nicknames, members, conversation names,
-  avatars, other members' keys and certificates), the personal dictionary and the key of your onion service. An existing history or configuration is encrypted on the first
+  avatars, other members' keys and certificates), drafts, the personal dictionary and the key of your onion service. An existing history or configuration is encrypted on the first
   launch with a keychain, and existing files in the background. Without a keychain (for example a minimal Linux
   desktop), everything stays unencrypted, and P2P Chat says so once; it is encrypted as soon as a keychain is
   available. To open a file, P2P Chat hands an unencrypted copy to the application that opens it; these copies are

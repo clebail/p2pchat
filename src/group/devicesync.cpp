@@ -93,6 +93,12 @@ QJsonObject Engine::stateFor(const QString &onion)
                 c.insert("nm", mode);
                 c.insert("nmt", double(modeTime));
             }
+            qint64 draftTime = 0;
+            const QString draft = m_hooks.draft(it.key(), &draftTime);
+            if (draftTime > 0) {
+                c.insert("d", draft.left(MaxDraftLength));
+                c.insert("dt", double(draftTime));
+            }
         }
         convs.append(c);
     }
@@ -174,6 +180,20 @@ void Engine::apply(const QString &from, const QJsonObject &state)
         if (!valid || ts <= known)
             continue;
         m_hooks.setNotifyMode(g, mode, ts);
+        changed = true;
+    }
+    // Brouillon : le plus récent l'emporte
+    for (int i = 0; i < convs.size() && i < MaxConversations; ++i) {
+        const QJsonObject c = convs.at(i).toObject();
+        const QString g = c.value("g").toString();
+        const qint64 ts = qint64(c.value("dt").toDouble());
+        qint64 known = 0;
+        if (ts <= 0 || !Protocol::isHexDigest(g) || !m_hooks.joinedGroups().contains(g))
+            continue;
+        m_hooks.draft(g, &known);
+        if (ts <= known)
+            continue;
+        m_hooks.setDraft(g, c.value("d").toString().left(MaxDraftLength), ts);
         changed = true;
     }
 

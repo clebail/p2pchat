@@ -88,7 +88,7 @@ bool GroupStore::isPrivateKey(const QString &key)
         "^(identity/(seed|person)|contact/secret|nickname|avatar/image|keyring|verified|verifiedPersons|spelling/words|tor/key"
         "|self/conversations|(devices|avatars|unlinked)/[^/]+"
         "|(conversations/[^/]+/)?(group/(secret|previousSecrets|members|records|nameRecord|avatarRecord|departed)"
-        "|firstSeen|name))$"));
+        "|firstSeen|name|draft))$"));
     return re.match(key).hasMatch();
 }
 
@@ -661,6 +661,25 @@ void GroupStore::setName(const QString &name)
 QString GroupStore::notifyMode() const
 {
     return m_settings.value(key("notify/mode"), m_settings.value("notify/mode")).toString();
+}
+
+QString GroupStore::draft() const
+{
+    return QString::fromUtf8(readPrivate(m_settings, key("draft")));
+}
+
+qint64 GroupStore::draftTime() const
+{
+    return m_settings.value(key("draftTime")).toLongLong();
+}
+
+void GroupStore::setDraft(const QString &text, qint64 timestampMs)
+{
+    if (text.isEmpty())
+        m_settings.remove(key("draft"));
+    else
+        writePrivate(m_settings, key("draft"), text.toUtf8());
+    m_settings.setValue(key("draftTime"), timestampMs);
 }
 
 QString GroupStore::ownNotifyMode() const

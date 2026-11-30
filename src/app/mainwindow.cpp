@@ -156,6 +156,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 
 MainWindow::~MainWindow()
 {
+    saveDraft(false); // retrouvé au prochain lancement
     // Les conversations (et leurs groupes) avant la fenêtre : plus aucun de leurs signaux vers nous
     for (const auto &c : m_convs) {
         c->disconnect(this);
@@ -292,7 +293,7 @@ void MainWindow::showConversation(Conversation *c)
     const bool changed = m_shown != c;
     if (m_shown && changed) {
         cancelReply(); // d'abord : une modification en cours n'est pas un brouillon
-        m_shown->draft = m_input->text();
+        saveDraft();
         cancelImage();
         closeSearch();
     }
@@ -302,7 +303,7 @@ void MainWindow::showConversation(Conversation *c)
     m_chat = c->view();
     m_sharing = m_sharings.value(c);
     if (changed) {
-        m_input->setText(c->draft);
+        m_input->setText(c->store().draft());
         m_convList->setCurrentItem(m_items.value(c));
     }
     if (isActiveWindow())
@@ -552,6 +553,7 @@ void MainWindow::startReply(const QString &id, const QString &author, const QStr
 void MainWindow::startEdit(const QString &id, const QString &text)
 {
     cancelReply();
+    saveDraft(); // remis en place à la fin de la modification
     cancelImage();
     m_editId = id;
     const QJsonObject msg = m_node->storedMessage(id);
@@ -587,7 +589,7 @@ void MainWindow::cancelReply()
 {
     if (!m_editId.isEmpty()) {
         m_editId.clear();
-        m_input->clear(); // le texte était celui du message modifié
+        m_input->setText(m_group->draft()); // le texte était celui du message modifié : le brouillon revient
     }
     m_replyTo.clear();
     m_replyBar->setVisible(false);
@@ -905,7 +907,7 @@ void MainWindow::sendCurrent()
         if (text.isEmpty() || !m_node->editMessage(m_editId, text))
             return;
         m_editId.clear();
-        m_input->clear();
+        m_input->setText(m_group->draft()); // le brouillon revient
         cancelReply();
         return;
     }
@@ -921,6 +923,7 @@ void MainWindow::sendCurrent()
     }
     m_chat->clearUnreadMarker(); // on a répondu : les messages précédents sont lus
     m_input->clear();
+    saveDraft(); // envoyé : plus de brouillon, ici comme sur nos autres postes
     cancelReply();
     cancelImage();
 }

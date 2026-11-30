@@ -171,6 +171,10 @@ private:
     bool markReadElsewhere(const QString &groupId, const QStringList &ids) override;
     QString notifyMode(const QString &groupId, qint64 *timestampMs) const override;
     void setNotifyMode(const QString &groupId, const QString &mode, qint64 timestampMs) override;
+    QString draft(const QString &groupId, qint64 *timestampMs) const override;
+    void setDraft(const QString &groupId, const QString &text, qint64 timestampMs) override;
+    // Brouillon de la conversation affichée : enregistré (et nos autres postes prévenus) s'il a changé
+    void saveDraft(bool publish = true);
     void profileChanged(bool nickname, bool avatar, const QStringList &newWords) override;
     void addWords(const QStringList &words); // dictionnaire personnel
     bool joinLinked(const Invitation &invitation, const QString &name); // false : déjà membre, ou refusé
@@ -228,6 +232,7 @@ private:
     std::unique_ptr<GroupNode> m_selfNode;
     std::unique_ptr<DeviceSync::Engine> m_sync;
     QTimer *m_syncCheck = nullptr; // conversations rejointes ici : nos postes prévenus (regroupé)
+    QTimer *m_draftSave = nullptr;   // brouillon enregistré un peu après la dernière frappe
     QTimer *m_syncPublish = nullptr; // lus ici, mode de notification changé : nos postes prévenus (regroupé)
     Conversation *m_shown = nullptr;
     GroupStore *m_group = nullptr;

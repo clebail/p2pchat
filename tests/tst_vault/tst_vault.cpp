@@ -250,7 +250,7 @@ private slots:
                               "conversations/abc/group/members", "conversations/abc/group/records",
                               "conversations/abc/group/nameRecord", "conversations/abc/group/avatarRecord",
                               "conversations/abc/group/departed", "conversations/abc/firstSeen",
-                              "conversations/abc/name"})
+                              "conversations/abc/name", "conversations/abc/draft"})
             QVERIFY2(GroupStore::isPrivateKey(k), k);
         for (const char *k : {"identity/personSince", "nicknameTime", "avatar/ts", "language", "vault/check",
                               "conversations/order", "conversations/abc/group/founder",

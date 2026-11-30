@@ -1,4 +1,7 @@
 #include "appstyle.h"
+#include "composer.h"
+#include "conversations.h"
+#include "groupstore.h"
 #include "mainwindow.h"
 
 #include <QApplication>
@@ -183,6 +186,46 @@ private slots:
         QVERIFY(m_window->width() < 640);
         m_window->resize(1200, 700);
         QTRY_VERIFY(sidebar->isVisible());
+    }
+
+    void draftSurvivesRestart()
+    {
+        // Une conversation de groupe (la page d'accueil n'a pas de zone de saisie), affichée
+        QSettings settings;
+        Conversations convs(settings, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+        const QString id = convs.create();
+        GroupStore(settings, id).setSecret("secret de test");
+        settings.sync();
+        auto open = [&] {
+            m_window.reset();
+            init();
+            auto *list = m_window->findChild<QListWidget *>("convList");
+            for (int i = 0; i < list->count(); ++i)
+                if (list->item(i)->data(Qt::UserRole).toString() == id)
+                    list->setCurrentRow(i);
+            auto *input = m_window->findChild<Composer *>();
+            if (!QTest::qWaitFor([input] { return input->isVisible(); }))
+                return static_cast<Composer *>(nullptr);
+            input->setEnabled(true); // sans Tor, pas d'adresse : écrire est désactivé
+            return input;
+        };
+        Composer *input = open();
+        QVERIFY(input);
+        input->setFocus();
+        QTest::keyClicks(input, "Pas fini");
+        QCOMPARE(input->text(), QString("Pas fini"));
+        input = open(); // enregistré en partant, sans attendre
+        QVERIFY(input);
+        QCOMPARE(input->text(), QString("Pas fini"));
+        input->selectAll();
+        QTest::keyClick(input, Qt::Key_Backspace);
+        QVERIFY(input->text().isEmpty());
+        QTest::qWait(1500); // enregistré une seconde après la dernière frappe
+        QVERIFY(GroupStore(settings, id).draft().isEmpty());
+        input = open();
+        QVERIFY(input && input->text().isEmpty());
+        m_window.reset();
+        convs.remove(id);
     }
 
     void drawnIcons()

@@ -156,6 +156,12 @@ public:
     qint64 notifyModeTime() const;
     void setNotifyMode(const QString &mode, qint64 timestampMs = 0); // 0 : maintenant
 
+    // Brouillon (texte en cours d'écriture), gardé d'un lancement à l'autre et synchronisé entre nos postes (cf.
+    // devicesync.h) : le plus récent l'emporte (date, 0 : jamais écrit)
+    QString draft() const;
+    qint64 draftTime() const;
+    void setDraft(const QString &text, qint64 timestampMs);
+
     // Historique vidé localement : rien d'antérieur n'est affiché ni re-téléchargé
     qint64 clearedBefore() const;
     void setClearedBefore(qint64 ms);

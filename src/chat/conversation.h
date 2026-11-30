@@ -63,7 +63,6 @@ public:
     void markRead();                                        // retour sur la conversation
     void markSeen(const QStringList &ids);                  // arrivés sous nos yeux : lus aussitôt
     bool markReadElsewhere(const QStringList &ids);         // lus sur un autre de nos postes ; true : du nouveau
-    QString draft; // texte en cours d'écriture quand on change de conversation
 
     void appendSystem(const QString &text);
     void setAuthorVerified(const QString &onion, bool verified) { m_view->setAuthorVerified(onion, verified); }

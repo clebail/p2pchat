@@ -360,6 +360,11 @@ QWidget *MainWindow::buildComposerBar(QWidget *parent)
     auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), m_input, nullptr, nullptr, Qt::WidgetShortcut);
     connect(escape, &QShortcut::activated, this, &MainWindow::cancelReply);
     connect(m_input, &Composer::textEdited, this, &MainWindow::onTyping);
+    m_draftSave = new QTimer(this);
+    m_draftSave->setSingleShot(true);
+    m_draftSave->setInterval(1000);
+    connect(m_draftSave, &QTimer::timeout, this, [this] { saveDraft(); });
+    connect(m_input, &Composer::textEdited, m_draftSave, qOverload<>(&QTimer::start));
     connect(m_sendButton, &QToolButton::clicked, this, &MainWindow::sendCurrent);
     return composerBar;
 }

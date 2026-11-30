@@ -122,6 +122,40 @@ void MainWindow::setNotifyMode(const QString &groupId, const QString &mode, qint
         c->store().setNotifyMode(mode, timestampMs);
 }
 
+QString MainWindow::draft(const QString &groupId, qint64 *timestampMs) const
+{
+    const Conversation *c = conversationByGroup(groupId);
+    if (timestampMs)
+        *timestampMs = c ? c->store().draftTime() : 0;
+    return c ? c->store().draft() : QString();
+}
+
+void MainWindow::setDraft(const QString &groupId, const QString &text, qint64 timestampMs)
+{
+    Conversation *c = conversationByGroup(groupId);
+    if (!c)
+        return;
+    const QString before = c->store().draft();
+    c->store().setDraft(text, timestampMs);
+    // Affiché : remplacé seulement si on n'est pas en train de l'écrire ou de modifier un message
+    if (c == m_shown && m_editId.isEmpty() && !(m_draftSave && m_draftSave->isActive()) && m_input->text() == before)
+        m_input->setText(text);
+}
+
+void MainWindow::saveDraft(bool publish)
+{
+    if (m_draftSave)
+        m_draftSave->stop();
+    if (!m_shown || !m_editId.isEmpty()) // texte d'un message en cours de modification : pas un brouillon
+        return;
+    const QString text = m_input->text().left(DeviceSync::MaxDraftLength);
+    if (text == m_shown->store().draft())
+        return;
+    m_shown->store().setDraft(text, QDateTime::currentMSecsSinceEpoch());
+    if (publish && m_syncPublish && hasOtherDevices())
+        m_syncPublish->start();
+}
+
 void MainWindow::addWords(const QStringList &added)
 {
     QStringList all = words();
