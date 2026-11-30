@@ -21,11 +21,17 @@ macx {
     unix: QT += dbus
 }
 
-# Console partagée (Linux et macOS) : pseudo-terminal + fenêtre de terminal
+# Console partagée : pseudo-terminal + fenêtre de terminal (Linux, macOS), ConPTY + console Windows
+INCLUDEPATH += $$PWD/terminal
+SOURCES += $$PWD/terminal/terminalsession.cpp $$PWD/terminal/terminalsharing.cpp
+HEADERS += $$PWD/terminal/terminalsession.h $$PWD/terminal/terminalsharing.h $$PWD/terminal/terminalclient.h
 unix {
-    DEFINES += P2P_TERMINAL
-    INCLUDEPATH += $$PWD/terminal
-    SOURCES += $$PWD/terminal/terminalsession.cpp $$PWD/terminal/terminalsharing.cpp $$PWD/terminal/terminalclient.cpp
-    HEADERS += $$PWD/terminal/terminalsession.h $$PWD/terminal/terminalsharing.h $$PWD/terminal/terminalclient.h
+    SOURCES += $$PWD/terminal/terminalsession_unix.cpp $$PWD/terminal/terminalclient_unix.cpp
     linux: LIBS += -lutil   # forkpty (glibc < 2.34) ; macOS : dans la libc
 }
+win32 {
+    SOURCES += $$PWD/terminal/terminalsession_win.cpp $$PWD/terminal/terminalclient_win.cpp
+    LIBS += -lshell32       # CommandLineToArgvW
+}
+# lupdate (lancé sous Linux ou macOS) doit aussi voir les textes propres à Windows
+lupdate_only: SOURCES += $$PWD/terminal/terminalsession_win.cpp

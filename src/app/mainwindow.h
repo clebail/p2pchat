@@ -179,7 +179,7 @@ private:
     void reconnectNow(); // Tor en panne : relancé ; sinon, le groupe rappelle tout le monde
     void sendCurrent();
 
-    // Console partagée (Linux, macOS) : négociation dans TerminalSharing, ici les questions posées
+    // Console partagée : négociation dans TerminalSharing, ici les questions posées
     void setupTerminalSharing(Conversation *c);
     void shareTerminal();
     void askTerminalOffer(Conversation *c, const QString &nick, bool control);

@@ -7,7 +7,7 @@
 class GroupNode;
 class TerminalSession;
 
-// Négociation de la console partagée (Linux, macOS), sans interface : proposition, réponse, annulation,
+// Négociation de la console partagée, sans interface : proposition, réponse, annulation,
 // une seule session à la fois, reprise après une coupure (cf. terminalsession.h pour la session elle-même).
 //
 //   A propose (term-offer)  ->  B : offerReceived, l'interface demande, puis answer()

@@ -30,8 +30,8 @@ SUBDIRS += \
     tst_peerconnection \
     tst_chatmodel \
     tst_conversation \
-    tst_mainwindow
+    tst_mainwindow \
+    tst_terminalsharing
 
-# Console partagée : Linux et macOS seulement ; de bout en bout (vrai shell, faux terminal) : Linux
-unix: SUBDIRS += tst_terminalsharing
+# Console partagée de bout en bout (vrai shell, faux terminal) : Linux
 linux: SUBDIRS += tst_terminalsession

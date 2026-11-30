@@ -1,36 +1,14 @@
 #include "terminalsession.h"
 
-#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QLocale>
 #include <QLocalServer>
 #include <QLocalSocket>
-#include <QProcess>
-#include <QSocketNotifier>
 #include <QStandardPaths>
 #include <QUuid>
 #include <QtEndian>
-
-#include <cerrno>
-#include <csignal>
-#include <fcntl.h>
-#include <memory>
-#include <pwd.h>
-#include <sys/ioctl.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#include <vector>
-#ifdef Q_OS_MACOS
-#  include <util.h> // forkpty
-#else
-#  include <pty.h>
-#  include <sys/syscall.h>
-#endif
-
-extern char **environ;
 
 namespace {
 
@@ -40,92 +18,6 @@ constexpr qint64 BacklogLow = 64 * 1024;      // …jusqu'à ce que Tor ait éco
 constexpr int MaxLocalPending = 1024 * 1024;  // affichage gardé en attendant la fenêtre locale
 constexpr int MaxHistory = 1024 * 1024;       // affichage gardé pour l'invité pendant une coupure
 constexpr int LinkGraceMs = 2 * 60 * 1000;    // durée maximale d'une coupure de la liaison
-
-#ifdef Q_OS_MACOS
-
-QString shellQuote(const QString &s)
-{
-    QString q = s;
-    q.replace('\'', QLatin1String("'\\''"));
-    return '\'' + q + '\'';
-}
-
-// Fenêtre de terminal qui exécute `P2PChat --terminal <socket> <titre>`.
-// Terminal.app n'accepte pas de commande en argument : on lui fait ouvrir un petit script
-// .command (pas d'AppleScript, qui demanderait l'autorisation de piloter Terminal).
-bool launchTerminal(const QStringList &clientArgs, QString *error)
-{
-    QString command = shellQuote(QCoreApplication::applicationFilePath());
-    for (const QString &a : clientArgs)
-        command += ' ' + shellQuote(a);
-    const QString path = QDir::tempPath() + QStringLiteral("/p2pchat-%1.command")
-                                                .arg(QString::fromLatin1(QUuid::createUuid().toRfc4122().toHex().left(16)));
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly)) {
-        if (error)
-            *error = QObject::tr("script de lancement impossible : %1").arg(f.errorString());
-        return false;
-    }
-    f.write("#!/bin/sh\nrm -f \"$0\"\nclear\nexec " + command.toUtf8() + "\n");
-    f.close();
-    f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-
-    // P2PCHAT_TERMINAL : nom d'application (« iTerm », « Ghostty »…) ; sinon iTerm2 s'il est installé
-    QStringList apps;
-    const QString forced = qEnvironmentVariable("P2PCHAT_TERMINAL");
-    if (!forced.isEmpty())
-        apps << forced;
-    if (QFileInfo::exists("/Applications/iTerm.app"))
-        apps << "iTerm";
-    apps << "Terminal";
-    for (const QString &app : std::as_const(apps))
-        if (QProcess::execute("/usr/bin/open", {"-a", app, path}) == 0)
-            return true;
-    QFile::remove(path);
-    if (error)
-        *error = QObject::tr("impossible d'ouvrir le Terminal");
-    return false;
-}
-
-#else
-
-// Fenêtre de terminal qui exécute `p2pchat --terminal <socket> <titre>`
-bool launchTerminal(const QStringList &clientArgs, QString *error)
-{
-    const QString self = QCoreApplication::applicationFilePath();
-    struct Candidate
-    {
-        QString exe;
-        QStringList before; // arguments avant la commande
-    };
-    QList<Candidate> candidates;
-    // P2PCHAT_TERMINAL : terminal imposé, appelé avec « -e commande… »
-    const QString forced = qEnvironmentVariable("P2PCHAT_TERMINAL");
-    if (!forced.isEmpty())
-        candidates.append({forced, {"-e"}});
-    candidates += {{"konsole", {"-e"}},
-                   {"gnome-terminal", {"--"}},
-                   {"xfce4-terminal", {"-x"}},
-                   {"kitty", {}},
-                   {"alacritty", {"-e"}},
-                   {"foot", {}},
-                   {"wezterm", {"start", "--"}},
-                   {"x-terminal-emulator", {"-e"}},
-                   {"xterm", {"-e"}}};
-    for (const Candidate &c : std::as_const(candidates)) {
-        const QString path = QStandardPaths::findExecutable(c.exe);
-        if (path.isEmpty())
-            continue;
-        if (QProcess::startDetached(path, c.before + QStringList{self} + clientArgs))
-            return true;
-    }
-    if (error)
-        *error = QObject::tr("aucun terminal trouvé (konsole, gnome-terminal, xterm…) ; "
-                             "la variable P2PCHAT_TERMINAL permet d'en indiquer un");
-    return false;
-}
-
-#endif
 
 QByteArray frame(char type, const QByteArray &payload)
 {
@@ -163,8 +55,7 @@ TerminalSession::TerminalSession(Role role, const QString &sid, const QString &p
     connect(&m_backpressureTimer, &QTimer::timeout, this, [this] {
         if (!m_backlog || m_backlog() < BacklogLow) {
             m_backpressureTimer.stop();
-            if (m_readNotifier)
-                m_readNotifier->setEnabled(true);
+            setShellOutputPaused(false);
         }
     });
 }
@@ -177,20 +68,24 @@ TerminalSession::~TerminalSession()
 
 bool TerminalSession::start(QString *error)
 {
-#ifdef Q_OS_MACOS
-    QString dir = QDir::tempPath(); // $TMPDIR : propre à l'utilisateur
+    // Nom aléatoire propre à cette session (pas le sid, connu de l'autre membre)
+    const QString name = QStringLiteral("p2pchat-%1.sock")
+                             .arg(QString::fromLatin1(QUuid::createUuid().toRfc4122().toHex().left(16)));
+#ifdef Q_OS_WIN
+    const QString path = name; // tube nommé \\.\pipe\p2pchat-….sock
 #else
+#  ifdef Q_OS_MACOS
+    QString dir = QDir::tempPath(); // $TMPDIR : propre à l'utilisateur
+#  else
     QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     if (dir.isEmpty())
         dir = QDir::tempPath();
-#endif
-    // Nom aléatoire propre à cette session (pas le sid, connu de l'autre membre). Court :
-    // le chemin d'un socket Unix est limité (104 octets sous macOS, 108 sous Linux).
-    const QString name = QStringLiteral("p2pchat-%1.sock")
-                             .arg(QString::fromLatin1(QUuid::createUuid().toRfc4122().toHex().left(16)));
+#  endif
+    // Court : le chemin d'un socket Unix est limité (104 octets sous macOS, 108 sous Linux)
     QString path = dir + '/' + name;
     if (QFile::encodeName(path).size() >= 100)
         path = QStringLiteral("/tmp/") + name;
+#endif
     QLocalServer::removeServer(path);
     m_server = new QLocalServer(this);
     m_server->setSocketOptions(QLocalServer::UserAccessOption); // lisible par cet utilisateur seulement
@@ -399,119 +294,28 @@ void TerminalSession::end(const QString &reason, bool notifyPeer)
     if (m_server)
         m_server->close();
 
-    delete m_readNotifier;
-    m_readNotifier = nullptr;
-    delete m_writeNotifier;
-    m_writeNotifier = nullptr;
-    if (m_master >= 0) {
-        ::close(m_master);
-        m_master = -1;
-    }
-    if (m_pid > 0) {
-        ::kill(m_pid, SIGHUP);
-        reapChild();
-    }
+    stopShell();
     emit finished(reason);
 }
 
-// ---------------------------------------------------------------- Hôte : shell dans un pseudo-terminal
+// ---------------------------------------------------------------- Hôte : affichage du shell
 
-bool TerminalSession::spawnShell(QString *error)
+void TerminalSession::onShellOutput(const QByteArray &data)
 {
-    // Shell de l'utilisateur ($SHELL, absent si l'application est lancée depuis le Finder)
-    QByteArray shell = qgetenv("SHELL");
-    if (shell.isEmpty())
-        if (const passwd *pw = ::getpwuid(::getuid()); pw && pw->pw_shell)
-            shell = pw->pw_shell;
-    if (shell.isEmpty() || !QFileInfo(QFile::decodeName(shell)).isExecutable())
-        shell = QFileInfo::exists("/bin/bash") ? "/bin/bash" : "/bin/sh";
-    QByteArray argv0 = QFileInfo(QFile::decodeName(shell)).fileName().toLocal8Bit();
-#ifdef Q_OS_MACOS
-    // Comme Terminal.app : shell de connexion, sinon ~/.zprofile (PATH de Homebrew…) n'est pas lu
-    argv0.prepend('-');
-#endif
-    const QByteArray home = QFile::encodeName(QDir::homePath());
-
-    // Environnement préparé avant fork() : l'enfant d'un programme multithread ne doit plus allouer
-    QList<QByteArray> env;
-    for (char **e = environ; *e; ++e) {
-        const QByteArray kv(*e);
-        if (!kv.startsWith("TERM=") && !kv.startsWith("P2PCHAT_SHARED_WITH="))
-            env << kv;
+    sendLocal('D', data);
+    m_history += data;
+    if (m_history.size() > MaxHistory) {
+        const int drop = m_history.size() - MaxHistory;
+        m_history.remove(0, drop);
+        m_historyStart += drop;
     }
-    env << "TERM=xterm-256color" << "P2PCHAT_SHARED_WITH=" + m_peerNick.toUtf8();
-    if (qEnvironmentVariableIsEmpty("LANG")) // application graphique macOS : souvent absent
-        env << "LANG=" + QLocale::system().name().toLatin1() + ".UTF-8";
-    std::vector<char *> envp;
-    for (QByteArray &kv : env)
-        envp.push_back(kv.data());
-    envp.push_back(nullptr);
-    char *argv[] = {argv0.data(), nullptr};
-
-    winsize ws{};
-    ws.ws_col = 80;
-    ws.ws_row = 24;
-    int master = -1;
-    const pid_t pid = ::forkpty(&master, nullptr, nullptr, &ws);
-    if (pid < 0) {
-        if (error)
-            *error = tr("pseudo-terminal impossible : %1").arg(QString::fromLocal8Bit(strerror(errno)));
-        return false;
-    }
-    if (pid == 0) {
-        // Enfant : ne garder que le terminal (pas les sockets de P2P Chat ni Tor)
-#ifdef SYS_close_range
-        if (::syscall(SYS_close_range, 3U, ~0U, 0U) != 0)
-#endif
-            for (int fd = 3; fd < 4096; ++fd)
-                ::close(fd);
-        if (::chdir(home.constData()) != 0) {
-        }
-        ::execve(shell.constData(), argv, envp.data());
-        ::_exit(127);
-    }
-
-    m_pid = pid;
-    m_master = master;
-    ::fcntl(master, F_SETFL, ::fcntl(master, F_GETFL) | O_NONBLOCK);
-    ::fcntl(master, F_SETFD, FD_CLOEXEC);
-    m_readNotifier = new QSocketNotifier(master, QSocketNotifier::Read, this);
-    connect(m_readNotifier, &QSocketNotifier::activated, this, &TerminalSession::readPty);
-    m_writeNotifier = new QSocketNotifier(master, QSocketNotifier::Write, this);
-    m_writeNotifier->setEnabled(false);
-    connect(m_writeNotifier, &QSocketNotifier::activated, this, &TerminalSession::flushPtyWrites);
-    return true;
-}
-
-void TerminalSession::readPty()
-{
-    char buf[16384];
-    for (;;) {
-        const ssize_t n = ::read(m_master, buf, sizeof(buf));
-        if (n > 0) {
-            const QByteArray data(buf, int(n));
-            sendLocal('D', data);
-            m_history += data;
-            if (m_history.size() > MaxHistory) {
-                const int drop = m_history.size() - MaxHistory;
-                m_history.remove(0, drop);
-                m_historyStart += drop;
-            }
-            if (m_historyStart + m_history.size() - m_sentOffset >= ChunkBytes)
-                flushRemote();
-            else if (!m_flushTimer.isActive())
-                m_flushTimer.start();
-            continue;
-        }
-        if (n < 0 && (errno == EAGAIN || errno == EINTR))
-            break;
-        // EIO : le shell s'est terminé (plus personne côté esclave)
-        end(tr("le shell s'est terminé"));
-        return;
-    }
+    if (m_historyStart + m_history.size() - m_sentOffset >= ChunkBytes)
+        flushRemote();
+    else if (!m_flushTimer.isActive())
+        m_flushTimer.start();
     // Tor ne suit pas : on cesse de lire, le shell sera bloqué en écriture (comme en SSH)
-    if (m_linkUp && m_backlog && m_backlog() > BacklogHigh && m_readNotifier) {
-        m_readNotifier->setEnabled(false);
+    if (m_linkUp && m_backlog && m_backlog() > BacklogHigh && !shellOutputPaused()) {
+        setShellOutputPaused(true);
         m_backpressureTimer.start();
     }
 }
@@ -573,8 +377,7 @@ void TerminalSession::setLinkDown()
     m_flushTimer.stop();
     // Le shell de l'hôte ne doit pas rester bloqué par Tor pendant la coupure
     m_backpressureTimer.stop();
-    if (m_readNotifier)
-        m_readNotifier->setEnabled(true);
+    setShellOutputPaused(false);
     m_graceTimer.start();
     sendLocal('M', tr("Liaison avec %1 coupée, attente de reconnexion (2 min au plus)…").arg(m_peerNick).toUtf8());
 }
@@ -600,35 +403,9 @@ void TerminalSession::setLinkUp()
     }
 }
 
-void TerminalSession::writePty(const QByteArray &data)
-{
-    if (m_master < 0 || data.isEmpty())
-        return;
-    if (m_toPty.size() > 1024 * 1024) // shell bloqué : on n'accumule pas sans fin
-        return;
-    m_toPty += data;
-    flushPtyWrites();
-}
-
-void TerminalSession::flushPtyWrites()
-{
-    while (!m_toPty.isEmpty() && m_master >= 0) {
-        const ssize_t n = ::write(m_master, m_toPty.constData(), size_t(m_toPty.size()));
-        if (n > 0) {
-            m_toPty.remove(0, int(n));
-            continue;
-        }
-        if (n < 0 && errno == EINTR)
-            continue;
-        break; // EAGAIN : on attend que le pseudo-terminal puisse recevoir
-    }
-    if (m_writeNotifier)
-        m_writeNotifier->setEnabled(!m_toPty.isEmpty());
-}
-
 void TerminalSession::applySize()
 {
-    if (m_master < 0)
+    if (!m_shell)
         return;
     // Un seul shell, donc une seule taille : la plus petite des deux fenêtres
     int cols = m_localCols, rows = m_localRows;
@@ -636,31 +413,6 @@ void TerminalSession::applySize()
         cols = m_remoteCols;
     if (m_remoteRows > 0 && (rows == 0 || m_remoteRows < rows))
         rows = m_remoteRows;
-    if (cols <= 0 || rows <= 0)
-        return;
-    winsize ws{};
-    ws.ws_col = ushort(cols);
-    ws.ws_row = ushort(rows);
-    ::ioctl(m_master, TIOCSWINSZ, &ws); // le noyau prévient le shell (SIGWINCH)
-}
-
-void TerminalSession::reapChild()
-{
-    // Récupère le shell terminé ; s'il ignore SIGHUP, SIGKILL au bout de 3 s
-    const int pid = m_pid;
-    m_pid = -1;
-    auto tries = std::make_shared<int>(0);
-    auto *timer = new QTimer(QCoreApplication::instance());
-    timer->setInterval(200);
-    QObject::connect(timer, &QTimer::timeout, timer, [pid, tries, timer] {
-        int status = 0;
-        const pid_t r = ::waitpid(pid, &status, WNOHANG);
-        if (r == pid || (r < 0 && errno == ECHILD)) {
-            timer->deleteLater();
-            return;
-        }
-        if (++*tries == 15)
-            ::kill(pid, SIGKILL);
-    });
-    timer->start();
+    if (cols > 0 && rows > 0)
+        resizePty(cols, rows);
 }

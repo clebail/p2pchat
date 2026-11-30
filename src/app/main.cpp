@@ -2,6 +2,7 @@
 #include "language.h"
 #include "mainwindow.h"
 #include "singleinstance.h"
+#include "terminalclient.h"
 
 #include <QApplication>
 #include <QIcon>
@@ -11,18 +12,13 @@
 #include <QSettings>
 #include <QStandardPaths>
 
-#ifdef P2P_TERMINAL
-#  include "terminalclient.h"
-#  include <cstring>
-#endif
+#include <cstring>
 
 int main(int argc, char *argv[])
 {
-#ifdef P2P_TERMINAL
     // Fenêtre de console partagée : simple relais terminal <-> P2P Chat, sans interface graphique
     if (argc >= 3 && std::strcmp(argv[1], "--terminal") == 0)
         return runTerminalClient(argv[2], argc >= 4 ? argv[3] : nullptr, argc >= 5 ? argv[4] : nullptr);
-#endif
     QApplication app(argc, argv);
     QApplication::setOrganizationName("p2pchat");
     QApplication::setApplicationName("p2pchat");

@@ -18,11 +18,9 @@
 #include "safetynumber.h"
 #include "spellchecker.h"
 #include "switchboard.h"
+#include "terminalsession.h"
+#include "terminalsharing.h"
 #include "torservice.h"
-#ifdef P2P_TERMINAL
-#  include "terminalsession.h"
-#  include "terminalsharing.h"
-#endif
 
 #include <QApplication>
 #include <QCheckBox>
@@ -166,9 +164,7 @@ MainWindow::~MainWindow()
     m_sync.reset();
     if (m_selfNode)
         m_selfNode->disconnect(this);
-#ifdef P2P_TERMINAL
     qDeleteAll(m_sharings);
-#endif
     m_sharings.clear();
     m_convs.clear();
 }
@@ -271,9 +267,7 @@ void MainWindow::closeConversation(Conversation *c)
     }
     const QString id = c->id();
     m_board->remove(&c->node());
-#ifdef P2P_TERMINAL
     delete m_sharings.take(c); // avant le groupe, qu'elle utilise
-#endif
     delete m_items.take(c);
     m_convs.erase(it); // la conversation, son groupe et sa vue
     m_conversations.remove(id);

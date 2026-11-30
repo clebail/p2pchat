@@ -1,22 +1,25 @@
 #pragma once
 #include <QJsonObject>
 #include <QObject>
+#include <QStringList>
 #include <QTimer>
 #include <functional>
+#include <memory>
 
 class QLocalServer;
 class QLocalSocket;
-class QSocketNotifier;
 
-// Console partagée entre deux membres (Linux et macOS).
+// Console partagée entre deux membres (Linux, macOS, Windows).
 //
-// Hôte (A) : un shell tourne dans un pseudo-terminal chez A. Sa sortie s'affiche dans une
+// Hôte (A) : un shell tourne dans un pseudo-terminal chez A (ConPTY sous Windows). Sa sortie s'affiche dans une
 // fenêtre de terminal locale et part vers l'invité ; les frappes des deux côtés arrivent dans
 // le shell (celles de l'invité seulement si A lui a donné le contrôle).
 // Invité (B) : une fenêtre de terminal locale sert de miroir de la console de A.
 //
 // Chaque fenêtre exécute `p2pchat --terminal <socket>` (cf. terminalclient.h), reliée à cette
-// session par un socket local. Les échanges avec l'autre membre passent par la connexion
+// session par un socket local (tube nommé sous Windows).
+// Ce qui dépend du système (fenêtre de terminal, pseudo-terminal) est dans terminalsession_unix.cpp
+// et terminalsession_win.cpp. Les échanges avec l'autre membre passent par la connexion
 // chiffrée existante, en messages JSON :
 //   term-offer {sid, ctl}  A -> B   proposition (ctl : B pourra taper)
 //   term-accept / term-refuse {sid}  B -> A
@@ -70,15 +73,19 @@ private:
     void sendLocal(char type, const QByteArray &payload);
     void updateTitle();
 
-    // Hôte
+    // Hôte : shell dans un pseudo-terminal (propre à chaque système)
+    static bool launchTerminal(const QStringList &clientArgs, QString *error);
     bool spawnShell(QString *error);
-    void readPty();
     void writePty(const QByteArray &data);
-    void flushPtyWrites();
+    void resizePty(int cols, int rows);
+    void setShellOutputPaused(bool paused); // Tor ne suit pas : le shell attend
+    bool shellOutputPaused() const;
+    void stopShell();
+    // Hôte, commun
+    void onShellOutput(const QByteArray &data);
     void flushRemote();
-    void receiveOutput(qint64 offset, const QByteArray &data, bool gap); // invité
     void applySize();
-    void reapChild();
+    void receiveOutput(qint64 offset, const QByteArray &data, bool gap); // invité
 
     Role m_role;
     QString m_sid, m_peerOnion, m_peerNick;
@@ -92,10 +99,8 @@ private:
     QTimer m_connectTimeout;
     qint64 m_lastReadOnlyNotice = 0;
 
-    int m_master = -1;
-    int m_pid = -1;
-    QSocketNotifier *m_readNotifier = nullptr, *m_writeNotifier = nullptr;
-    QByteArray m_toPty;
+    struct Shell; // pseudo-terminal du shell (hôte), défini par chaque système
+    std::shared_ptr<Shell> m_shell;
     QTimer m_flushTimer, m_backpressureTimer;
 
     // Liaison avec l'autre membre

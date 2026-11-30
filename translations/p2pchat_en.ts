@@ -1923,18 +1923,6 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <source>Copié ✔</source>
         <translation>Copied ✔</translation>
     </message>
-    <message>
-        <source>script de lancement impossible : %1</source>
-        <translation>cannot create the launch script: %1</translation>
-    </message>
-    <message>
-        <source>impossible d&apos;ouvrir le Terminal</source>
-        <translation>cannot open Terminal</translation>
-    </message>
-    <message>
-        <source>aucun terminal trouvé (konsole, gnome-terminal, xterm…) ; la variable P2PCHAT_TERMINAL permet d&apos;en indiquer un</source>
-        <translation>no terminal found (konsole, gnome-terminal, xterm…); the P2PCHAT_TERMINAL variable lets you specify one</translation>
-    </message>
 </context>
 <context>
     <name>TerminalSession</name>
@@ -2065,6 +2053,38 @@ It keeps its conversations, under its own identity, but is no longer synchronize
     <message>
         <source>Liaison avec %1 rétablie.</source>
         <translation>Connection with %1 restored.</translation>
+    </message>
+    <message>
+        <source>script de lancement impossible : %1</source>
+        <translation>cannot create the launch script: %1</translation>
+    </message>
+    <message>
+        <source>impossible d&apos;ouvrir le Terminal</source>
+        <translation>cannot open Terminal</translation>
+    </message>
+    <message>
+        <source>aucun terminal trouvé (konsole, gnome-terminal, xterm…) ; la variable P2PCHAT_TERMINAL permet d&apos;en indiquer un</source>
+        <translation>no terminal found (konsole, gnome-terminal, xterm…); the P2PCHAT_TERMINAL variable lets you specify one</translation>
+    </message>
+    <message>
+        <source>impossible d&apos;ouvrir la fenêtre de console</source>
+        <translation>cannot open the console window</translation>
+    </message>
+    <message>
+        <source>la console partagée demande Windows 10 (version 1809) ou plus récent</source>
+        <translation>the shared console requires Windows 10 (version 1809) or later</translation>
+    </message>
+    <message>
+        <source>pseudo-console impossible (%1, erreur %2)</source>
+        <translation>cannot create the pseudo console (%1, error %2)</translation>
+    </message>
+    <message>
+        <source>pseudo-console impossible (CreatePseudoConsole, erreur 0x%1)</source>
+        <translation>cannot create the pseudo console (CreatePseudoConsole, error 0x%1)</translation>
+    </message>
+    <message>
+        <source>impossible de lancer %1 (erreur %2)</source>
+        <translation>cannot start %1 (error %2)</translation>
     </message>
 </context>
 <context>

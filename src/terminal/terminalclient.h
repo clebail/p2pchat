@@ -1,7 +1,8 @@
 #pragma once
 
 // Mode « console » : `p2pchat --terminal <socket> [titre] [langue]`, lancé dans une fenêtre de terminal
-// (konsole, gnome-terminal…) par une session de console partagée.
+// (konsole, gnome-terminal…) par une session de console partagée. Sous Windows, il ouvre lui-même sa
+// fenêtre de console, et <socket> est un tube nommé (terminalclient_win.cpp ; sinon terminalclient_unix.cpp).
 //
 // Le terminal passe en mode brut ; les frappes partent vers P2P Chat par le socket local et
 // ce que P2P Chat renvoie s'affiche tel quel. Trames : type (1 octet) + longueur (4 octets,

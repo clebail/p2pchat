@@ -17,11 +17,9 @@
 #include "safetynumber.h"
 #include "spellchecker.h"
 #include "switchboard.h"
+#include "terminalsession.h"
+#include "terminalsharing.h"
 #include "torservice.h"
-#ifdef P2P_TERMINAL
-#  include "terminalsession.h"
-#  include "terminalsharing.h"
-#endif
 
 #include <QApplication>
 #include <QCheckBox>
@@ -658,8 +656,6 @@ void MainWindow::showSafetyNumber(const QString &onion)
 
 // ---------------------------------------------------------------- Console partagée
 
-#ifdef P2P_TERMINAL
-
 void MainWindow::setupTerminalSharing(Conversation *c)
 {
     auto *sharing = new TerminalSharing(c->node(), [c](const QString &onion) { return c->memberNick(onion); }, this);
@@ -744,16 +740,3 @@ void MainWindow::askTerminalOffer(Conversation *c, const QString &nick, bool con
     }
 }
 
-#else // pas de console partagée sur cette plateforme
-
-void MainWindow::setupTerminalSharing(Conversation *c)
-{
-    // Toute proposition est refusée
-    GroupNode *node = &c->node();
-    connect(node, &GroupNode::terminalMessage, this, [node](const QString &from, const QJsonObject &o) {
-        if (o.value("t").toString() == "term-offer")
-            node->sendTo(from, {{"t", "term-refuse"}, {"sid", o.value("sid").toString()}});
-    });
-}
-
-#endif

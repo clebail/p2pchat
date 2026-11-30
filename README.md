@@ -7,7 +7,7 @@ A small group messenger written in Qt 6 / C++ for Linux, macOS and Windows:
 - **no router setup**: it works behind any home router, on 4G, behind CGNAT, and so on;
 - outgoing connections to **ports 443/80** only;
 - end-to-end encryption;
-- **shared console** (Linux, macOS): open your console to another member so they can watch, or even type,
+- **shared console**: open your console to another member so they can watch, or even type,
   commands that run on your computer.
 
 Building from source, running the tests and finding your way around the code: see
@@ -201,7 +201,7 @@ connections are reopened without waiting for the idle timeout.
 
 ---
 
-## 🖥️ Shared console (Linux, macOS)
+## 🖥️ Shared console
 
 To help someone out or work together on one machine: A opens a console on their computer and shares it with a
 member B. Both see the same thing; commands only run on A's computer.
@@ -231,7 +231,9 @@ Terminal window used:
   xterm, in that order. The `P2PCHAT_TERMINAL` variable forces another one (called with `-e command`).
 - **macOS**: iTerm2 if installed, otherwise Terminal. `P2PCHAT_TERMINAL=Ghostty` (application name) forces
   another one. The shell runs as a login shell, as in Terminal (`~/.zprofile` is read).
-- **Windows**: not available yet; an incoming offer is declined automatically.
+- **Windows** (10 version 1809 or later): a console window of its own, or a Windows Terminal tab if it is the
+  default terminal. The shell is PowerShell 7 if installed, otherwise Windows PowerShell; `P2PCHAT_SHELL`
+  forces another one (for example `cmd.exe`).
 
 In the shared shell, the `P2PCHAT_SHARED_WITH` variable holds the guest's nickname (handy to show it in your
 prompt).

@@ -93,7 +93,8 @@ They cover:
   source with a damaged file…);
 - linked devices (`tst_person`, `tst_devicelink`);
 - shared console negotiation (`tst_terminalsharing`, without opening a terminal) and the console end to end
-  (`tst_terminalsession`, Linux: a real shell in a pseudo-terminal, a fake terminal, control given or not);
+  (`tst_terminalsession`, Linux only: a real shell in a pseudo-terminal, a fake terminal, control given or not;
+  the Windows side, ConPTY and the console window, is only built by the CI);
 - starting tor (`tst_torservice`: torrc, progress, onion address, errors, with a fake tor);
 - the single instance, the message list model, what a conversation shows (`tst_conversation`: name, preview,
   notifications, status line; off-screen rendering) and the main window (`tst_mainwindow`: unavailable actions
@@ -220,13 +221,16 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `notifications.*` | Notification settings (which ones, pause) |
 | `notifier.*`, `notifier_mac.mm` | Native notifications (D-Bus on Linux, UserNotifications on macOS) |
 
-**`src/terminal/`**: shared console (Linux, macOS)
+**`src/terminal/`**: shared console
 
 | File | Role |
 |---|---|
-| `terminalsession.*` | Shared console: shell in a pseudo-terminal (host), mirror (guest), exchanges with the other member |
+| `terminalsession.*` | Shared console: shell (host), mirror (guest), exchanges with the other member, catching up after an outage |
+| `terminalsession_unix.cpp` | Linux, macOS: desktop terminal window, shell in a pseudo-terminal (`forkpty`) |
+| `terminalsession_win.cpp` | Windows: shell in a pseudo console (ConPTY), reader and writer threads |
 | `terminalsharing.*` | Shared console: offer, answer, cancellation, one session at a time |
-| `terminalclient.*` | `p2pchat --terminal` mode run inside the terminal window (raw mode, relay to P2P Chat) |
+| `terminalclient.h`, `terminalclient_unix.cpp` | `p2pchat --terminal` mode run inside the terminal window (raw mode, relay to P2P Chat over a Unix socket) |
+| `terminalclient_win.cpp` | The same on Windows: opens its own console window (VT sequences), relay over a named pipe |
 
 **Around it**
 

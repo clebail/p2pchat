@@ -5,10 +5,8 @@
 #include "composer.h"
 #include "mentioncompleter.h"
 #include "spellchecker.h"
-#ifdef P2P_TERMINAL
-#  include "terminalsession.h"
-#  include "terminalsharing.h"
-#endif
+#include "terminalsession.h"
+#include "terminalsharing.h"
 
 #include <QApplication>
 #include <QHBoxLayout>
@@ -136,7 +134,6 @@ QMenu *MainWindow::buildMainMenu(QWidget *parent)
     QAction *withAct = menu->addAction(tr("Nouvelle conversation avec…"), this, &MainWindow::chooseConversationMembers);
     menu->addAction(tr("Rejoindre avec un code…"), this, &MainWindow::join);
     menu->addAction(tr("Se reconnecter maintenant"), this, &MainWindow::reconnectNow);
-#ifdef P2P_TERMINAL
     menu->addSeparator();
     m_termShareAct = menu->addAction(tr("Partager ma console…"), this, &MainWindow::shareTerminal);
     m_termCtlAct = menu->addAction(QString(), this, [this] { m_sharing->toggleControl(); });
@@ -154,7 +151,6 @@ QMenu *MainWindow::buildMainMenu(QWidget *parent)
                                : host ? tr("Arrêter le partage de console")
                                       : tr("Quitter la console de %1").arg(term->peerNick()));
     });
-#endif
     menu->addSeparator();
     // Sous-menus reconstruits à chaque ouverture (état courant) ; remplis d'avance : vide, il ne s'ouvrirait pas
     auto liveMenu = [this, menu](const QString &title, void (MainWindow::*build)(QMenu *)) {
