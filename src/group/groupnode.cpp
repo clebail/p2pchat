@@ -522,6 +522,7 @@ void GroupNode::onClosed(PeerConnection *c, const QString &reason)
 {
     c->deleteLater();
     m_pending.removeOne(c);
+    m_sentAt.remove(c);
     const QString attemptKey = m_attempts.key(c);
     if (!attemptKey.isEmpty()) {
         m_attempts.remove(attemptKey);
@@ -705,6 +706,7 @@ void GroupNode::closeAll()
     for (Download &d : m_downloads)
         d.inFlight.clear();
     m_chunkMs.clear();
+    m_sentAt.clear();
     for (const PeerConnection *c : all)
         if (c->isReady())
             emit peerLost(c->peerOnion());
@@ -765,8 +767,20 @@ void GroupNode::sendBatches(PeerConnection *c, const QList<QJsonObject> &message
         toSend.erase(std::remove_if(toSend.begin(), toSend.end(), &Reactions::isReaction), toSend.end());
     if (c->peerVersion() < Edits::Version)
         toSend.erase(std::remove_if(toSend.begin(), toSend.end(), &Edits::isEdit), toSend.end());
-    for (const QJsonArray &batch : History::batches(toSend, cutoff))
+    // Déjà envoyé il y a peu sur cette connexion : pas renvoyé (moitié de l'intervalle d'inventaire, pour qu'il
+    // reparte au suivant s'il s'est perdu)
+    const qint64 t = now(), recent = t - m_timing.syncIntervalMs / 2;
+    QHash<QString, qint64> &sent = m_sentAt[c];
+    for (auto it = sent.begin(); it != sent.end();)
+        it = it.value() <= recent ? sent.erase(it) : std::next(it);
+    toSend.erase(std::remove_if(toSend.begin(), toSend.end(),
+                                [&sent](const QJsonObject &m) { return sent.contains(Protocol::Message::id(m)); }),
+                 toSend.end());
+    for (const QJsonArray &batch : History::batches(toSend, cutoff)) {
+        for (const QJsonValue &m : batch)
+            sent.insert(Protocol::Message::id(m.toObject()), t);
         c->send({{"t", "sync"}, {"m", batch}});
+    }
 }
 
 void GroupNode::receiveSync(PeerConnection *from, const QJsonArray &messages)

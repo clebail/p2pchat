@@ -7,6 +7,7 @@
 #include "governance.h"
 #include "invitation.h"
 #include "keystore.h"
+#include "peerconnection.h"
 #include "person.h"
 #include "switchboard.h"
 #include "vault.h"
@@ -2004,6 +2005,40 @@ private slots:
         QTRY_COMPARE(board.pendingCount(), 1);
         QTRY_COMPARE(mute.state(), QAbstractSocket::UnconnectedState);
         QCOMPARE(board.pendingCount(), 0);
+    }
+
+    // Un inventaire vide répété ne fait pas renvoyer tout l'historique à chaque fois : seulement une fois, puis à
+    // nouveau à l'inventaire de contrôle suivant (un message perdu repart)
+    void repeatedInventoryIsNotAmplified()
+    {
+        m_timing.syncIntervalMs = 4000; // renvoi possible après 2 s
+        mesh();
+        Peer &a = peer('a');
+        for (const char *text : {"un", "deux", "trois"})
+            QVERIFY(!a.node->sendMessage(text).isEmpty());
+
+        // Un membre (connexion brute) qui réclame tout, trois fois de suite
+        const QString xOnion = QString(56, QLatin1Char('x')) + ".onion";
+        auto *s = new QTcpSocket;
+        s->setProxy(QNetworkProxy::NoProxy);
+        s->connectToHost(QHostAddress::LocalHost, a.node->port());
+        PeerConnection x(s, true, a.store->secret(), "X", xOnion, Ed25519::generateSeed());
+        int synced = 0;
+        connect(&x, &PeerConnection::received, this, [&synced](const QJsonObject &o) {
+            if (o.value("t").toString() == "sync")
+                synced += int(o.value("m").toArray().size());
+        });
+        QTRY_VERIFY(x.isReady() && a.node->isConnected(xOnion));
+        const QJsonObject everything{{"t", "inv"}, {"ids", QJsonArray()}};
+        for (int i = 0; i < 3; ++i)
+            x.send(everything);
+        QTRY_COMPARE(synced, 3);
+        QTest::qWait(200);
+        QCOMPARE(synced, 3);
+
+        QTest::qWait(2100);
+        x.send(everything);
+        QTRY_COMPARE(synced, 6);
     }
 
     void cannotSendWithoutNetworkOrGroup()
