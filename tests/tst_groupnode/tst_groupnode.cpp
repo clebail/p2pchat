@@ -1971,6 +1971,41 @@ private slots:
             p.nodes.clear();
     }
 
+    // N'importe qui connaissant l'adresse peut ouvrir des connexions sans rien dire : elles ne ferment pas la
+    // porte aux membres (la plus ancienne cède sa place), et finissent fermées
+    void silentConnectionsDoNotLockTheDoor()
+    {
+        Peer &a = peer('a'), &b = peer('b');
+        a.node->createGroup();
+        a.node->setOnline(a.onion);
+        std::vector<std::unique_ptr<QTcpSocket>> silent;
+        for (int i = 0; i < 2 * Switchboard::MaxPending; ++i) {
+            silent.push_back(std::make_unique<QTcpSocket>());
+            silent.back()->setProxy(QNetworkProxy::NoProxy);
+            silent.back()->connectToHost(QHostAddress::LocalHost, a.node->port());
+        }
+        QTRY_VERIFY(std::all_of(silent.cbegin(), silent.cend(), [](const auto &s) {
+            return s->state() == QAbstractSocket::ConnectedState;
+        }));
+        QTest::qWait(50); // toutes acceptées par l'écoute de A
+        QCOMPARE(b.node->join(invitation(a)), GroupNode::JoinResult::Joined);
+        b.node->setOnline(b.onion);
+        QVERIFY2(QTest::qWaitFor([&] { return linked(a, b); }), whyNotLinked(a, b).constData());
+        QTRY_COMPARE(silent.front()->state(), QAbstractSocket::UnconnectedState); // a cédé sa place
+
+        // Muette trop longtemps : fermée, sans attendre d'être poussée dehors
+        Switchboard board;
+        board.setPendingTimeout(200);
+        board.add(a.node.get());
+        QVERIFY(board.listen());
+        QTcpSocket mute;
+        mute.setProxy(QNetworkProxy::NoProxy);
+        mute.connectToHost(QHostAddress::LocalHost, board.port());
+        QTRY_COMPARE(board.pendingCount(), 1);
+        QTRY_COMPARE(mute.state(), QAbstractSocket::UnconnectedState);
+        QCOMPARE(board.pendingCount(), 0);
+    }
+
     void cannotSendWithoutNetworkOrGroup()
     {
         Peer &a = peer('a');

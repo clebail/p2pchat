@@ -322,7 +322,7 @@ private:
 
     QHash<QString, PeerConnection *> m_active;   // onion -> connexion établie
     QHash<QString, PeerConnection *> m_attempts; // onion -> connexion sortante en cours
-    QSet<PeerConnection *> m_pending;            // entrantes avant le hello
+    QList<PeerConnection *> m_pending;           // entrantes avant le hello, de la plus ancienne à la plus récente
     QHash<QString, QString> m_lastError;         // onion -> dernière erreur
     // Déconnexions pas encore annoncées : on laisse au membre un délai de grâce pour revenir
     struct Dropped

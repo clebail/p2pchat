@@ -77,7 +77,7 @@ GroupNode::GroupNode(GroupStore &group, const QString &historyPath, const Timing
 GroupNode::~GroupNode()
 {
     // Les connexions sont nos enfants : pas de signal closed vers un objet à moitié détruit
-    const QList<PeerConnection *> all = m_active.values() + m_attempts.values() + m_pending.values();
+    const QList<PeerConnection *> all = m_active.values() + m_attempts.values() + m_pending;
     for (PeerConnection *c : all)
         c->disconnect(this);
 }
@@ -451,15 +451,18 @@ PeerConnection *GroupNode::createIncoming(QTcpSocket *socket, QObject *parent)
 
 void GroupNode::adoptIncoming(PeerConnection *c)
 {
-    if (!acceptsIncoming() || m_pending.size() >= MaxPending) {
+    if (!acceptsIncoming()) {
         c->close();
         c->deleteLater();
         return;
     }
+    // Borne atteinte : la plus ancienne cède sa place (cf. Switchboard) ; onClosed la supprime
+    while (m_pending.size() >= MaxPending)
+        m_pending.takeFirst()->close();
     c->setParent(this);
     c->setNickname(m_group.nickname());
     wire(c);
-    m_pending.insert(c);
+    m_pending << c;
 }
 
 void GroupNode::connectToMembers()
@@ -518,7 +521,7 @@ void GroupNode::dial(const QString &onion)
 void GroupNode::onClosed(PeerConnection *c, const QString &reason)
 {
     c->deleteLater();
-    m_pending.remove(c);
+    m_pending.removeOne(c);
     const QString attemptKey = m_attempts.key(c);
     if (!attemptKey.isEmpty()) {
         m_attempts.remove(attemptKey);
@@ -571,7 +574,7 @@ void GroupNode::announceDropLater(const QString &onion, const QString &reason)
 
 void GroupNode::setActive(PeerConnection *c)
 {
-    m_pending.remove(c);
+    m_pending.removeOne(c);
     const QString dialed = m_attempts.key(c);
     if (!dialed.isEmpty())
         m_attempts.remove(dialed);
@@ -688,7 +691,7 @@ void GroupNode::broadcast(const QJsonObject &obj, PeerConnection *except, int mi
 
 void GroupNode::closeAll()
 {
-    const QList<PeerConnection *> all = m_active.values() + m_attempts.values() + m_pending.values();
+    const QList<PeerConnection *> all = m_active.values() + m_attempts.values() + m_pending;
     m_active.clear();
     m_attempts.clear();
     m_pending.clear();

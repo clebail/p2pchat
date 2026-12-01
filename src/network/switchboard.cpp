@@ -7,6 +7,7 @@
 #include <QNetworkProxy>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTimer>
 
 Switchboard::Switchboard(QObject *parent) : QObject(parent), m_server(new QTcpServer(this))
 {
@@ -65,21 +66,33 @@ void Switchboard::onNewConnection()
         QPointer<DeviceLink::Host> link = m_linkHost && m_linkHost->isActive() ? m_linkHost : nullptr;
         if (link)
             secrets << link->secrets();
-        if ((nodes.isEmpty() && !link) || m_pending.size() >= MaxPending) {
+        if (nodes.isEmpty() && !link) {
             s->abort();
             s->deleteLater();
             continue;
         }
+        // Borne atteinte : la plus ancienne cède sa place
+        while (m_pending.size() >= MaxPending) {
+            PeerConnection *oldest = m_pending.takeFirst();
+            oldest->disconnect(this);
+            oldest->close();
+            oldest->deleteLater();
+        }
         // Pseudo, adresse et identité sont communs à toutes les conversations (et à la liaison)
         auto *c = nodes.isEmpty() ? link->createIncoming(s, this) : nodes.first()->createIncoming(s, this);
         c->setSecretGroups(secrets);
-        m_pending.insert(c);
+        m_pending << c;
         connect(c, &PeerConnection::closed, this, [this, c] {
-            if (m_pending.remove(c))
+            if (m_pending.removeOne(c))
                 c->deleteLater();
         });
+        // Muette trop longtemps : fermée (rien si elle a disparu, ou si l'écoute a disparu après l'avoir confiée)
+        QTimer::singleShot(m_pendingTimeoutMs, c, [self = QPointer<Switchboard>(this), c] {
+            if (self && self->m_pending.contains(c))
+                c->close();
+        });
         connect(c, &PeerConnection::secretChosen, this, [this, c, nodes, link](int group) {
-            m_pending.remove(c);
+            m_pending.removeOne(c);
             c->disconnect(this);
             GroupNode *node = nodes.value(group);
             if (group == nodes.size() && link) {
