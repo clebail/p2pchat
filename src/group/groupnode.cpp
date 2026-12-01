@@ -174,7 +174,10 @@ bool GroupNode::boundHere(const QJsonObject &record) const
 
 void GroupNode::bind(QJsonObject &record) const
 {
-    Protocol::Message::bindToGroup(record, m_group.identitySeed(), groupId());
+    // Tout juste entré, la gouvernance n'est pas encore arrivée : l'identifiant annoncé par le code d'invitation
+    // (contre lequel la chaîne sera vérifiée) lie déjà nos premiers messages, que les autres refuseraient sans lui
+    const QString g = groupId();
+    Protocol::Message::bindToGroup(record, m_group.identitySeed(), g.isEmpty() ? m_group.expectedGroupId() : g);
 }
 
 GroupNode::Trust GroupNode::verify(const QJsonObject &msg, bool mine) const

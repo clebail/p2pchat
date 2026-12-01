@@ -1039,6 +1039,23 @@ private slots:
         QVERIFY(a.system.contains("message falsifié " + b.nick));
     }
 
+    // Tout juste entré, avant d'avoir reçu la gouvernance : ses messages sont déjà liés à la conversation
+    // (sinon refusés par ceux qui l'ont vu se connecter, cf. GroupStore::noteBound)
+    void firstMessagesAreBoundBeforeGovernance()
+    {
+        Peer &a = peer('a'), &b = peer('b');
+        a.node->createGroup();
+        a.node->setOnline(a.onion);
+        QVERIFY(!a.node->groupId().isEmpty());
+        QCOMPARE(b.node->join(invitation(a)), GroupNode::JoinResult::Joined);
+        b.node->setOnline(b.onion);
+        QVERIFY(b.node->groupId().isEmpty()); // la chaîne n'est pas encore arrivée
+        const QJsonObject sent = b.node->sendMessage("Tout de suite");
+        QCOMPARE(Protocol::Message::groupBinding(sent, b.store->identityKey(), a.node->groupId()),
+                 Protocol::Message::Binding::Bound);
+        QTRY_COMPARE(countId(a.added, Protocol::Message::id(sent)), 1);
+    }
+
     void previousVersionGetsNoEdits()
     {
         Peer &a = peer('a'), &b = peer('b');
