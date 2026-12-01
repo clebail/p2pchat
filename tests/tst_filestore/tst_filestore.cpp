@@ -166,6 +166,10 @@ private slots:
             QCOMPARE(receiver.writeChunk(id, 0, author.readChunk(id, 0)), FileStore::ChunkResult::Unknown);
             QVERIFY(receiver.begin(info));
             QCOMPARE(receiver.received(id).count(true), 0);
+            // Rien de réservé d'avance sur le disque : l'annonce seule ne coûte rien
+            const QStringList parts = filesIn(receiver).filter(".part");
+            QCOMPARE(parts.size(), 1);
+            QCOMPARE(QFileInfo(receiver.dir() + '/' + parts.first()).size(), qint64(0));
             for (int i : {4, 1, 5}) // dans le désordre
                 QCOMPARE(receiver.writeChunk(id, i, author.readChunk(id, i)), FileStore::ChunkResult::Accepted);
             QCOMPARE(receiver.writeChunk(id, 1, author.readChunk(id, 1)), FileStore::ChunkResult::Duplicate);

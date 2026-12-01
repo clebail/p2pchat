@@ -443,8 +443,10 @@ bool FileStore::begin(const FileInfo &info, QString *error)
             *error = tr("plus assez de place sur le disque");
         return false;
     }
+    // Rien de réservé d'avance : chaque morceau, vérifié, est écrit à sa place en arrivant. Sinon, des annonces de
+    // fichiers jamais envoyés (téléchargés sans demander s'ils sont petits) rempliraient le disque pour rien.
     QFile part(l.part());
-    if (!part.open(QIODevice::WriteOnly) || !part.resize(storedSize(l, info))) {
+    if (!part.open(QIODevice::WriteOnly)) {
         if (error)
             *error = tr("création impossible : %1").arg(part.errorString());
         return false;

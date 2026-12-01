@@ -80,7 +80,7 @@ public:
     QStringList complete() const;        // identifiants des fichiers complets
 
     // Réception
-    bool begin(const FileInfo &info, QString *error = nullptr); // prépare le téléchargement (place disque)
+    bool begin(const FileInfo &info, QString *error = nullptr); // prépare le téléchargement (place libre vérifiée, rien de réservé)
     QBitArray received(const QString &id) const;                // morceaux déjà reçus (vide si inconnu)
     enum class ChunkResult { Accepted, Duplicate, Rejected, Completed, Unknown };
     ChunkResult writeChunk(const QString &id, int index, const QByteArray &data);
