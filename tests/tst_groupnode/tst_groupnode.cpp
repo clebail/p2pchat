@@ -1980,15 +1980,15 @@ private slots:
         a.node->createGroup();
         a.node->setOnline(a.onion);
         std::vector<std::unique_ptr<QTcpSocket>> silent;
+        int connected = 0; // une fois chacune : les plus anciennes sont fermées pendant que les autres arrivent
         for (int i = 0; i < 2 * Switchboard::MaxPending; ++i) {
             silent.push_back(std::make_unique<QTcpSocket>());
             silent.back()->setProxy(QNetworkProxy::NoProxy);
+            connect(silent.back().get(), &QTcpSocket::connected, this, [&connected] { ++connected; });
             silent.back()->connectToHost(QHostAddress::LocalHost, a.node->port());
         }
-        QTRY_VERIFY(std::all_of(silent.cbegin(), silent.cend(), [](const auto &s) {
-            return s->state() == QAbstractSocket::ConnectedState;
-        }));
-        QTest::qWait(50); // toutes acceptées par l'écoute de A
+        QTRY_COMPARE(connected, 2 * Switchboard::MaxPending);
+        QTest::qWait(100); // toutes acceptées par l'écoute de A
         QCOMPARE(b.node->join(invitation(a)), GroupNode::JoinResult::Joined);
         b.node->setOnline(b.onion);
         QVERIFY2(QTest::qWaitFor([&] { return linked(a, b); }), whyNotLinked(a, b).constData());
