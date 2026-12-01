@@ -84,24 +84,44 @@ bool unreadable(const QSettings &s, const QString &key)
 
 } // namespace
 
+// Nom complet de la clé (groupe ouvert compris) : celui auquel la valeur chiffrée est liée
+static QString fullName(const QSettings &s, const QString &key)
+{
+    return s.group().isEmpty() ? key : s.group() + '/' + key;
+}
+
 QByteArray GroupStore::readPrivate(const QSettings &s, const QString &key)
 {
     const QVariant v = s.value(key);
     if (!Vault::isSealed(v))
         return v.toByteArray();
     QByteArray plain;
-    if (const Vault *vault = Vault::current(); vault && vault->openValue(v, plain))
+    if (const Vault *vault = Vault::current(); vault && vault->openValue(v, plain, fullName(s, key)))
         return plain;
-    qWarning("GroupStore : %s illisible (coffre fermé ou autre clé)", qPrintable(key));
+    qWarning("GroupStore : %s illisible (coffre fermé, autre clé, ou valeur venue d'ailleurs)", qPrintable(key));
     return {};
 }
 
 void GroupStore::writePrivate(QSettings &s, const QString &key, const QByteArray &value)
 {
     if (const Vault *vault = Vault::current())
-        s.setValue(key, vault->sealValue(value));
+        s.setValue(key, vault->sealValue(value, fullName(s, key)));
     else
         s.setValue(key, value);
+}
+
+void GroupStore::moveValue(QSettings &s, const QString &from, const QString &to)
+{
+    const QVariant v = s.value(from);
+    // Chiffrée : liée à son nom, donc rechiffrée sous le nouveau (sans coffre, illisible : déplacée telle quelle)
+    if (Vault::isSealed(v) && Vault::current()) {
+        QByteArray plain;
+        if (Vault::current()->openValue(v, plain, fullName(s, from)))
+            s.setValue(to, Vault::current()->sealValue(plain, fullName(s, to)));
+    } else {
+        s.setValue(to, v);
+    }
+    s.remove(from);
 }
 
 GroupStore::GroupStore(QSettings &settings, const QString &conversation)
@@ -133,9 +153,10 @@ void GroupStore::sealPrivate(QSettings &settings)
             if (!isValidOnion(onion))
                 continue;
             const QString from = section + '/' + onion, to = onionKey(section, onion);
-            if (!settings.contains(to))
-                settings.setValue(to, settings.value(from)); // chiffré ou non, tel quel : chiffré ci-dessous
-            settings.remove(from);
+            if (settings.contains(to))
+                settings.remove(from);
+            else
+                moveValue(settings, from, to); // en clair : chiffrée ci-dessous
         }
     }
     for (const QString &key : settings.allKeys())
@@ -151,7 +172,7 @@ void GroupStore::migrateLegacy()
 {
     if (!m_settings.contains("contact/secret"))
         return;
-    m_settings.setValue("group/secret", m_settings.value("contact/secret")); // chiffré ou non, tel quel
+    moveValue(m_settings, "contact/secret", "group/secret");
     const QString onion = m_settings.value("contact/onion").toString();
     if (isValidOnion(onion))
         setMembers({{onion, m_settings.value("contact/nick").toString()}});

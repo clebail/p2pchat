@@ -35,6 +35,8 @@ public:
     // Valeur chiffrée (coffre ouvert) ou en clair ; vide si chiffrée et illisible
     static QByteArray readPrivate(const QSettings &settings, const QString &key);
     static void writePrivate(QSettings &settings, const QString &key, const QByteArray &value);
+    // Déplace une valeur sous un autre nom (chiffrée : liée à son nom, donc rechiffrée)
+    static void moveValue(QSettings &settings, const QString &from, const QString &to);
 
     explicit GroupStore(QSettings &settings, const QString &conversation = {});
     QString conversation() const { return m_conversation; }

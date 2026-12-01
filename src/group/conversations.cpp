@@ -22,15 +22,14 @@ bool isValidId(const QString &id)
 void moveKey(QSettings &s, const QString &from, const QString &to)
 {
     if (s.contains(from)) {
-        s.setValue(to, s.value(from));
-        s.remove(from);
+        GroupStore::moveValue(s, from, to);
         return;
     }
     s.beginGroup(from);
     const QStringList keys = s.allKeys();
     s.endGroup();
     for (const QString &k : keys)
-        s.setValue(to + "/" + k, s.value(from + "/" + k));
+        GroupStore::moveValue(s, from + "/" + k, to + "/" + k);
     s.remove(from);
 }
 

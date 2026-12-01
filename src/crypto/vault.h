@@ -13,9 +13,13 @@ class QSettings;
 // (cf. keystore.h) ; une clé par usage en est dérivée (Crypto::deriveKey).
 //
 // Usages : la configuration (secrets, pseudos, membres… cf. GroupStore), rangée sous la forme
-// « sealed:v1:<base64> », et l'historique (cf. history.h). La configuration garde :
+// « sealed:v2:<base64> », et l'historique (cf. history.h). Chaque valeur est liée au nom de sa clé (données
+// authentifiées) : déplacée sous un autre nom, elle n'est plus lisible. Les valeurs « sealed:v1: » d'avant, sans ce
+// lien, sont relues puis rechiffrées à l'ouverture du coffre ; ensuite, plus aucune n'est acceptée. La configuration
+// garde :
 //   vault/enabled  des secrets ont été chiffrés : sans la clé, rien n'est lisible
 //   vault/check    une valeur connue, chiffrée : la clé du trousseau est bien celle de cette configuration
+//   vault/bound    toutes les valeurs sont liées à leur nom (« sealed:v1: » refusées)
 //
 // Le coffre ouvert est commun à tout le programme (current()) ; sans lui, tout reste en clair.
 class Vault
@@ -43,12 +47,15 @@ public:
     // hexadécimaux tirés de la clé, toujours les mêmes pour ce nom
     QString hideName(const QString &name) const;
 
-    // Valeur de la configuration : chiffrée, ou relue
-    QString sealValue(const QByteArray &plain) const;
-    bool openValue(const QVariant &stored, QByteArray &plain) const;
-    static bool isSealed(const QVariant &stored);
+    // Valeur de la configuration, rangée sous le nom de clé name (complet, groupes compris) : chiffrée, ou relue
+    QString sealValue(const QByteArray &plain, const QString &name) const;
+    bool openValue(const QVariant &stored, QByteArray &plain, const QString &name) const;
+    static bool isSealed(const QVariant &stored); // « sealed:v1: » ou « sealed:v2: »
 
 private:
     explicit Vault(const QByteArray &master);
+    void bindLegacyValues(QSettings &settings); // « sealed:v1: » rechiffrées sous leur nom
+
     QByteArray m_master, m_configKey, m_namesKey;
+    bool m_acceptLegacy = false; // « sealed:v1: » encore relues (jusqu'à la fin de la migration)
 };

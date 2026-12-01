@@ -1,6 +1,7 @@
 #include "groupnode.h"
 #include "filestore.h"
 #include "groupstore.h"
+#include "conversations.h"
 #include "crypto.h"
 #include "protocol.h"
 #include "keystore.h"
@@ -228,6 +229,75 @@ private slots:
         bytes[bytes.size() / 2] = char(bytes.at(bytes.size() / 2) ^ 0x01);
         s->setValue("group/secret", sealed.left(prefix) + QString::fromLatin1(bytes.toBase64()));
         QVERIFY(GroupStore(*s).secret().isEmpty());
+    }
+
+    // Une valeur chiffrée est liée au nom de sa clé : recopiée ailleurs, elle n'est plus lisible
+    void valueMovedElsewhereIsRejected()
+    {
+        FakeStore store;
+        auto s = settings();
+        QCOMPARE(open(*s, &store), Vault::Ready);
+        GroupStore(*s, "c1").setSecret("secret c1");
+        GroupStore(*s, "c2").setSecret("secret c2");
+        GroupStore(*s).setNickname("Alice");
+        QVERIFY(s->value("conversations/c1/group/secret").toString().startsWith("sealed:v2:"));
+        s->setValue("conversations/c2/group/secret", s->value("conversations/c1/group/secret"));
+        QVERIFY(GroupStore(*s, "c2").secret().isEmpty());
+        s->setValue("nickname", s->value("conversations/c1/group/secret"));
+        QVERIFY(GroupStore(*s).nickname().isEmpty());
+        QCOMPARE(GroupStore(*s, "c1").secret(), QByteArray("secret c1"));
+    }
+
+    // Valeurs d'avant (« sealed:v1: », sans lien au nom) : rechiffrées à l'ouverture, puis plus acceptées
+    void legacyValuesAreBoundOnOpen()
+    {
+        FakeStore store;
+        store.key = Crypto::randomBytes(32);
+        store.present = true;
+        const QByteArray configKey = Crypto::deriveKey(store.key, "config");
+        auto legacy = [&](const QByteArray &plain) {
+            return QString("sealed:v1:") + QString::fromLatin1(Crypto::seal(configKey, plain).toBase64());
+        };
+        const QString oldSecret = legacy("ancien secret");
+        {
+            auto s = settings();
+            s->setValue("vault/enabled", true);
+            s->setValue("vault/check", legacy("p2pchat-vault"));
+            s->setValue("conversations/c1/group/secret", oldSecret);
+            s->setValue("conversations/c1/group/members", legacy(QString(R"([{"o":"%1.onion","n":"X"}])").arg(QString(56, 'x')).toUtf8()));
+        }
+        auto s = settings();
+        QCOMPARE(open(*s, &store), Vault::Ready);
+        QVERIFY(s->value("vault/bound").toBool());
+        for (const QString &key : {"vault/check", "conversations/c1/group/secret", "conversations/c1/group/members"})
+            QVERIFY2(s->value(key).toString().startsWith("sealed:v2:"), qPrintable(key));
+        QCOMPARE(GroupStore(*s, "c1").secret(), QByteArray("ancien secret"));
+        QCOMPARE(GroupStore(*s, "c1").members().size(), 1);
+
+        // Une ancienne copie remise en place : refusée, et au lancement suivant aussi
+        s->setValue("conversations/c1/group/secret", oldSecret);
+        QVERIFY(GroupStore(*s, "c1").secret().isEmpty());
+        s->sync();
+        Vault::close();
+        auto again = settings();
+        QCOMPARE(open(*again, &store), Vault::Ready);
+        QVERIFY(GroupStore(*again, "c1").secret().isEmpty());
+    }
+
+    // Déplacée par une migration (première conversation, ancien contact) : rechiffrée sous son nouveau nom
+    void migratedValuesStayReadable()
+    {
+        FakeStore store;
+        auto s = settings();
+        QCOMPARE(open(*s, &store), Vault::Ready);
+        GroupStore::writePrivate(*s, "contact/secret", "secret du contact");
+        GroupStore::writePrivate(*s, "group/records", "[]");
+        Conversations conversations(*s, m_dir.filePath(QString("donnees%1").arg(m_counter)));
+        const QString id = conversations.migrate();
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(GroupStore(*s, id).secret(), QByteArray("secret du contact"));
+        QCOMPARE(GroupStore::readPrivate(*s, "conversations/" + id + "/group/records"), QByteArray("[]"));
+        QVERIFY(!s->contains("contact/secret") && !s->contains("group/secret"));
     }
 
     void derivedKeysDiffer()

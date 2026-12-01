@@ -203,7 +203,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 |---|---|
 | `crypto.*` | X25519, Ed25519, HKDF, ChaCha20-Poly1305 (OpenSSL); sealing data at rest |
 | `safetynumber.*` | Safety code between two members |
-| `vault.*` | Data at rest: master key, keys derived per use; configuration values sealed (`sealed:v1:…`, which ones: `GroupStore::isPrivateKey`), onion addresses in key names replaced by `Vault::hideName`, history lines sealed (`~…`, cf. `history.h`); attached files sealed piece by piece (cf. `filestore.h`) |
+| `vault.*` | Data at rest: master key, keys derived per use; configuration values sealed and bound to their key name (`sealed:v2:…`, which ones: `GroupStore::isPrivateKey`; older `sealed:v1:` values are rebound once when the vault opens, then refused), onion addresses in key names replaced by `Vault::hideName`, history lines sealed (`~…`, cf. `history.h`); attached files sealed piece by piece (cf. `filestore.h`) |
 | `keystore.h`, `keystore_unix.cpp`, `keystore_mac.cpp`, `keystore_win.cpp` | System keychain holding the master key: Secret Service (libsecret), Keychain, DPAPI |
 
 **`src/messages/`**: message content
