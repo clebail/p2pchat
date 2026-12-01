@@ -86,15 +86,17 @@ jobs:
       - name: Tests sous sanitizers
         run: tests/run-sanitizers.sh "$PWD/build-asan"
 
+  # Qt 6 de Homebrew, comme indiqué pour compiler sur Mac (qt@5 n'y est plus suivi) ; Qt 5 reste testé sous Linux et
+  # Windows
   macos:
-    name: macOS (Qt 5, clang)
+    name: macOS (Qt 6, clang)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
       - name: Dépendances
         run: |
-          brew install qt@5 openssl@3 hunspell pkgconf
-          echo "$(brew --prefix qt@5)/bin" >> "$GITHUB_PATH"
+          brew install qt openssl@3 hunspell pkgconf
+          echo "$(brew --prefix qt)/bin" >> "$GITHUB_PATH"
       - name: Application
         run: |
           mkdir build && cd build

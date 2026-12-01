@@ -110,7 +110,7 @@ They cover:
 ### Continuous integration
 
 `.github/workflows/ci.yml` (GitHub Actions): on every push and pull request, builds the application and the tests
-on Linux (gcc, with a second pass under sanitizers), macOS (clang, Qt and OpenSSL from Homebrew) and Windows
+on Linux (gcc, Qt 5 and Qt 6, with a second pass under sanitizers), macOS (clang, Qt 6 and OpenSSL from Homebrew) and Windows
 (MSVC, Qt 5.15.2, OpenSSL from vcpkg), then runs `make check`.
 
 ---
