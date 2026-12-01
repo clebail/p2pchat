@@ -7,7 +7,7 @@ CONFIG += c++17
 # (QStringLiteral, u"…") qui contiennent des accents ou des émojis
 win32-msvc*: QMAKE_CXXFLAGS += /utf-8
 # Un dossier par fonctionnalité (cf. DEVELOPMENT.md, « Source layout ») ; les #include restent sans chemin
-CORE_DIRS = crypto files group messages network notifications text app
+CORE_DIRS = crypto files games group messages network notifications text app
 for(dir, CORE_DIRS) {
     INCLUDEPATH += $$PWD/$$dir
     DEPENDPATH += $$PWD/$$dir
@@ -23,6 +23,12 @@ SOURCES += \
     $$PWD/crypto/crypto.cpp \
     $$PWD/messages/edits.cpp \
     $$PWD/files/filestore.cpp \
+    $$PWD/games/dailyboard.cpp \
+    $$PWD/games/gamerecord.cpp \
+    $$PWD/games/haze.cpp \
+    $$PWD/games/hazerules.cpp \
+    $$PWD/games/lettro.cpp \
+    $$PWD/games/lettrowords.cpp \
     $$PWD/group/governance.cpp \
     $$PWD/group/groupnode.cpp \
     $$PWD/group/groupnode_files.cpp \
@@ -55,6 +61,11 @@ HEADERS += \
     $$PWD/crypto/crypto.h \
     $$PWD/messages/edits.h \
     $$PWD/files/filestore.h \
+    $$PWD/games/dailyboard.h \
+    $$PWD/games/gamerecord.h \
+    $$PWD/games/haze.h \
+    $$PWD/games/hazerules.h \
+    $$PWD/games/lettro.h \
     $$PWD/group/governance.h \
     $$PWD/group/groupnode.h \
     $$PWD/group/groupnode_p.h \

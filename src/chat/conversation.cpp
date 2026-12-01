@@ -3,6 +3,9 @@
 #include "attachment.h"
 #include "avatar.h"
 #include "filestore.h"
+#include "gamerecord.h"
+#include "hazerules.h"
+#include "lettro.h"
 #include "mentions.h"
 #include "notifications.h"
 #include "protocol.h"
@@ -10,6 +13,9 @@
 #include <QDateTime>
 #include <QImage>
 #include <QSettings>
+#include <QThread>
+
+#include <utility>
 
 namespace {
 
@@ -44,6 +50,11 @@ Conversation::Conversation(QSettings &settings, const QString &id, const QString
 
 Conversation::~Conversation()
 {
+    for (auto &[game, d] : m_daily)
+        if (d.worker) { // calcul en cours (au plus quelques secondes) : il lit les règles, il ne doit plus nous trouver
+            d.worker->disconnect(this);
+            d.worker->wait();
+        }
     m_node.reset(); // avant la vue et le GroupStore, qu'il utilise
     delete m_view;  // si la fenêtre ne l'a pas déjà supprimée
 }
@@ -100,6 +111,8 @@ void Conversation::connectNode()
     GroupNode *n = m_node.get();
     connect(n, &GroupNode::messageAdded, this, &Conversation::appendMessage);
     connect(n, &GroupNode::messagesReceived, this, &Conversation::onMessagesReceived);
+    connect(n, &GroupNode::gameRecordAdded, this, &Conversation::onGameRecord);
+    connect(n, &GroupNode::stateChanged, this, &Conversation::publishPendingDaily); // réseau prêt ?
     connect(n, &GroupNode::reactionsChanged, this,
             [this](const QString &id) { m_view->setReactions(id, reactionSummary(id)); });
     connect(n, &GroupNode::memberAdded, this, [this](const QString &onion, const QString &nick, bool direct) {
@@ -384,6 +397,285 @@ bool Conversation::notificationsAllowed(bool forMe, qint64 pausedUntil, qint64 n
 void Conversation::appendSystem(const QString &text)
 {
     m_view->addSystem(text);
+}
+
+// ---------------------------------------------------------------- Jeux du jour
+
+namespace {
+
+// État local d'un jeu (cf. GroupStore::gameState) : « <jeu>Started » = « <jour>;<début> » pour le chrono,
+// « <jeu>Pending » = « <jour>;<fini à>;<contenu> » pour un résultat qui attend le réseau,
+// « <jeu>Progress » = « <jour>;<coups> » pour une partie en cours
+QString startedKey(const QString &game)
+{
+    return game + QStringLiteral("Started");
+}
+
+QString progressKey(const QString &game)
+{
+    return game + QStringLiteral("Progress");
+}
+
+QString pendingKey(const QString &game)
+{
+    return game + QStringLiteral("Pending");
+}
+
+std::unique_ptr<Daily::Rules> makeRules(const QString &game, const QString &groupId)
+{
+    if (game == QLatin1String(Haze::GameName))
+        return std::make_unique<Haze::Rules>(groupId);
+    if (game == QLatin1String(Lettro::GameName))
+        return std::make_unique<Lettro::Rules>(groupId);
+    return nullptr;
+}
+
+} // namespace
+
+QStringList Conversation::dailyGames()
+{
+    return {QString::fromLatin1(Haze::GameName), QString::fromLatin1(Lettro::GameName)};
+}
+
+Daily::Board *Conversation::daily(const QString &game)
+{
+    const QString group = m_node->groupId();
+    if (group.isEmpty() || !dailyGames().contains(game))
+        return nullptr;
+    DailyGame &d = m_daily[game];
+    if (!d.board || d.groupId != group) {
+        if (d.worker) { // il lit les règles qu'on va remplacer : on l'attend (au plus quelques secondes)
+            d.worker->disconnect(this);
+            d.worker->wait();
+            d.worker = nullptr;
+        }
+        d.board = std::make_unique<Daily::Board>(makeRules(game, group));
+        d.groupId = group;
+        for (const QJsonObject &r : m_node->gameRecords(game))
+            d.board->add(r);
+    }
+    return d.board.get();
+}
+
+Daily::PlayerOf Conversation::dailyPlayerOf() const
+{
+    const GroupNode *node = m_node.get();
+    return [node](const QString &onion) { return node->playerOf(onion); };
+}
+
+QString Conversation::dailyPlayer() const
+{
+    return m_node->ownPlayer();
+}
+
+void Conversation::onGameRecord(const QJsonObject &record, bool)
+{
+    const QString game = Games::game(record);
+    if (!dailyGames().contains(game))
+        return;
+    const auto it = m_daily.find(game);
+    if (it != m_daily.end() && it->second.board && it->second.groupId == m_node->groupId())
+        it->second.board->add(record);
+    // Chargé, rattrapé ou reçu à l'instant : annoncé à sa date dans la conversation (s'il est valable), tant que son
+    // jour est de ceux qu'on garde (la série)
+    const QDate day = QDate::fromString(Games::round(record), Qt::ISODate);
+    const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+    if (day.isValid() && day <= today && day >= today.addDays(-Daily::StreakDays)) {
+        m_daily[game].announce << record;
+        prepareDaily(game);
+    }
+    emit dailyChanged(game);
+}
+
+bool Conversation::dailyReady(const QString &game)
+{
+    Daily::Board *board = daily(game);
+    if (!board)
+        return false;
+    for (const QDate &day : board->neededDays(Daily::todayUtc(QDateTime::currentMSecsSinceEpoch())))
+        if (!board->rules().ready(day))
+            return false;
+    return true;
+}
+
+void Conversation::prepareDaily(const QString &game)
+{
+    Daily::Board *board = daily(game);
+    DailyGame &d = m_daily[game];
+    if (!board || d.worker)
+        return; // calcul en cours : il reprendra ce qui manque à la fin
+    QList<QDate> missing;
+    for (const QDate &day : board->neededDays(Daily::todayUtc(QDateTime::currentMSecsSinceEpoch())))
+        if (!board->rules().ready(day))
+            missing << day;
+    if (missing.isEmpty()) {
+        announceDaily(game);
+        return;
+    }
+    // Les règles ne sont lues que pour calculer (compute est pur) ; elles vivent tant que nous (cf. ~Conversation)
+    const Daily::Rules *rules = &board->rules();
+    const QString group = d.groupId;
+    auto done = std::make_shared<QList<QPair<QDate, std::any>>>();
+    d.worker = QThread::create([missing, rules, done] {
+        for (const QDate &day : missing)
+            done->append({day, rules->compute(day)});
+    });
+    connect(d.worker, &QThread::finished, d.worker, &QObject::deleteLater);
+    connect(d.worker, &QThread::finished, this, [this, game, done, group] {
+        DailyGame &g = m_daily[game];
+        g.worker = nullptr;
+        if (g.board && g.groupId == group)
+            for (const auto &[day, data] : *done)
+                g.board->rules().install(day, data);
+        prepareDaily(game); // ce qui a pu s'ajouter entre-temps, puis les annonces
+        emit dailyChanged(game);
+    });
+    d.worker->start(QThread::LowPriority);
+}
+
+QString Conversation::dailyAnnouncement(const QString &game, const Daily::Result &r) const
+{
+    const bool me = r.player == dailyPlayer();
+    const QString time = formatDuration(r.score.ms);
+    if (game == QLatin1String(Haze::GameName))
+        return me ? tr("🧩 Vous avez résolu le Haze du jour en %1.").arg(time)
+                  : tr("🧩 %1 a résolu le Haze du jour en %2.").arg(memberNick(r.author), time);
+    if (game == QLatin1String(Lettro::GameName)) {
+        if (!r.score.solved)
+            return me ? tr("🔤 Vous n'avez pas trouvé le Lettro du jour.")
+                      : tr("🔤 %1 n'a pas trouvé le Lettro du jour.").arg(memberNick(r.author));
+        return me ? tr("🔤 Vous avez trouvé le Lettro du jour en %n essai(s).", nullptr, r.score.rank)
+                  : tr("🔤 %1 a trouvé le Lettro du jour en %n essai(s).", nullptr, r.score.rank)
+                        .arg(memberNick(r.author));
+    }
+    return {};
+}
+
+void Conversation::announceDaily(const QString &game)
+{
+    Daily::Board *board = daily(game);
+    DailyGame &d = m_daily[game];
+    if (!board || d.announce.isEmpty())
+        return;
+    const QList<QJsonObject> pending = std::exchange(d.announce, {});
+    for (const QJsonObject &record : pending) {
+        const QDate day = QDate::fromString(Games::round(record), Qt::ISODate);
+        const QString id = Protocol::Message::id(record);
+        if (d.announced.contains(id))
+            continue;
+        if (!board->rules().ready(day)) {
+            d.announce << record; // données pas encore calculées : au prochain passage
+            continue;
+        }
+        for (const Daily::Result &r : board->results(day, dailyPlayerOf())) {
+            if (r.id != id)
+                continue; // pas valable, ou moins bon qu'un autre résultat de la même personne
+            d.announced.insert(id);
+            const QString text = dailyAnnouncement(game, r);
+            if (!text.isEmpty())
+                m_view->addSystem(text, QDateTime::fromMSecsSinceEpoch(r.ts));
+        }
+    }
+}
+
+qint64 Conversation::dailyStartedAt(const QString &game, const QDate &dayUtc) const
+{
+    const QList<QByteArray> parts = m_store->gameState(startedKey(game)).split(';');
+    return parts.size() == 2 && parts[0] == Daily::roundOf(dayUtc).toLatin1() ? parts[1].toLongLong() : 0;
+}
+
+void Conversation::startDaily(const QString &game, const QDate &dayUtc, qint64 nowMs)
+{
+    if (dailyStartedAt(game, dayUtc) == 0) // une partie par jour : celle de la veille est remplacée
+        m_store->setGameState(startedKey(game), Daily::roundOf(dayUtc).toLatin1() + ';' + QByteArray::number(nowMs));
+}
+
+QString Conversation::dailyProgress(const QString &game, const QDate &dayUtc) const
+{
+    const QByteArray state = m_store->gameState(progressKey(game));
+    const QByteArray prefix = Daily::roundOf(dayUtc).toLatin1() + ';';
+    return state.startsWith(prefix) ? QString::fromUtf8(state.mid(prefix.size())) : QString();
+}
+
+void Conversation::setDailyProgress(const QString &game, const QDate &dayUtc, const QString &moves)
+{
+    m_store->setGameState(progressKey(game),
+                          moves.isEmpty() ? QByteArray() : Daily::roundOf(dayUtc).toLatin1() + ';' + moves.toUtf8());
+}
+
+bool Conversation::dailyPending(const QString &game) const
+{
+    return !m_store->gameState(pendingKey(game)).isEmpty();
+}
+
+void Conversation::publishPendingDaily()
+{
+    if (m_node->ownOnion().isEmpty())
+        return;
+    for (const QString &game : dailyGames()) {
+        const QByteArray state = m_store->gameState(pendingKey(game));
+        if (state.isEmpty())
+            continue;
+        const int a = int(state.indexOf(';')), b = int(state.indexOf(';', a + 1));
+        if (a > 0 && b > a) {
+            const QString round = QString::fromLatin1(state.left(a));
+            const qint64 finishedAt = state.mid(a + 1, b - a - 1).toLongLong();
+            const QString payload = QString::fromUtf8(state.mid(b + 1));
+            if (m_node->sendGameRecord(game, round, Daily::ResultKind, payload, finishedAt).isEmpty())
+                continue; // réessayé au prochain changement d'état
+        }
+        m_store->setGameState(pendingKey(game), {}); // publié (ou illisible : abandonné)
+        emit dailyChanged(game);
+    }
+}
+
+bool Conversation::dailyResult(const QString &game, const QDate &dayUtc, QString *payload)
+{
+    // En attente du réseau
+    const QByteArray pending = m_store->gameState(pendingKey(game));
+    if (pending.startsWith(Daily::roundOf(dayUtc).toLatin1() + ';')) {
+        const int b = int(pending.indexOf(';', pending.indexOf(';') + 1));
+        if (b > 0) {
+            *payload = QString::fromUtf8(pending.mid(b + 1));
+            return true;
+        }
+    }
+    Daily::Board *board = daily(game);
+    if (!board)
+        return false;
+    const QString me = dailyPlayer();
+    for (const Daily::Result &r : board->results(dayUtc, dailyPlayerOf())) {
+        if (r.player != me)
+            continue;
+        for (const QJsonObject &record : m_node->gameRecords(game))
+            if (Protocol::Message::id(record) == r.id) {
+                *payload = Games::payload(record);
+                return true;
+            }
+    }
+    return false;
+}
+
+bool Conversation::submitDaily(const QString &game, const QString &payload)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const QString round = Daily::roundOf(Daily::todayUtc(now));
+    if (!m_node->sendGameRecord(game, round, Daily::ResultKind, payload, now).isEmpty())
+        return true;
+    m_store->setGameState(pendingKey(game), round.toLatin1() + ';' + QByteArray::number(now) + ';' + payload.toUtf8());
+    emit dailyChanged(game);
+    return false;
+}
+
+QString Conversation::formatDuration(qint64 ms)
+{
+    const qint64 s = ms / 1000;
+    if (s >= 3600)
+        return QStringLiteral("%1:%2:%3")
+            .arg(s / 3600)
+            .arg((s / 60) % 60, 2, 10, QLatin1Char('0'))
+            .arg(s % 60, 2, 10, QLatin1Char('0'));
+    return QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
 }
 
 // ---------------------------------------------------------------- Messages

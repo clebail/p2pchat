@@ -2,6 +2,7 @@
 #include "groupnode_p.h"
 
 #include "crypto.h"
+#include "gamerecord.h"
 #include "invitation.h"
 #include "peerconnection.h"
 #include "switchboard.h"
@@ -309,6 +310,11 @@ void GroupNode::loadHistory()
                 acceptEdit(row.msg, row.mine, false);
             continue;
         }
+        if (Games::isGame(row.msg)) {
+            if (Games::verify(row.msg, authorKey(row.msg, row.mine)))
+                acceptGameRecord(row.msg, row.mine, false);
+            continue;
+        }
         const Trust trust = row.legacy ? Trust::Unsigned : verify(row.msg, row.mine);
         if (i >= firstShown) {
             addMessage(row.msg, row.mine, trust, false);
@@ -326,6 +332,7 @@ void GroupNode::clearHistory()
     m_store.clear();
     m_reactions.clear();
     m_edits.clear();
+    m_games.clear();
     m_files->clear(); // fichiers reçus et envoyés : effacés avec la conversation
     m_fileInfos.clear();
     m_downloads.clear();
@@ -767,6 +774,8 @@ void GroupNode::sendBatches(PeerConnection *c, const QList<QJsonObject> &message
         toSend.erase(std::remove_if(toSend.begin(), toSend.end(), &Reactions::isReaction), toSend.end());
     if (c->peerVersion() < Edits::Version)
         toSend.erase(std::remove_if(toSend.begin(), toSend.end(), &Edits::isEdit), toSend.end());
+    if (c->peerVersion() < Games::Version)
+        toSend.erase(std::remove_if(toSend.begin(), toSend.end(), &Games::isGame), toSend.end());
     // Déjà envoyé il y a peu sur cette connexion : pas renvoyé (moitié de l'intervalle d'inventaire, pour qu'il
     // reparte au suivant s'il s'est perdu)
     const qint64 t = now(), recent = t - m_timing.syncIntervalMs / 2;
@@ -802,6 +811,11 @@ void GroupNode::receiveSync(PeerConnection *from, const QJsonArray &messages)
         }
         if (Edits::isEdit(m)) {
             if (Edits::verify(m, authorKey(m, mine)) && acceptEdit(m, mine, true))
+                accepted.append(m);
+            continue;
+        }
+        if (Games::isGame(m)) {
+            if (Games::verify(m, authorKey(m, mine)) && acceptGameRecord(m, mine, true))
                 accepted.append(m);
             continue;
         }
@@ -856,6 +870,13 @@ void GroupNode::onReceived(PeerConnection *c, const QJsonObject &o)
             return;
         acceptEdit(o, false, true);
         broadcast(o, c, Edits::Version); // relais, comme les messages
+    } else if (type == "game") {
+        const QString id = Protocol::Message::id(o);
+        if (!Protocol::Message::wellFormed(o, now()) || m_store.contains(id) || !Games::isGame(o)
+            || !Games::verify(o, authorKey(o, false)) || !boundHere(o))
+            return;
+        acceptGameRecord(o, false, true);
+        broadcast(o, c, Games::Version); // relais, comme les messages
     } else if (type == "gov") {
         onGovernance(c, o);
     } else if (type == "gov-secret") {
@@ -1017,13 +1038,79 @@ bool GroupNode::acceptReaction(const QJsonObject &r, bool mine, bool save)
     return true;
 }
 
+// ---------------------------------------------------------------- Jeux
+
+QJsonObject GroupNode::sendGameRecord(const QString &game, const QString &round, const QString &kind,
+                                      const QString &payload, qint64 timestampMs)
+{
+    if (m_ownOnion.isEmpty() || !m_group.inGroup())
+        return {};
+    const qint64 ts = timestampMs > 0 ? qMin(timestampMs, now()) : now();
+    QJsonObject r = Games::create(m_group.identitySeed(), m_ownOnion, game, round, kind, payload, ts);
+    bind(r);
+    if (!Games::verify(r, m_group.identityKey()) || !acceptGameRecord(r, true, true))
+        return {}; // contenu trop long, nom vide…
+    broadcast(r, nullptr, Games::Version); // sans personne en ligne, il partira à la prochaine synchronisation
+    return r;
+}
+
+QList<QJsonObject> GroupNode::gameRecords(const QString &game) const
+{
+    QList<QJsonObject> out;
+    for (const QJsonObject &r : m_games)
+        if (Games::game(r) == game)
+            out << r;
+    return out;
+}
+
+QString GroupNode::playerOf(const QString &onion) const
+{
+    const bool self = !onion.isEmpty() && (onion == m_ownOnion || m_ownAuthors.contains(onion));
+    if (self)
+        return ownPlayer();
+    const QByteArray person = m_group.personOf(onion);
+    return person.isEmpty() ? onion : QString::fromLatin1(person.toHex());
+}
+
+QString GroupNode::ownPlayer() const
+{
+    const QByteArray person = m_group.personKey();
+    if (!person.isEmpty())
+        return QString::fromLatin1(person.toHex());
+    return !m_ownOnion.isEmpty() || m_ownAuthors.isEmpty() ? m_ownOnion : *m_ownAuthors.cbegin();
+}
+
+int GroupNode::playerCount() const
+{
+    QSet<QString> players{ownPlayer()};
+    for (const Member &m : m_group.members())
+        players.insert(playerOf(m.onion));
+    return int(players.size());
+}
+
+bool GroupNode::acceptGameRecord(const QJsonObject &r, bool mine, bool save)
+{
+    const QString id = Protocol::Message::id(r);
+    if (id.isEmpty() || m_store.contains(id))
+        return false;
+    m_store.insert(id, History::stored(r, mine)); // synchronisé comme les messages
+    m_seenIds.insert(id);
+    m_games << History::stored(r, mine);
+    if (mine)
+        m_ownAuthors.insert(r.value("a").toString());
+    if (save)
+        appendToHistoryFile(r, mine);
+    emit gameRecordAdded(r, mine);
+    return true;
+}
+
 // ---------------------------------------------------------------- Modifications et suppressions
 
 bool GroupNode::canEdit(const QString &id) const
 {
     const QJsonObject stored = m_store.value(id);
     if (id.isEmpty() || stored.isEmpty() || Reactions::isReaction(stored) || Edits::isEdit(stored)
-        || (!stored.value("mine").toBool() && !isAdmin()))
+        || Games::isGame(stored) || (!stored.value("mine").toBool() && !isAdmin()))
         return false;
     const auto latest = latestEdit(stored);
     return !latest || !latest->deleted;

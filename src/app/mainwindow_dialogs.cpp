@@ -5,6 +5,9 @@
 #include "chatview.h"
 #include "composer.h"
 #include "crypto.h"
+#include "hazedialog.h"
+#include "hazerules.h"
+#include "lettrodialog.h"
 #include "invitation.h"
 #include "language.h"
 #include "mentioncompleter.h"
@@ -370,6 +373,18 @@ void MainWindow::changeConversationAvatar()
 }
 
 // ---------------------------------------------------------------- Membres et gouvernance
+
+void MainWindow::openDaily(const QString &game)
+{
+    if (!m_shown || !m_shown->daily(game))
+        return;
+    std::unique_ptr<DailyDialog> dialog;
+    if (game == QLatin1String(Haze::GameName))
+        dialog = std::make_unique<HazeDialog>(*m_shown, this);
+    else
+        dialog = std::make_unique<LettroDialog>(*m_shown, this);
+    dialog->exec();
+}
 
 void MainWindow::showMembers()
 {

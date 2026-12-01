@@ -1,5 +1,6 @@
 #pragma once
 #include "chatview.h"
+#include "dailyboard.h"
 #include "groupnode.h"
 #include "groupstore.h"
 #include "invitation.h"
@@ -8,11 +9,14 @@
 #include <QImage>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 
+#include <map>
 #include <memory>
 #include <optional>
 
 class QSettings;
+class QThread;
 
 // Une conversation affichable : son état (GroupStore), son groupe (GroupNode) et sa vue (ChatView).
 // Elle traite elle-même les signaux de son groupe (messages, lignes système, réactions, fichiers) et
@@ -65,6 +69,31 @@ public:
     bool markReadElsewhere(const QStringList &ids);         // lus sur un autre de nos postes ; true : du nouveau
 
     void appendSystem(const QString &text);
+
+    // ---- Jeux du jour (cf. dailyboard.h) : Haze… Indisponibles (nullptr) tant que la conversation n'a pas
+    // d'identifiant (gouvernance pas encore reçue) : la partie du jour en dépend.
+    static QStringList dailyGames(); // jeux connus
+    Daily::Board *daily(const QString &game);
+    Daily::PlayerOf dailyPlayerOf() const;
+    QString dailyPlayer() const; // nous
+    // Données utiles (aujourd'hui, jours de la série) calculées hors du fil de l'interface ; dailyChanged une fois
+    // prêtes. dailyReady : toutes prêtes.
+    void prepareDaily(const QString &game);
+    bool dailyReady(const QString &game);
+    // Chrono : début de notre partie du jour sur ce poste, gardé d'un lancement à l'autre (0 : pas commencée)
+    qint64 dailyStartedAt(const QString &game, const QDate &dayUtc) const;
+    void startDaily(const QString &game, const QDate &dayUtc, qint64 nowMs);
+    // Partie du jour en cours sur ce poste : ses coups (format choisi par le jeu), gardés d'un lancement à l'autre
+    // jusqu'à la fin de la partie ; ceux d'un autre jour sont ignorés. Jamais publiés.
+    QString dailyProgress(const QString &game, const QDate &dayUtc) const;
+    void setDailyProgress(const QString &game, const QDate &dayUtc, const QString &moves); // vide : effacée
+    // Notre résultat du jour (le meilleur), publié ou en attente du réseau : son contenu
+    bool dailyResult(const QString &game, const QDate &dayUtc, QString *payload);
+    // Publie notre résultat du jour ; false : pas de réseau, il partira dès que possible (gardé d'un lancement à
+    // l'autre, avec l'heure où la partie a été finie : il reste valable même publié le lendemain)
+    bool submitDaily(const QString &game, const QString &payload);
+    bool dailyPending(const QString &game) const; // un résultat attend le réseau
+    static QString formatDuration(qint64 ms);              // « 1:42 », « 1:02:05 »
     void setAuthorVerified(const QString &onion, bool verified) { m_view->setAuthorVerified(onion, verified); }
     // Notifications de cette conversation (cf. notifications.h, réglage « ne pas déranger » à part)
     bool notificationsAllowed(bool forMe, qint64 pausedUntil, qint64 nowMs) const;
@@ -87,6 +116,7 @@ signals:
     void linkClicked(const QString &url);
     void openFileRequested(const QString &fileId);
     void saveFileRequested(const QString &fileId);
+    void dailyChanged(const QString &game); // données prêtes, nouveau résultat
 
 private:
     void connectNode();
@@ -101,6 +131,10 @@ private:
     void onMessageEdited(const QString &id); // modifié ou supprimé : la vue (et l'aperçu) suivent
     void rememberName(); // nom affiché tant qu'on est membre, gardé quand on ne l'est plus
     void keepName();
+    void onGameRecord(const QJsonObject &record, bool mine);
+    void announceDaily(const QString &game); // résultats valables, données prêtes : une ligne chacun, à leur date
+    void publishPendingDaily();
+    QString dailyAnnouncement(const QString &game, const Daily::Result &r) const;
 
     QString m_id;
     std::unique_ptr<GroupStore> m_store;
@@ -112,4 +146,13 @@ private:
     QString m_knownName;
     mutable QHash<QString, QImage> m_avatars; // décodés (image nulle : pas d'avatar)
     mutable std::optional<QImage> m_conversationAvatar; // décodé à la première demande
+    struct DailyGame
+    {
+        std::unique_ptr<Daily::Board> board;
+        QString groupId;               // celui du tableau (la conversation peut en changer : groupe rejoint)
+        QThread *worker = nullptr;     // calcul des données en cours
+        QList<QJsonObject> announce;   // résultats à annoncer dans la conversation (données pas encore prêtes)
+        QSet<QString> announced;       // déjà annoncés
+    };
+    std::map<QString, DailyGame> m_daily; // jeu -> état
 };

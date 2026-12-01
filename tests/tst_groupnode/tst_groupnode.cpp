@@ -4,6 +4,7 @@
 #include "devicesync.h"
 #include "groupnode.h"
 #include "edits.h"
+#include "gamerecord.h"
 #include "governance.h"
 #include "invitation.h"
 #include "keystore.h"
@@ -491,6 +492,60 @@ private slots:
         start(a, 'a');
         a.node->loadHistory();
         QVERIFY(a.added.isEmpty());
+    }
+
+    // ---------------------------------------------------------------- Jeux
+
+    // Enregistrements de jeu : relayés, synchronisés avec un absent, relus au redémarrage ; jamais affichés comme
+    // messages ; ni envoyés à une version qui ne les comprend pas, ni acceptés falsifiés
+    void gameRecordsTravelLikeReactions()
+    {
+        mesh();
+        Peer &a = peer('a'), &b = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), a.node->groupId());
+        const QJsonObject r = a.node->sendGameRecord("haze", "2026-12-01", "result", "1234;0,1,2");
+        QVERIFY(!r.isEmpty());
+        const QString id = Protocol::Message::id(r);
+        QTRY_COMPARE(b.node->gameRecords("haze").size(), 1);
+        QTRY_COMPARE(c.node->gameRecords("haze").size(), 1);
+        QCOMPARE(Games::payload(c.node->gameRecords("haze").first()), QString("1234;0,1,2"));
+        QVERIFY(c.node->gameRecords("autre").isEmpty());
+        QCOMPARE(countId(b.added, id), 0); // pas un message
+        QVERIFY(!a.node->canEdit(id));
+        QVERIFY(a.node->sendGameRecord("haze", "", "result", "x").isEmpty()); // manche vide : refusé
+        QVERIFY(a.node->sendGameRecord("haze", "r", "result", QString(Games::MaxPayloadLength + 1, 'x')).isEmpty());
+
+        // Un nouveau membre le reçoit par synchronisation ; une version 18 ne le reçoit pas
+        Peer &d = peer('d'), &e = peer('e');
+        QCOMPARE(d.node->join(invitation(a)), GroupNode::JoinResult::Joined);
+        d.node->setOnline(d.onion);
+        e.node->setAdvertisedVersion(18);
+        QCOMPARE(e.node->join(invitation(a)), GroupNode::JoinResult::Joined);
+        e.node->setOnline(e.onion);
+        QTRY_COMPARE(d.node->gameRecords("haze").size(), 1);
+        QTRY_VERIFY(linked(a, e));
+        QTest::qWait(200);
+        QVERIFY(e.node->gameRecords("haze").isEmpty());
+
+        // Signé par un autre que son auteur annoncé : refusé
+        QJsonObject forged = Games::create(c.store->identitySeed(), b.onion, "haze", "2026-12-01", "result", "1;0",
+                                           QDateTime::currentMSecsSinceEpoch());
+        Protocol::Message::bindToGroup(forged, c.store->identitySeed(), c.node->groupId());
+        c.node->sendTo(a.onion, forged);
+        QTest::qWait(150);
+        QCOMPARE(a.node->gameRecords("haze").size(), 1);
+
+        // Relu au redémarrage
+        start(a, 'a');
+        a.node->loadHistory();
+        a.node->setOnline(a.onion);
+        QCOMPARE(a.node->gameRecords("haze").size(), 1);
+        QVERIFY(a.node->isMine(id));
+        // Un joueur est une personne : sa clé de personne (cf. person.h)
+        QCOMPARE(a.node->playerOf(a.onion), QString::fromLatin1(a.store->personKey().toHex()));
+        QTRY_COMPARE(a.node->playerOf(b.onion), QString::fromLatin1(b.store->personKey().toHex()));
+        QCOMPARE(a.node->playerOf(QString(56, 'z') + ".onion"), QString(56, 'z') + ".onion"); // inconnu : le poste
+        QTRY_COMPARE(a.node->playerCount(), 5);
     }
 
     // ---------------------------------------------------------------- Fichiers
@@ -1495,6 +1550,15 @@ private slots:
         const QString after = Protocol::Message::id(e.node->sendMessage("Depuis le nouveau poste"));
         QTRY_COMPARE(countId(a.added, after), 1);
         QVERIFY(a.node->isFromMe(after));
+
+        // Jeux : nos deux postes sont un seul joueur, chez nous comme chez les autres
+        QCOMPARE(a.node->playerOf(e.onion), a.node->playerOf(a.onion));
+        QCOMPARE(e.node->playerOf(a.onion), e.node->playerOf(e.onion));
+        QCOMPARE(b.node->playerOf(e.onion), b.node->playerOf(a.onion));
+        QVERIFY(b.node->playerOf(b.onion) != b.node->playerOf(a.onion));
+        QCOMPARE(a.node->playerCount(), 2); // A (deux postes) et B
+        QCOMPARE(b.node->playerCount(), 2);
+        QCOMPARE(e.node->playerCount(), 2);
     }
 
     void linkingRefusals()

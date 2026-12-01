@@ -269,7 +269,7 @@ private slots:
         auto s = settings();
         QCOMPARE(open(*s, &store), Vault::Ready);
         QVERIFY(s->value("vault/bound").toBool());
-        for (const QString &key : {"vault/check", "conversations/c1/group/secret", "conversations/c1/group/members"})
+        for (const QString &key : QStringList{"vault/check", "conversations/c1/group/secret", "conversations/c1/group/members"})
             QVERIFY2(s->value(key).toString().startsWith("sealed:v2:"), qPrintable(key));
         QCOMPARE(GroupStore(*s, "c1").secret(), QByteArray("ancien secret"));
         QCOMPARE(GroupStore(*s, "c1").members().size(), 1);

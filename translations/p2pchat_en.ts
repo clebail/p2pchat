@@ -390,6 +390,82 @@
         <source>⚠ La clé d&apos;identité annoncée pour « %1 » par un autre membre était fausse : remplacée par la vraie, vue sur une connexion directe. Les messages reçus avant à ce nom ont pu être falsifiés.</source>
         <translation>⚠ The identity key announced for “%1” by another member was false: replaced by the real one, seen on a direct connection. Messages received earlier under this name may have been forged.</translation>
     </message>
+    <message>
+        <source>🧩 Vous avez résolu le Haze du jour en %1.</source>
+        <translation>🧩 You solved today&apos;s Haze in %1.</translation>
+    </message>
+    <message>
+        <source>🧩 %1 a résolu le Haze du jour en %2.</source>
+        <translation>🧩 %1 solved today&apos;s Haze in %2.</translation>
+    </message>
+    <message>
+        <source>🔤 Vous n&apos;avez pas trouvé le Lettro du jour.</source>
+        <translation>🔤 You did not find today&apos;s Lettro.</translation>
+    </message>
+    <message>
+        <source>🔤 %1 n&apos;a pas trouvé le Lettro du jour.</source>
+        <translation>🔤 %1 did not find today&apos;s Lettro.</translation>
+    </message>
+    <message numerus="yes">
+        <source>🔤 Vous avez trouvé le Lettro du jour en %n essai(s).</source>
+        <translation>
+            <numerusform>🔤 You found today&apos;s Lettro in %n try.</numerusform>
+            <numerusform>🔤 You found today&apos;s Lettro in %n tries.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>🔤 %1 a trouvé le Lettro du jour en %n essai(s).</source>
+        <translation>
+            <numerusform>🔤 %1 found today&apos;s Lettro in %n try.</numerusform>
+            <numerusform>🔤 %1 found today&apos;s Lettro in %n tries.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>DailyDialog</name>
+    <message>
+        <source>Préparation de la partie…</source>
+        <translation>Preparing today&apos;s game…</translation>
+    </message>
+    <message>
+        <source>✔ Réussi : %1</source>
+        <translation>✔ Done: %1</translation>
+    </message>
+    <message>
+        <source>✘ Pas trouvé (%1)</source>
+        <translation>✘ Not found (%1)</translation>
+    </message>
+    <message>
+        <source>publié dès que le réseau sera prêt</source>
+        <translation>published as soon as the network is ready</translation>
+    </message>
+    <message>
+        <source>Personne n&apos;a encore joué aujourd&apos;hui.</source>
+        <translation>Nobody has played today yet.</translation>
+    </message>
+    <message>
+        <source>Aujourd&apos;hui</source>
+        <translation>Today</translation>
+    </message>
+    <message>
+        <source>Vous</source>
+        <translation>You</translation>
+    </message>
+    <message>
+        <source>pas trouvé</source>
+        <translation>not found</translation>
+    </message>
+    <message numerus="yes">
+        <source>🔥 Série collective : %n jour(s)</source>
+        <translation>
+            <numerusform>🔥 Group streak: %n day</numerusform>
+            <numerusform>🔥 Group streak: %n days</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>aujourd&apos;hui : %1/%2 pour la garder</source>
+        <translation>today: %1/%2 to keep it</translation>
+    </message>
 </context>
 <context>
     <name>DeviceLink::Guest</name>
@@ -539,6 +615,21 @@
     </message>
 </context>
 <context>
+    <name>HazeDialog</name>
+    <message>
+        <source>Haze du %1</source>
+        <translation>Haze for %1</translation>
+    </message>
+    <message>
+        <source>Tracez un seul chemin qui passe par toutes les cases, de case voisine en case voisine, en touchant les numéros dans l&apos;ordre : du 1 jusqu&apos;au dernier. Les traits épais sont des murs.</source>
+        <translation>Draw a single path through every cell, from one neighbouring cell to the next, touching the numbers in order: from 1 to the last one. Thick lines are walls.</translation>
+    </message>
+    <message>
+        <source>Recommencer</source>
+        <translation>Start over</translation>
+    </message>
+</context>
+<context>
     <name>HoverBar</name>
     <message>
         <source>Réagir %1</source>
@@ -547,6 +638,40 @@
     <message>
         <source>Répondre</source>
         <translation>Reply</translation>
+    </message>
+</context>
+<context>
+    <name>LettroDialog</name>
+    <message>
+        <source>Lettro du %1</source>
+        <translation>Lettro for %1</translation>
+    </message>
+    <message>
+        <source>Trouvez le mot du jour (5 lettres) en 6 essais au plus. Après chaque essai : en vert, la lettre est bien placée ; en jaune, elle est dans le mot mais ailleurs ; en gris, elle n&apos;y est pas. Accents ignorés.</source>
+        <translation>Find today&apos;s word (5 letters, French) in 6 tries at most. After each try: green, the letter is in the right place; yellow, it is in the word but elsewhere; grey, it is not in the word. Accents are ignored.</translation>
+    </message>
+    <message>
+        <source>%1/%2 · %3</source>
+        <translation>%1/%2 · %3</translation>
+    </message>
+    <message>
+        <source>Le mot : %1</source>
+        <translation>The word: %1</translation>
+    </message>
+</context>
+<context>
+    <name>LettroView</name>
+    <message>
+        <source>Il faut 5 lettres.</source>
+        <translation>5 letters are needed.</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;est pas dans le dictionnaire.</source>
+        <translation>“%1” is not in the dictionary.</translation>
+    </message>
+    <message>
+        <source>Entrée</source>
+        <translation>Enter</translation>
     </message>
 </context>
 <context>
@@ -1691,6 +1816,18 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <source>&lt;p&gt;&lt;b&gt;%1&lt;/b&gt; n&apos;est pas une image, un document ou un média courant : ce peut être un programme, un script ou un raccourci.&lt;/p&gt;&lt;p&gt;L&apos;ouvrir peut exécuter du code sur cet ordinateur, avec vos droits, ou se connecter ailleurs sans passer par Tor. Ne le faites que si vous savez d&apos;où il vient.&lt;/p&gt;</source>
         <translation>&lt;p&gt;&lt;b&gt;%1&lt;/b&gt; is not a common image, document or media file: it may be a program, a script or a shortcut.&lt;/p&gt;&lt;p&gt;Opening it can run code on this computer, with your rights, or connect elsewhere without going through Tor. Only do it if you know where it comes from.&lt;/p&gt;</translation>
     </message>
+    <message>
+        <source>Jeux du jour</source>
+        <translation>Daily games</translation>
+    </message>
+    <message>
+        <source>🧩 Haze, le puzzle du jour</source>
+        <translation>🧩 Haze, the daily puzzle</translation>
+    </message>
+    <message>
+        <source>🔤 Lettro, le mot du jour</source>
+        <translation>🔤 Lettro, the daily word</translation>
+    </message>
 </context>
 <context>
     <name>Notifier</name>
@@ -1807,6 +1944,10 @@ It keeps its conversations, under its own identity, but is no longer synchronize
     <message>
         <source>les postes liés</source>
         <translation>linked devices</translation>
+    </message>
+    <message>
+        <source>les jeux</source>
+        <translation>games</translation>
     </message>
 </context>
 <context>

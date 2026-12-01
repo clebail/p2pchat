@@ -32,7 +32,8 @@ QStringList Protocol::missingFeatures(int peerVersion)
                                                           {13, QT_TRANSLATE_NOOP("Protocol", "les messages modifiés ou supprimés")},
                                                           {14, QT_TRANSLATE_NOOP("Protocol", "les avatars")},
                                                           {15, QT_TRANSLATE_NOOP("Protocol", "l'avatar des conversations")},
-                                                          {16, QT_TRANSLATE_NOOP("Protocol", "les postes liés")}};
+                                                          {16, QT_TRANSLATE_NOOP("Protocol", "les postes liés")},
+                                                          {19, QT_TRANSLATE_NOOP("Protocol", "les jeux")}};
     QStringList missing;
     for (const auto &f : features)
         if (peerVersion < f.first)

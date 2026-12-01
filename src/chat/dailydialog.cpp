@@ -1,0 +1,169 @@
+#include "dailydialog.h"
+
+#include "conversation.h"
+
+#include <QDateTime>
+#include <QDialogButtonBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QTimer>
+#include <QVBoxLayout>
+
+DailyDialog::DailyDialog(Conversation &conversation, const QString &game, const QString &title, const QString &rules,
+                         QWidget *parent)
+    : QDialog(parent), m_conversation(&conversation), m_game(game),
+      m_day(Daily::todayUtc(QDateTime::currentMSecsSinceEpoch()))
+{
+    setWindowTitle(title);
+    m_layout = new QVBoxLayout(this);
+
+    auto *rulesLabel = new QLabel(rules, this);
+    rulesLabel->setWordWrap(true);
+    m_layout->addWidget(rulesLabel);
+
+    m_waiting = new QLabel(tr("Préparation de la partie…"), this);
+    m_waiting->setAlignment(Qt::AlignCenter);
+    m_waiting->setMinimumHeight(240);
+    m_layout->addWidget(m_waiting, 1);
+
+    m_row = new QHBoxLayout;
+    m_chrono = new QLabel(this);
+    QFont big = m_chrono->font();
+    big.setPointSizeF(big.pointSizeF() * 1.3);
+    big.setBold(true);
+    m_chrono->setFont(big);
+    m_row->addWidget(m_chrono, 1);
+    m_layout->addLayout(m_row);
+
+    m_results = new QLabel(this);
+    m_results->setTextFormat(Qt::RichText);
+    m_results->setWordWrap(true);
+    m_layout->addWidget(m_results);
+    m_streak = new QLabel(this);
+    m_streak->setWordWrap(true);
+    m_layout->addWidget(m_streak);
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    m_layout->addWidget(buttons);
+
+    m_timer = new QTimer(this);
+    m_timer->setInterval(250);
+    connect(m_timer, &QTimer::timeout, this, &DailyDialog::tick);
+    connect(&conversation, &Conversation::dailyChanged, this, [this](const QString &changed) {
+        if (changed == m_game)
+            refresh();
+    });
+    conversation.prepareDaily(game);
+}
+
+void DailyDialog::setPlayArea(QWidget *area)
+{
+    m_area = area;
+    m_area->hide();
+    m_layout->insertWidget(m_layout->indexOf(m_waiting) + 1, m_area, 1);
+}
+
+Conversation *DailyDialog::conversation() const
+{
+    return m_conversation;
+}
+
+Daily::Board *DailyDialog::board() const
+{
+    return m_conversation ? m_conversation->daily(m_game) : nullptr;
+}
+
+QString DailyDialog::scoreText(const Daily::Score &score) const
+{
+    return Conversation::formatDuration(score.ms);
+}
+
+void DailyDialog::refresh()
+{
+    if (!m_conversation || !board() || !m_conversation->dailyReady(m_game))
+        return; // dailyChanged nous rappellera
+    if (!m_shown) {
+        m_shown = true;
+        m_waiting->hide();
+        if (m_area)
+            m_area->show();
+        QString payload;
+        if (m_conversation->dailyResult(m_game, m_day, &payload)) { // déjà jouée (ici ou sur un autre de nos postes)
+            m_done = true;
+            showPlayed(payload);
+            showStatus(payload);
+        } else {
+            start();
+            if (m_area)
+                m_area->setFocus();
+            m_conversation->startDaily(m_game, m_day, QDateTime::currentMSecsSinceEpoch());
+            m_timer->start();
+            tick();
+        }
+    }
+    showResults();
+}
+
+void DailyDialog::showStatus(const QString &payload)
+{
+    const std::optional<Daily::Score> score = board()->rules().check(m_day, payload);
+    QString text = !score          ? QString()
+                   : score->solved ? tr("✔ Réussi : %1").arg(scoreText(*score))
+                                   : tr("✘ Pas trouvé (%1)").arg(Conversation::formatDuration(score->ms));
+    if (m_conversation->dailyPending(m_game))
+        text += QStringLiteral(" · ") + tr("publié dès que le réseau sera prêt");
+    m_chrono->setText(text);
+}
+
+void DailyDialog::showResults()
+{
+    Daily::Board *b = board();
+    const Daily::PlayerOf playerOf = m_conversation->dailyPlayerOf();
+    const QList<Daily::Result> results = b->results(m_day, playerOf);
+    if (results.isEmpty()) {
+        m_results->setText(tr("Personne n'a encore joué aujourd'hui."));
+    } else {
+        QString html = QStringLiteral("<b>%1</b><br>").arg(tr("Aujourd'hui"));
+        const QString me = m_conversation->dailyPlayer();
+        for (int i = 0; i < results.size(); ++i) {
+            const Daily::Result &r = results[i];
+            const QString who = r.player == me ? tr("Vous") : m_conversation->memberNick(r.author);
+            const QString score = r.score.solved ? scoreText(r.score) : tr("pas trouvé");
+            html += QStringLiteral("%1. %2 — %3<br>").arg(i + 1).arg(who.toHtmlEscaped(), score.toHtmlEscaped());
+        }
+        m_results->setText(html);
+    }
+    const int players = m_conversation->node().playerCount();
+    const int streak = b->streak(m_day, players, playerOf);
+    const int need = Daily::Board::needed(players);
+    const int solved = int(std::count_if(results.cbegin(), results.cend(),
+                                         [](const Daily::Result &r) { return r.score.solved; }));
+    m_streak->setText(tr("🔥 Série collective : %n jour(s)", nullptr, streak) + QStringLiteral(" · ")
+                      + tr("aujourd'hui : %1/%2 pour la garder").arg(qMin(solved, need)).arg(need));
+}
+
+void DailyDialog::tick()
+{
+    if (!m_conversation || m_done)
+        return;
+    const qint64 started = m_conversation->dailyStartedAt(m_game, m_day);
+    m_chrono->setText(QStringLiteral("⏱ ")
+                      + Conversation::formatDuration(QDateTime::currentMSecsSinceEpoch() - started));
+}
+
+void DailyDialog::finish(const std::function<QString(qint64 ms)> &payloadFor)
+{
+    if (!m_conversation || m_done)
+        return;
+    m_done = true;
+    m_timer->stop();
+    const qint64 ms = qBound<qint64>(1, QDateTime::currentMSecsSinceEpoch()
+                                            - m_conversation->dailyStartedAt(m_game, m_day),
+                                     Daily::MaxResultMs);
+    const QString payload = payloadFor(ms);
+    m_conversation->submitDaily(m_game, payload);
+    m_conversation->setDailyProgress(m_game, m_day, {}); // la partie en cours n'a plus lieu d'être
+    showStatus(payload);
+    showResults();
+}

@@ -530,6 +530,9 @@ void MainWindow::updateStatus()
 
     const bool online = m_node->hasConnections();
     const bool canWrite = m_node->canSend();
+    // Haze : la grille dépend de l'identifiant de la conversation (gouvernance reçue)
+    m_gamesButton->setVisible(!m_shown->isBlank());
+    m_gamesButton->setEnabled(m_group->inGroup() && !m_node->groupId().isEmpty());
     m_input->setEnabled(canWrite);
     m_sendButton->setEnabled(canWrite);
     m_attachButton->setEnabled(canWrite);

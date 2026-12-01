@@ -496,12 +496,12 @@ QString ChatView::excerpt(const QString &text, int maxChars)
     return line.size() <= maxChars ? line : line.left(maxChars - 1) + QChar(0x2026);
 }
 
-void ChatView::addSystem(const QString &text)
+void ChatView::addSystem(const QString &text, const QDateTime &ts)
 {
     ChatEntry e;
     e.kind = ChatEntry::System;
     e.text = text;
-    e.ts = QDateTime::currentDateTime();
+    e.ts = ts.isValid() ? ts : QDateTime::currentDateTime();
     appendEntry(e);
 }
 

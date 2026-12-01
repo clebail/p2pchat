@@ -162,8 +162,11 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 
 | File | Role |
 |---|---|
-| `conversation.*` | A displayable conversation: its group and view, what the window shows of it (name, preview, status, unread, notifications) |
+| `conversation.*` | A displayable conversation: its group and view, what the window shows of it (name, preview, status, unread, notifications), its daily games (data computed off the UI thread, chrono and pending result kept, results announced) |
 | `chatview.*`, `hoverbar.h` | Message list: scrolling, separator, ↓ button, hover bar, GIFs, full-size images |
+| `dailydialog.*` | Dialog shared by daily games: chrono, results, group streak, publishing (or waiting for the network) |
+| `hazeview.*`, `hazedialog.*` | Haze: the grid drawn with the mouse or the keyboard, and its dialog |
+| `lettroview.*`, `lettrodialog.*` | Lettro: the tries grid and the on-screen AZERTY keyboard, and its dialog (tries checked against the French Hunspell dictionary when installed, accents ignored) |
 | `chatmodel.*` | Conversation content: messages, system and presence lines, quotes, reactions, search |
 | `chatdelegate.*` | Drawing the bubbles (quote, image, text, reactions) and their clickable parts |
 | `chatstyle.*` | Colours, sizes, fonts and text layout of the bubbles |
@@ -229,6 +232,16 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | File | Role |
 |---|---|
 | `filestore.*` | Attached files: splitting into pieces, hashes, storage (sealed piece by piece when the vault is open; older plain files sealed in the background), resuming, 30-day cleanup |
+
+**`src/games/`**: games (cf. `GAME_PLATFORM.md`)
+
+| File | Role |
+|---|---|
+| `gamerecord.*` | Game records (`"t":"game"`, protocol 19): signed by their author, bound to the conversation, synchronized and relayed like reactions; the rules belong to each game |
+| `haze.*` | Haze, the daily puzzle: grid drawn from the UTC date and the conversation (own pseudo-random generator, identical on every platform), unique solution, path check |
+| `dailyboard.*` | Daily games (Haze…): rules interface (day data computed off the UI thread, result check), board of published results (best per person, linked devices counting once), group streak |
+| `hazerules.*` | Haze as a daily game: the day's grid, results checked against it |
+| `lettro.*`, `lettrowords.cpp` | Lettro, the daily word: frozen list of 804 common words, the day's word (each conversation goes through the whole list in its own order), letter marks, results checked against the word |
 
 **`src/notifications/`**: notifications
 

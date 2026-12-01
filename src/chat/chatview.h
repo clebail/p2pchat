@@ -33,7 +33,7 @@ public:
     // Avatar d'un auteur (cf. avatar.h) ; image nulle : rond coloré avec son initiale
     void setAvatarProvider(std::function<QImage(const QString &onion)> provider) { m_avatars = std::move(provider); }
     QImage avatarOf(const QString &onion) const { return m_avatars && !onion.isEmpty() ? m_avatars(onion) : QImage(); }
-    void addSystem(const QString &text);
+    void addSystem(const QString &text, const QDateTime &ts = {}); // ts invalide : maintenant (rangée à sa date)
     // « X est en ligne » / « X s'est déconnecté(e) » : fusionné avec la ligne de présence
     // précédente tant qu'aucun autre message ne s'est intercalé (même jour)
     void addPresence(const QString &who, bool online, const QString &reason = {});

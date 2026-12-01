@@ -165,6 +165,32 @@ connections are reopened without waiting for the idle timeout.
   scripts, shortcuts…; the copy is marked as downloaded from the Internet on Windows and macOS); right-click: *Save as…*, *Cancel download*. Files are kept
   for 30 days and erased with the conversation.
 
+### 🎲 Daily games
+
+Two games a day for the whole conversation, from the 🎲 button at the top (✔ in front of those already played
+today). Every member gets the **same game**, computed from the date (UTC) and the conversation: nothing is
+exchanged to play.
+
+- **🧩 Haze, the daily puzzle**: a 6×6 grid with a few numbered cells and sometimes walls. Draw a single path
+  through every cell, from neighbour to neighbour, touching the numbers in order from 1 to the last one. Drag with
+  the mouse (going back over the previous cell erases it, clicking a cell of the path cuts it there), or use the
+  arrow keys and Backspace. Each grid has exactly one solution.
+- **🔤 Lettro, the daily word**: find a 5-letter French word in 6 tries at most. After each try, a letter turns
+  green (right place), yellow (in the word, elsewhere) or grey (not in the word); the on-screen AZERTY keyboard
+  shows what you already know. Accents are ignored (“école” is typed ECOLE). Tries must be French words when a
+  French dictionary is installed (cf. *Dictionaries* in DEVELOPMENT.md). The word is shown once your game is over.
+- **Results**: when you finish, your result is published to the conversation (“🧩 Alice solved today's Haze in
+  1:42”, “🔤 Bob found today's Lettro in 4 tries”, shown at the time it was played, also after a restart) and
+  ranked with the others' (Lettro: fewest tries first, then time). Others only see your score, never your path or
+  your words. Finished without network (Tor not ready yet), it waits and leaves as soon as the network is back,
+  still counting for the day it was played. The chrono starts the first time you open the day's game on a device
+  and keeps running across restarts; an unfinished Lettro keeps its tries too (on that device only, never
+  published). Each member checks every published result against the day's game, so nobody
+  can claim a solution they did not find; the time itself is declared by each player and cannot be checked.
+- **Group streak**, per game: consecutive days on which at least half of the members succeeded. Your linked
+  devices count as one player.
+- Requires every member to run this version (protocol 19); older versions simply don't see the results.
+
 ### Notifications and presence
 
 - **Notifications** (⋮ → *Notifications*, per conversation): all messages, mentions and replies only, or none;

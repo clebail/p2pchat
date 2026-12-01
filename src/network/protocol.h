@@ -28,7 +28,8 @@ QString cleanNick(const QString &nick);
 // 16 : postes liés (une personne, plusieurs postes ; cf. person.h)
 // 17 : messages lus synchronisés entre nos postes (cf. devicesync.h ; sans effet pour les autres membres)
 // 18 : messages, réactions et modifications liés à leur conversation (cf. Message::bindToGroup)
-constexpr int Version = 18;
+// 19 : jeux (enregistrements « game », cf. gamerecord.h)
+constexpr int Version = 19;
 constexpr int GroupBindingVersion = 18;
 constexpr int FilesVersion = 9;
 constexpr int BinaryVersion = 10;

@@ -118,6 +118,17 @@ public:
     // Qui peut modifier ce message : son auteur, et quiconque a été administrateur du groupe
     QStringList editors(const QJsonObject &msg) const;
     QJsonObject storedMessage(const QString &id) const { return m_store.value(id); } // vide : inconnu
+
+    // ---- Jeux (cf. gamerecord.h) : enregistrements signés, synchronisés ; les règles sont celles de chaque jeu
+    // Vide si impossible (pas de groupe, pas de réseau)
+    // timestampMs : quand le coup a été joué (publié plus tard, hors réseau) ; 0 : maintenant
+    QJsonObject sendGameRecord(const QString &game, const QString &round, const QString &kind, const QString &payload,
+                               qint64 timestampMs = 0);
+    QList<QJsonObject> gameRecords(const QString &game) const; // authentiques, dans l'ordre d'arrivée
+    // Un joueur est une personne (postes liés, cf. person.h) : sa clé de personne, sinon l'adresse du poste
+    QString playerOf(const QString &onion) const;
+    QString ownPlayer() const; // nous, même avant que le réseau soit prêt (adresse du poste pas encore connue)
+    int playerCount() const; // personnes de la conversation, nous compris
     void typing();                                       // au plus toutes les Timing::typingSendMs
     void sendTo(const QString &onion, const QJsonObject &obj); // console partagée
 
@@ -196,6 +207,7 @@ signals:
     void messagesReceived(const QList<QJsonObject> &messages, bool catchUp);
     void reactionsChanged(const QString &id);
     void messageEdited(const QString &id); // modifié ou supprimé (cf. latestEdit)
+    void gameRecordAdded(const QJsonObject &record, bool mine); // chargé, reçu ou envoyé
     void memberAdded(const QString &onion, const QString &nick, bool direct); // direct : il s'est connecté à nous
     void presenceChanged(const QString &onion, const QString &nick, bool online, const QString &reason);
     void identityRejected(const QString &onion, const QString &nick); // clé différente de celle connue
@@ -313,6 +325,8 @@ private:
     bool verifyReaction(const QJsonObject &r, bool mine) const;
     // Modifications (cf. edits.h)
     bool acceptEdit(const QJsonObject &r, bool mine, bool save); // false : déjà connue
+    // Jeux (cf. gamerecord.h)
+    bool acceptGameRecord(const QJsonObject &r, bool mine, bool save); // false : déjà connu
 
     GroupStore &m_group;
     QString m_historyPath;
@@ -343,6 +357,8 @@ private:
     History::Store m_store;                       // historique signé : id -> message ou réaction
     Reactions::State m_reactions;
     Edits::State m_edits;
+    QList<QJsonObject> m_games; // enregistrements de jeu, dans l'ordre d'arrivée
+    QSet<QString> m_ownAuthors; // adresses de ce poste dans nos enregistrements (connues avant le réseau)
     QHash<QString, qint64> m_typing;              // onion -> fin de l'indication « écrit… »
     qint64 m_lastTypingSent = 0;
     qint64 m_lastTick = 0;

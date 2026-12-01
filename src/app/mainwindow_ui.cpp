@@ -3,12 +3,16 @@
 #include "appstyle.h"
 #include "chatview.h"
 #include "composer.h"
+#include "conversation.h"
+#include "hazerules.h"
+#include "lettro.h"
 #include "mentioncompleter.h"
 #include "spellchecker.h"
 #include "terminalsession.h"
 #include "terminalsharing.h"
 
 #include <QApplication>
+#include <QDateTime>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -113,6 +117,31 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
     titles->addWidget(m_subtitle);
     top->addLayout(titles, 1);
 
+    // Jeux du jour : ✔ devant ceux déjà joués aujourd'hui
+    m_gamesButton = new QToolButton(topBar);
+    m_gamesButton->setObjectName("menuButton");
+    m_gamesButton->setText(QStringLiteral("🎲"));
+    m_gamesButton->setFixedSize(40, 40);
+    m_gamesButton->setCursor(Qt::PointingHandCursor);
+    m_gamesButton->setToolTip(tr("Jeux du jour"));
+    m_gamesButton->setPopupMode(QToolButton::InstantPopup);
+    auto *games = new QMenu(m_gamesButton);
+    QAction *hazeAct = games->addAction(QString(), this, [this] { openDaily(QString::fromLatin1(Haze::GameName)); });
+    QAction *lettroAct =
+        games->addAction(QString(), this, [this] { openDaily(QString::fromLatin1(Lettro::GameName)); });
+    connect(games, &QMenu::aboutToShow, this, [this, hazeAct, lettroAct] {
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        auto played = [&](const char *game) {
+            QString payload;
+            return m_shown && m_shown->dailyResult(QString::fromLatin1(game), today, &payload);
+        };
+        hazeAct->setText((played(Haze::GameName) ? QStringLiteral("✔ ") : QString())
+                         + tr("🧩 Haze, le puzzle du jour"));
+        lettroAct->setText((played(Lettro::GameName) ? QStringLiteral("✔ ") : QString())
+                           + tr("🔤 Lettro, le mot du jour"));
+    });
+    m_gamesButton->setMenu(games);
+    top->addWidget(m_gamesButton, 0, Qt::AlignTop);
 
     auto *menuButton = new QToolButton(topBar);
     menuButton->setObjectName("menuButton");

@@ -2,11 +2,17 @@
 #include "conversation.h"
 #include "crypto.h"
 #include "filestore.h"
+#include "hazerules.h"
+#include "hazeview.h"
+#include "lettrodialog.h"
+#include "lettroview.h"
+#include "spellchecker.h"
 #include "notifications.h"
 #include "person.h"
 
 #include <QApplication>
 #include <QFile>
+#include <QKeyEvent>
 #include <QNetworkProxy>
 #include <QSettings>
 #include <QSignalSpy>
@@ -448,6 +454,275 @@ private slots:
         emit a.conv->view()->fileRequested(id, ChatView::FileAction::Open);
         QCOMPARE(open.count(), 1);
         QCOMPARE(open.first().first().toString(), id);
+    }
+
+    // ---------------------------------------------------------------- Haze
+
+private:
+    const QString HazeGame = QString::fromLatin1(Haze::GameName);
+
+    // Notre résultat Haze du jour (publié ou en attente) : chemin et chrono
+    bool hazeResult(Conversation &c, const QDate &day, QVector<int> *path, qint64 *ms)
+    {
+        QString payload;
+        return c.dailyResult(HazeGame, day, &payload) && Haze::decodeResult(payload, path, ms);
+    }
+
+private slots:
+
+    // Résolu par B : publié, annoncé chez A et chez B, classé ; un chemin faux n'est ni annoncé ni classé
+    void hazeResultsAreAnnouncedAndRanked()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        QTRY_VERIFY(b.conv->daily(HazeGame)); // identifiant de la conversation reçu
+        QVERIFY(a.conv->daily(HazeGame));
+        QSignalSpy ready(b.conv.get(), &Conversation::dailyChanged);
+        b.conv->prepareDaily(HazeGame);
+        QTRY_VERIFY(b.conv->dailyReady(HazeGame));
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QVector<int> solution = Haze::rulesOf(*b.conv->daily(HazeGame)).puzzle(today).solution;
+
+        QVector<int> wrong = solution;
+        std::swap(wrong[1], wrong[2]);
+        // Publié (le réseau ne juge pas), mais ignoré par chacun
+        QVERIFY(b.conv->submitDaily(HazeGame, Haze::encodeResult(wrong, 1000)));
+        QVERIFY(b.conv->submitDaily(HazeGame, Haze::encodeResult(solution, 83000)));
+        QTRY_VERIFY(hasSystemLine(*a.conv, b.nick + " a résolu le Haze du jour en 1:23"));
+        QTRY_VERIFY(hasSystemLine(*b.conv, "Vous avez résolu le Haze du jour en 1:23"));
+        QVERIFY(!hasSystemLine(*a.conv, "en 0:01"));
+
+        const QList<Daily::Result> results = a.conv->daily(HazeGame)->results(today, a.conv->dailyPlayerOf());
+        QCOMPARE(results.size(), 1);
+        QCOMPARE(results.first().author, b.onion);
+        QVector<int> path;
+        qint64 ms = 0;
+        QVERIFY(hazeResult(*b.conv, today, &path, &ms));
+        QCOMPARE(path, solution);
+        QCOMPARE(ms, qint64(83000));
+        QVERIFY(!hazeResult(*a.conv, today, &path, &ms));
+        // 2 joueurs : une réussite suffit, la série commence aujourd'hui
+        QCOMPARE(a.conv->daily(HazeGame)->streak(today, a.conv->node().playerCount(), a.conv->dailyPlayerOf()), 1);
+        QCOMPARE(Conversation::formatDuration(3725000), QString("1:02:05"));
+    }
+
+    // Le chrono survit à un redémarrage ; un résultat hors réseau attend, puis part avec l'heure où la grille a été
+    // résolue ; les résultats sont annoncés à leur date, y compris relus au démarrage
+    void hazeSurvivesRestartAndOfflineSolving()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        QTRY_VERIFY(b.conv->daily(HazeGame));
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        QCOMPARE(b.conv->dailyStartedAt(HazeGame, today), qint64(0));
+        b.conv->startDaily(HazeGame, today, 12345);
+        b.conv->startDaily(HazeGame, today, 99999); // déjà commencée : le début ne bouge pas
+        QCOMPARE(b.conv->dailyStartedAt(HazeGame, today), qint64(12345));
+        QCOMPARE(b.conv->dailyStartedAt(HazeGame, today.addDays(1)), qint64(0));
+        {
+            Conversation again(*b.settings, QString(16, '1'), m_dir->filePath("b-bis.jsonl"));
+            QCOMPARE(again.dailyStartedAt(HazeGame, today), qint64(12345));
+        }
+
+        // Hors réseau : en attente, retrouvé comme notre résultat, publié au retour du réseau
+        b.conv->prepareDaily(HazeGame);
+        QTRY_VERIFY(b.conv->dailyReady(HazeGame));
+        const QVector<int> solution = Haze::rulesOf(*b.conv->daily(HazeGame)).puzzle(today).solution;
+        b.conv->node().setOffline();
+        QVERIFY(!b.conv->submitDaily(HazeGame, Haze::encodeResult(solution, 61000)));
+        QVERIFY(b.conv->dailyPending(HazeGame));
+        QVector<int> path;
+        qint64 ms = 0;
+        QVERIFY(hazeResult(*b.conv, today, &path, &ms));
+        QCOMPARE(ms, qint64(61000));
+        QVERIFY(a.conv->daily(HazeGame)->results(today, a.conv->dailyPlayerOf()).isEmpty());
+        b.conv->node().setOnline(b.onion);
+        QTRY_VERIFY(!b.conv->dailyPending(HazeGame));
+        QTRY_VERIFY(hasSystemLine(*a.conv, b.nick + " a résolu le Haze du jour en 1:01"));
+        QTRY_COMPARE(a.conv->daily(HazeGame)->results(today, a.conv->dailyPlayerOf()).size(), 1);
+
+        // Redémarrage de A : l'annonce est retrouvée dans la conversation
+        Conversation restarted(*a.settings, QString(16, '1'), m_dir->filePath("a.jsonl"));
+        restarted.loadHistory();
+        QTRY_VERIFY(hasSystemLine(restarted, b.nick + " a résolu le Haze du jour en 1:01"));
+        // Et chez B, avant même que le réseau soit prêt (adresse du poste pas encore connue) : c'est le nôtre
+        Conversation restartedB(*b.settings, QString(16, '1'), m_dir->filePath("b.jsonl"));
+        restartedB.loadHistory();
+        QTRY_VERIFY(hasSystemLine(restartedB, "Vous avez résolu le Haze du jour en 1:01"));
+        QVERIFY(hazeResult(restartedB, today, &path, &ms));
+    }
+
+    // ---------------------------------------------------------------- Lettro
+
+    // B trouve en 2 essais, A ne trouve pas : annoncé chez chacun, classé (la réussite d'abord)
+    void lettroIsAnnouncedAndRanked()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        const QString game = QString::fromLatin1(Lettro::GameName);
+        QTRY_VERIFY(b.conv->daily(game) && a.conv->daily(game));
+        QVERIFY(Conversation::dailyGames().contains(game));
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QString word = static_cast<Lettro::Rules &>(b.conv->daily(game)->rules()).word(today);
+        const QString other = word == "ARBRE" ? "TERRE" : "ARBRE";
+        QVERIFY(b.conv->submitDaily(game, Lettro::encodeResult({other, word}, 30000)));
+        QStringList missed; // six essais manqués (QStringList(6, …) : Qt 6 seulement)
+        for (int i = 0; i < Lettro::MaxGuesses; ++i)
+            missed << other;
+        QVERIFY(a.conv->submitDaily(game, Lettro::encodeResult(missed, 90000)));
+        QTRY_VERIFY(hasSystemLine(*a.conv, b.nick + " a trouvé le Lettro du jour en 2 essai"));
+        QTRY_VERIFY(hasSystemLine(*a.conv, "Vous n'avez pas trouvé le Lettro du jour"));
+        QTRY_VERIFY(hasSystemLine(*b.conv, a.nick + " n'a pas trouvé le Lettro du jour"));
+        QTRY_COMPARE(a.conv->daily(game)->results(today, a.conv->dailyPlayerOf()).size(), 2);
+        const QList<Daily::Result> results = a.conv->daily(game)->results(today, a.conv->dailyPlayerOf());
+        QCOMPARE(results[0].author, b.onion);
+        QCOMPARE(results[0].score.rank, 2);
+        QVERIFY(!results[1].score.solved);
+        // Une réussite sur deux joueurs suffit à la série ; Haze n'en est pas touché
+        QCOMPARE(a.conv->daily(game)->streak(today, 2, a.conv->dailyPlayerOf()), 1);
+        QVERIFY(a.conv->daily(HazeGame)->results(today, a.conv->dailyPlayerOf()).isEmpty());
+    }
+
+    // Fenêtre fermée en pleine partie : les essais sont retrouvés à la réouverture, puis effacés une fois finie
+    void lettroResumesAnUnfinishedGame()
+    {
+        pair();
+        Person &b = person('b');
+        const QString game = QString::fromLatin1(Lettro::GameName);
+        QTRY_VERIFY(b.conv->daily(game));
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QString word = static_cast<Lettro::Rules &>(b.conv->daily(game)->rules()).word(today);
+        const QString other = word == "ARBRE" ? "TERRE" : "ARBRE";
+        auto play = [](LettroView *view, const QString &guess) {
+            for (const QChar c : guess)
+                view->type(c);
+            view->submit();
+        };
+        {
+            LettroDialog dialog(*b.conv);
+            LettroView *view = dialog.findChild<LettroView *>();
+            QVERIFY(view);
+            QTRY_VERIFY(!view->isHidden()); // données du jour prêtes
+            play(view, other);
+            play(view, other);
+            QCOMPARE(view->guesses().size(), 2);
+        }
+        QCOMPARE(b.conv->dailyProgress(game, today), other + ',' + other);
+        QVERIFY(b.conv->dailyProgress(game, today.addDays(1)).isEmpty()); // un autre jour : rien
+        {
+            LettroDialog dialog(*b.conv);
+            LettroView *view = dialog.findChild<LettroView *>();
+            QTRY_VERIFY(!view->isHidden());
+            QCOMPARE(view->guesses(), QStringList({other, other}));
+            play(view, word);
+            QVERIFY(view->finishedGame());
+        }
+        QVERIFY(b.conv->dailyProgress(game, today).isEmpty());
+        QString payload;
+        QVERIFY(b.conv->dailyResult(game, today, &payload));
+        QStringList guesses;
+        qint64 ms = 0;
+        QVERIFY(Lettro::decodeResult(payload, &guesses, &ms));
+        QCOMPARE(guesses, QStringList({other, other, word}));
+
+        // Partie d'hier en cours : ignorée aujourd'hui
+        b.conv->setDailyProgress(game, today.addDays(-1), other);
+        QVERIFY(b.conv->dailyProgress(game, today).isEmpty());
+    }
+
+    // Saisie au clavier : accents ignorés, 5 lettres, mots inconnus refusés, partie finie au mot ou au 6e essai
+    void lettroViewFollowsTheKeyboard()
+    {
+        LettroView view;
+        view.setWord("ECOLE");
+        QStringList refused;
+        view.setValidator([](const QString &g) { return g != "ZZZZZ"; });
+        connect(&view, &LettroView::rejected, this, [&](const QString &r) { refused << r; });
+        QSignalSpy finished(&view, &LettroView::finished);
+        QTest::keyClicks(&view, "arb");
+        QTest::keyClick(&view, Qt::Key_Return);
+        QCOMPARE(refused.size(), 1); // trop court
+        QTest::keyClicks(&view, "rez"); // la 6e lettre est ignorée
+        QCOMPARE(view.current(), QString("ARBRE"));
+        QTest::keyClick(&view, Qt::Key_Return);
+        QCOMPARE(view.guesses(), QStringList({"ARBRE"}));
+        QTest::keyClicks(&view, "zzzzz");
+        QTest::keyClick(&view, Qt::Key_Return);
+        QCOMPARE(refused.size(), 2); // pas dans le dictionnaire
+        for (int i = 0; i < 5; ++i)
+            QTest::keyClick(&view, Qt::Key_Backspace);
+        QVERIFY(view.current().isEmpty());
+        for (const QChar c : QStringLiteral("école")) { // QTest::keyClicks : ASCII seulement
+            QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, QString(c));
+            QApplication::sendEvent(&view, &press);
+        }
+        QTest::keyClick(&view, Qt::Key_Return);
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished.first().first().toBool(), true);
+        QTest::keyClicks(&view, "terre"); // finie : plus rien ne bouge
+        QVERIFY(view.current().isEmpty());
+
+        LettroView lost;
+        lost.setWord("ECOLE");
+        QSignalSpy lostSpy(&lost, &LettroView::finished);
+        for (int i = 0; i < Lettro::MaxGuesses; ++i) {
+            QTest::keyClicks(&lost, "arbre");
+            QTest::keyClick(&lost, Qt::Key_Return);
+        }
+        QCOMPARE(lostSpy.count(), 1);
+        QCOMPARE(lostSpy.first().first().toBool(), false);
+    }
+
+    // Dictionnaire français (s'il est installé) : accents ignorés, mots inventés refusés ; sans lui, tout passe
+    void lettroUsesTheFrenchDictionary()
+    {
+        QVERIFY(LettroDialog::known(nullptr, "ZZZZZ"));
+        const QString dic = SpellChecker::findDictionary("fr");
+        if (!SpellChecker::supported() || dic.isEmpty())
+            QSKIP("pas de dictionnaire français ici");
+        SpellChecker spell;
+        QVERIFY(spell.load(dic));
+        QVERIFY(LettroDialog::known(&spell, "ECOLE")); // « école »
+        QVERIFY(LettroDialog::known(&spell, "CHATS"));
+        QVERIFY(!LettroDialog::known(&spell, "ZQXWV"));
+    }
+
+    // La grille se trace au clavier (comme à la souris : de case voisine en case voisine) ; résolue, elle se fige
+    void hazeViewFollowsThePath()
+    {
+        const Haze::Puzzle puzzle = Haze::generate(7);
+        HazeView view;
+        view.setPuzzle(puzzle);
+        QSignalSpy solved(&view, &HazeView::solved);
+        auto press = [&](int from, int to) {
+            const int d = to - from;
+            QTest::keyClick(&view, d == 1    ? Qt::Key_Right
+                                   : d == -1 ? Qt::Key_Left
+                                   : d > 0   ? Qt::Key_Down
+                                             : Qt::Key_Up);
+        };
+        QTest::keyClick(&view, Qt::Key_Right); // première flèche : départ sur le 1
+        QCOMPARE(view.path(), QVector<int>({puzzle.solution.first()}));
+        for (int i = 1; i < 5; ++i)
+            press(puzzle.solution[i - 1], puzzle.solution[i]);
+        QCOMPARE(view.path().size(), 5);
+        QTest::keyClick(&view, Qt::Key_Backspace);
+        QCOMPARE(view.path().size(), 4);
+        press(puzzle.solution[3], puzzle.solution[2]); // retour sur l'avant-dernière : effacée
+        QCOMPARE(view.path().size(), 3);
+        for (int i = 3; i < puzzle.solution.size(); ++i)
+            press(puzzle.solution[i - 1], puzzle.solution[i]);
+        QCOMPARE(solved.count(), 1);
+        QCOMPARE(view.path(), puzzle.solution);
+        QTest::keyClick(&view, Qt::Key_Backspace); // résolue : plus rien ne bouge
+        QCOMPARE(view.path(), puzzle.solution);
+
+        // Lecture seule : un chemin affiché ne se modifie pas
+        HazeView shown;
+        shown.setPuzzle(puzzle);
+        shown.setReadOnly(true);
+        QTest::keyClick(&shown, Qt::Key_Right);
+        QVERIFY(shown.path().isEmpty());
     }
 };
 

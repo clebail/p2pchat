@@ -179,6 +179,11 @@ public:
     qint64 draftTime() const;
     void setDraft(const QString &text, qint64 timestampMs);
 
+    // État local d'un jeu dans cette conversation (cf. Conversation::startDaily : chrono en cours, résultat pas encore
+    // publié), gardé d'un lancement à l'autre ; vide : rien. name : lettres seulement.
+    QByteArray gameState(const QString &name) const;
+    void setGameState(const QString &name, const QByteArray &value);
+
     // Historique vidé localement : rien d'antérieur n'est affiché ni re-téléchargé
     qint64 clearedBefore() const;
     void setClearedBefore(qint64 ms);
