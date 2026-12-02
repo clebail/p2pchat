@@ -338,6 +338,28 @@ private slots:
         delete raw;
     }
 
+    // Derniers mots (une annonce de départ…) : ils partent même si la connexion est fermée puis supprimée aussitôt,
+    // avant que le système ait tout écrit (sinon, perdus : sous Windows, l'écriture est asynchrone)
+    void lastWordsReachThePeer()
+    {
+        PeerConnection *out = dial(side('a'));
+        QSignalSpy outReady(out, &PeerConnection::ready);
+        QTRY_COMPARE(outReady.count(), 1);
+        QTRY_COMPARE(m_inReady->count(), 1);
+        QSignalSpy received(m_incoming, &PeerConnection::received);
+        const int count = 60; // ~12 Mo : bien plus que ce que le système accepte d'un coup
+        for (int i = 0; i < count; ++i)
+            out->send({{"t", "msg"}, {"i", i}, {"x", QString(200000, 'z')}});
+        out->send({{"t", "bye"}});
+        QVERIFY(out->pendingBytes() > 0);
+        out->close();
+        QCOMPARE(out->pendingBytes(), 0); // plus à nous
+        delete out;
+        QTRY_COMPARE_WITH_TIMEOUT(received.count(), count + 1, 20000);
+        QCOMPARE(received.last().at(0).toJsonObject().value("t").toString(), QString("bye"));
+        QTRY_COMPARE(m_inClosed->count(), 1);
+    }
+
     void rejectsOversizedFrame()
     {
         QTcpSocket *raw = rawSocket();
@@ -399,14 +421,14 @@ private slots:
         const Side a = side('a');
         PeerConnection c(s, true, a.psk, a.nick, a.onion, a.seed);
         QSignalSpy closed(&c, &PeerConnection::closed);
+        QString socketError; // relevée à la fermeture : le socket se supprime ensuite de lui-même
+        connect(&c, &PeerConnection::closed, this,
+                [s, &socketError] { socketError = QStringLiteral("%1 (%2)").arg(int(s->error())).arg(s->errorString()); });
         s->connectToHost(QHostAddress::LocalHost, port);
         QTRY_COMPARE(closed.count(), 1);
         const QString reason = closed.at(0).at(0).toString();
         QVERIFY2(reason.contains("injoignable"),
-                 qPrintable(QStringLiteral("raison : « %1 », erreur du socket : %2 (%3)")
-                                .arg(reason)
-                                .arg(int(s->error()))
-                                .arg(s->errorString())));
+                 qPrintable(QStringLiteral("raison : « %1 », erreur du socket : %2").arg(reason, socketError)));
     }
 };
 

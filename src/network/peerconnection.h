@@ -3,6 +3,7 @@
 
 #include <QJsonObject>
 #include <QObject>
+#include <QPointer>
 #include <QTimer>
 
 class QTcpSocket;
@@ -80,7 +81,9 @@ private:
     bool chooseSecret(int group, int index); // false : échec (connexion fermée)
     void fail(const QString &reason);
 
-    QTcpSocket *m_socket;
+    // Le nôtre tant que la connexion est ouverte ; à la fermeture, il nous survit le temps d'envoyer ce qui reste
+    // (cf. fail) : nul ensuite
+    QPointer<QTcpSocket> m_socket;
     bool m_outgoing;
     QList<QList<QByteArray>> m_groups; // secrets par conversation, du plus récent au plus ancien
     QList<QByteArray> m_psks;          // ceux de la conversation retenue (ou de l'unique)

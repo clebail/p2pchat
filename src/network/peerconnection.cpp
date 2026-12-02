@@ -15,6 +15,7 @@ static const QByteArray HelloContext("p2pchat-hello-v4");
 static const QByteArray TagContext("p2pchat-secret-tag-v1");
 static constexpr int TagBytes = 8;
 static constexpr int MaxSecrets = 4; // le secret actuel et quelques précédents
+static constexpr int LingerMs = 10000; // fermeture : temps laissé au socket pour envoyer ce qui reste
 
 PeerConnection::PeerConnection(QTcpSocket *socket, bool outgoing, const QByteArray &psk, const QString &nickname,
                                const QString &ownOnion, const QByteArray &identitySeed, QObject *parent)
@@ -119,6 +120,8 @@ void PeerConnection::sendHello()
 
 void PeerConnection::onReadyRead()
 {
+    if (!m_socket)
+        return; // fermée
     // Connexion entrante : ses premières données peuvent arriver avant le démarrage différé (constructeur),
     // sous Windows notamment. Sans cela, la clé de l'appelant serait prise pour un message chiffré.
     if (m_state == Connecting && m_socket->state() == QAbstractSocket::ConnectedState)
@@ -271,6 +274,8 @@ void PeerConnection::handleFrame(const QByteArray &frame)
 
 void PeerConnection::sendFrame(const QByteArray &payload)
 {
+    if (!m_socket)
+        return;
     QByteArray header(4, Qt::Uninitialized);
     qToBigEndian<quint32>(quint32(payload.size()), header.data());
     m_socket->write(header + payload);
@@ -303,7 +308,7 @@ void PeerConnection::send(const QJsonObject &obj)
 
 qint64 PeerConnection::pendingBytes() const
 {
-    return m_socket->bytesToWrite();
+    return m_socket ? m_socket->bytesToWrite() : 0;
 }
 
 void PeerConnection::close()
@@ -320,8 +325,18 @@ void PeerConnection::fail(const QString &reason)
     m_handshakeTimer.stop();
     m_pingTimer.stop();
     m_idleTimer.stop();
-    m_socket->disconnect(this);
-    m_socket->flush();
-    m_socket->disconnectFromHost();
+    // Le socket nous survit jusqu'à ce que ses derniers octets (une annonce de départ…) soient partis : détruit avec
+    // nous (supprimés juste après la fermeture), il les abandonnerait, l'écriture n'étant pas finie (Windows
+    // surtout). Rattaché à notre parent pour ne pas fuir s'il ne se déconnecte jamais.
+    QTcpSocket *socket = m_socket;
+    m_socket = nullptr;
+    socket->disconnect(this);
+    socket->setParent(parent());
+    connect(socket, &QAbstractSocket::disconnected, socket, &QObject::deleteLater);
+    QTimer::singleShot(LingerMs, socket, &QObject::deleteLater); // correspondant muet : on n'attend pas plus
+    socket->flush();
+    socket->disconnectFromHost();
+    if (socket->state() == QAbstractSocket::UnconnectedState)
+        socket->deleteLater(); // déjà fermé (ou jamais connecté) : rien à attendre
     emit closed(reason);
 }
