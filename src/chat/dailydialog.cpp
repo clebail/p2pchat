@@ -9,17 +9,17 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
-DailyDialog::DailyDialog(Conversation &conversation, const QString &game, const QString &title, const QString &rules,
-                         QWidget *parent)
+DailyDialog::DailyDialog(Conversation &conversation, const QString &game, QWidget *parent)
     : QDialog(parent), m_conversation(&conversation), m_game(game),
       m_day(Daily::todayUtc(QDateTime::currentMSecsSinceEpoch()))
 {
-    setWindowTitle(title);
     m_layout = new QVBoxLayout(this);
 
-    auto *rulesLabel = new QLabel(rules, this);
-    rulesLabel->setWordWrap(true);
-    m_layout->addWidget(rulesLabel);
+    m_rules = new QLabel(this);
+    m_rules->setTextFormat(Qt::PlainText); // écrit par le paquet : jamais lu comme du HTML
+    m_rules->setWordWrap(true);
+    m_rules->hide();
+    m_layout->addWidget(m_rules);
 
     m_waiting = new QLabel(tr("Préparation de la partie…"), this);
     m_waiting->setAlignment(Qt::AlignCenter);
@@ -62,6 +62,12 @@ void DailyDialog::setPlayArea(QWidget *area)
     m_area = area;
     m_area->hide();
     m_layout->insertWidget(m_layout->indexOf(m_waiting) + 1, m_area, 1);
+}
+
+void DailyDialog::setRules(const QString &rules)
+{
+    m_rules->setText(rules);
+    m_rules->setVisible(!rules.isEmpty());
 }
 
 Conversation *DailyDialog::conversation() const

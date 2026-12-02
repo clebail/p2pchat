@@ -1,0 +1,3 @@
+# Ressources des paquets intégrés : octets figés (leur empreinte est vérifiée par les tests, et les règles des jeux en
+# dépendent), jamais de conversion des fins de ligne (git sous Windows en ferait du CRLF)
+src/apps/packages/** -text

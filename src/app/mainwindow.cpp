@@ -1,5 +1,7 @@
 #include "mainwindow.h"
 
+#include "library.h"
+
 #include "appstyle.h"
 #include "attachment.h"
 #include "chatview.h"
@@ -96,6 +98,11 @@ QString MainWindow::dataDir()
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
     GroupStore(m_settings).ensureIdentity();
+    m_library = new Apps::Library(dataDir() + QStringLiteral("/apps"), this);
+    connect(m_library, &Apps::Library::changed, this, [this] { // installé, remplacé, désinstallé : partout
+        for (const auto &c : m_convs)
+            c->setInstalledApps(m_library->installed());
+    });
 
     // Le secret du groupe, la clé d'identité, les clés Tor et l'historique : lisibles par nous seuls
     constexpr auto OwnerRW = QFile::ReadOwner | QFile::WriteOwner;
@@ -178,6 +185,7 @@ Conversation *MainWindow::openConversation(const QString &id)
         QFile::setPermissions(historyPath, QFile::ReadOwner | QFile::WriteOwner);
     m_convs.push_back(std::make_unique<Conversation>(m_settings, id, historyPath));
     Conversation *c = m_convs.back().get();
+    c->setInstalledApps(m_library->installed()); // avant l'historique : ses parties chargées sont annoncées
 
     // Transport : Tor ; écoute commune à toutes les conversations
     c->node().setDialer([this](const QString &onion) { return dialTor(onion); });

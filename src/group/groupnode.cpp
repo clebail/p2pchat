@@ -310,8 +310,8 @@ void GroupNode::loadHistory()
                 acceptEdit(row.msg, row.mine, false);
             continue;
         }
-        if (Games::isGame(row.msg)) {
-            if (Games::verify(row.msg, authorKey(row.msg, row.mine)))
+        if (Apps::isGame(row.msg)) {
+            if (Apps::verify(row.msg, authorKey(row.msg, row.mine)))
                 acceptGameRecord(row.msg, row.mine, false);
             continue;
         }
@@ -775,8 +775,8 @@ void GroupNode::sendBatches(PeerConnection *c, const QList<QJsonObject> &message
         toSend.erase(std::remove_if(toSend.begin(), toSend.end(), &Reactions::isReaction), toSend.end());
     if (c->peerVersion() < Edits::Version)
         toSend.erase(std::remove_if(toSend.begin(), toSend.end(), &Edits::isEdit), toSend.end());
-    if (c->peerVersion() < Games::Version)
-        toSend.erase(std::remove_if(toSend.begin(), toSend.end(), &Games::isGame), toSend.end());
+    if (c->peerVersion() < Apps::Version)
+        toSend.erase(std::remove_if(toSend.begin(), toSend.end(), &Apps::isGame), toSend.end());
     // Déjà envoyé il y a peu sur cette connexion : pas renvoyé (moitié de l'intervalle d'inventaire, pour qu'il
     // reparte au suivant s'il s'est perdu)
     const qint64 t = now(), recent = t - m_timing.syncIntervalMs / 2;
@@ -815,8 +815,8 @@ void GroupNode::receiveSync(PeerConnection *from, const QJsonArray &messages)
                 accepted.append(m);
             continue;
         }
-        if (Games::isGame(m)) {
-            if (Games::verify(m, authorKey(m, mine)) && acceptGameRecord(m, mine, true))
+        if (Apps::isGame(m)) {
+            if (Apps::verify(m, authorKey(m, mine)) && acceptGameRecord(m, mine, true))
                 accepted.append(m);
             continue;
         }
@@ -873,11 +873,11 @@ void GroupNode::onReceived(PeerConnection *c, const QJsonObject &o)
         broadcast(o, c, Edits::Version); // relais, comme les messages
     } else if (type == "game") {
         const QString id = Protocol::Message::id(o);
-        if (!Protocol::Message::wellFormed(o, now()) || m_store.contains(id) || !Games::isGame(o)
-            || !Games::verify(o, authorKey(o, false)) || !boundHere(o))
+        if (!Protocol::Message::wellFormed(o, now()) || m_store.contains(id) || !Apps::isGame(o)
+            || !Apps::verify(o, authorKey(o, false)) || !boundHere(o))
             return;
         acceptGameRecord(o, false, true);
-        broadcast(o, c, Games::Version); // relais, comme les messages
+        broadcast(o, c, Apps::Version); // relais, comme les messages
     } else if (type == "gov") {
         onGovernance(c, o);
     } else if (type == "gov-secret") {
@@ -1047,11 +1047,11 @@ QJsonObject GroupNode::sendGameRecord(const QString &game, const QString &round,
     if (m_ownOnion.isEmpty() || !m_group.inGroup())
         return {};
     const qint64 ts = timestampMs > 0 ? qMin(timestampMs, now()) : now();
-    QJsonObject r = Games::create(m_group.identitySeed(), m_ownOnion, game, round, kind, payload, ts);
+    QJsonObject r = Apps::create(m_group.identitySeed(), m_ownOnion, game, round, kind, payload, ts);
     bind(r);
-    if (!Games::verify(r, m_group.identityKey()) || !acceptGameRecord(r, true, true))
+    if (!Apps::verify(r, m_group.identityKey()) || !acceptGameRecord(r, true, true))
         return {}; // contenu trop long, nom vide…
-    broadcast(r, nullptr, Games::Version); // sans personne en ligne, il partira à la prochaine synchronisation
+    broadcast(r, nullptr, Apps::Version); // sans personne en ligne, il partira à la prochaine synchronisation
     return r;
 }
 
@@ -1059,7 +1059,7 @@ QList<QJsonObject> GroupNode::gameRecords(const QString &game) const
 {
     QList<QJsonObject> out;
     for (const QJsonObject &r : m_games)
-        if (Games::game(r) == game)
+        if (Apps::game(r) == game)
             out << r;
     return out;
 }
@@ -1112,7 +1112,7 @@ bool GroupNode::canEdit(const QString &id) const
 {
     const QJsonObject stored = m_store.value(id);
     if (id.isEmpty() || stored.isEmpty() || Reactions::isReaction(stored) || Edits::isEdit(stored)
-        || Games::isGame(stored) || (!stored.value("mine").toBool() && !isAdmin()))
+        || Apps::isGame(stored) || (!stored.value("mine").toBool() && !isAdmin()))
         return false;
     const auto latest = latestEdit(stored);
     return !latest || !latest->deleted;

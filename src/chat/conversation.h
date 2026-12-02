@@ -1,10 +1,12 @@
 #pragma once
 #include "chatview.h"
 #include "dailyboard.h"
-#include "gotournament.h"
+#include "apptable.h"
+#include "script.h"
 #include "groupnode.h"
 #include "groupstore.h"
 #include "invitation.h"
+#include "package.h"
 
 #include <QHash>
 #include <QImage>
@@ -16,6 +18,8 @@
 #include <memory>
 #include <optional>
 
+class PackageApp;
+class PackageHost;
 class QSettings;
 class QThread;
 
@@ -49,6 +53,9 @@ public:
     QString subtitleToolTip() const; // état détaillé de chaque membre (HTML)
     QString typingText() const;   // vide si personne n'écrit
     QString memberNick(const QString &onion) const; // « Un membre » si inconnu, « votre autre poste » pour les nôtres
+    // Le nom d'une personne (clé commune à ses postes liés, cf. person.h) parmi les membres, « vous » pour nous ;
+    // vide si elle n'est pas membre (l'auteur d'un jeu, cf. Apps::Package::author)
+    QString personName(const QByteArray &personKey) const;
     QList<Member> otherMembers() const; // les membres, sans nos autres postes (postes liés)
     // Avatar d'un membre (cf. avatar.h), image nulle s'il n'en a pas. Les avatars sont communs à toutes les
     // conversations : forgetAvatar est appelé sur chacune quand l'une en reçoit un nouveau.
@@ -73,8 +80,10 @@ public:
 
     // ---- Jeux du jour (cf. dailyboard.h) : Haze… Indisponibles (nullptr) tant que la conversation n'a pas
     // d'identifiant (gouvernance pas encore reçue) : la partie du jour en dépend.
-    static QStringList dailyGames(); // jeux connus
+    QStringList dailyGames() const;           // intégrés, puis installés
+    static QStringList builtInDailyGames();
     Daily::Board *daily(const QString &game);
+    const Apps::Package *dailyPackage(const QString &game); // celui de ses règles ; nullptr comme daily
     Daily::PlayerOf dailyPlayerOf() const;
     QString dailyPlayer() const; // nous
     // Données utiles (aujourd'hui, jours de la série) calculées hors du fil de l'interface ; dailyChanged une fois
@@ -96,35 +105,19 @@ public:
     bool dailyPending(const QString &game) const; // un résultat attend le réseau
     static QString formatDuration(qint64 ms);              // « 1:42 », « 1:02:05 »
 
-    // ---- Go (cf. gomatch.h) : parties entre deux membres, coup par coup ; les autres les suivent. Chaque action
-    // publie un enregistrement : impossible sans réseau (false, ou identifiant vide).
-    QList<Go::Match> goMatches() const; // les plus récemment actives d'abord
-    Go::Match goMatch(const QString &id) const;
-    QString goPlayerName(const Go::Match &match, const QString &player) const; // « vous », pseudo
-    QString goPlayerName(const Go::Tournament &tournament, const QString &player) const;
-    // Qui défier : les autres personnes de la conversation (joueur, pseudo), une fois chacune
-    QList<QPair<QString, QString>> goOpponents() const;
-    QString challengeGo(const QString &opponentPlayer, int size, Go::Stone ourColor,
-                        int moveDays = Go::DefaultMoveDays); // id de la partie
-    bool answerGo(const QString &id, bool accept); // défi reçu : accepté ou décliné ; le nôtre : retiré (false)
-    bool playGo(const QString &id, int point);     // Go::Pass pour passer
-    bool resignGo(const QString &id);
-    // Décompte (deux passes de suite) : proposer les pierres mortes, accepter la dernière proposition de
-    // l'adversaire, ou reprendre la partie
-    bool proposeGoCount(const QString &id, const QSet<int> &dead);
-    bool agreeGoCount(const QString &id, const QString &proposalId);
-    bool resumeGo(const QString &id);
-    // Délai dépassé (cf. Go::Match::timeoutClaim) : victoire, ou notre décompte resté sans réponse
-    bool claimGoTimeout(const QString &id);
-    // Tournois (cf. gotournament.h) : on en organise un, les membres s'inscrivent, l'organisateur le lance (toutes
-    // les parties commencent) ou l'annule
-    QList<Go::Tournament> goTournaments() const; // les plus récents d'abord
-    Go::Tournament goTournament(const QString &id) const;
-    QString createGoTournament(const QString &name, int size, int moveDays); // id du tournoi
-    bool joinGoTournament(const QString &id, bool join);
-    bool startGoTournament(const QString &id); // les MaxPlayers premiers inscrits
-    bool cancelGoTournament(const QString &id);
-    static QString formatPoints(int halves); // « 3,5 », « 12 »
+    // Les autres personnes de la conversation (joueur, pseudo), une fois chacune : ctx.members des jeux
+    QList<QPair<QString, QString>> otherPlayers() const;
+    // Jeux tout entiers en paquet, servis par l'hôte générique (cf. packageapp.h) : à jouer quand on veut ("kind":
+    // "free" : démineur, Cocoban), parties entre membres ("match" : le go)
+    static QStringList hostedApps(); // paquets intégrés de ces sortes : ceux à jouer quand on veut, puis les autres
+    PackageApp *packageApp(const QString &game) const; // nullptr si ce n'en est pas un
+    // Les jeux installés sur ce poste (cf. Apps::Library) qu'un PackageApp sait héberger : un hôte et une table
+    // chacun ; une autre version remplace l'hôte (la table reste), un jeu désinstallé perd les deux. À donner avant
+    // loadHistory : ses enregistrements chargés sont alors annoncés comme ceux des jeux intégrés
+    // Un jeu du jour installé est servi comme un intégré (daily, fenêtre, annonces) ; ses résultats citent son
+    // empreinte comme ceux des autres jeux installés (cf. packageapp.h), ceux d'une autre version sont écartés
+    void setInstalledApps(const QList<Apps::Package> &packages);
+    static bool canHost(const Apps::Package &package); // les sortes qu'un jeu installé peut avoir
     void setAuthorVerified(const QString &onion, bool verified) { m_view->setAuthorVerified(onion, verified); }
     // Notifications de cette conversation (cf. notifications.h, réglage « ne pas déranger » à part)
     bool notificationsAllowed(bool forMe, qint64 pausedUntil, qint64 nowMs) const;
@@ -148,7 +141,6 @@ signals:
     void openFileRequested(const QString &fileId);
     void saveFileRequested(const QString &fileId);
     void dailyChanged(const QString &game); // données prêtes, nouveau résultat
-    void goChanged(const QString &id);       // partie de go : défi, réponse, coup, abandon
 
 private:
     void connectNode();
@@ -163,29 +155,15 @@ private:
     void onMessageEdited(const QString &id); // modifié ou supprimé : la vue (et l'aperçu) suivent
     void rememberName(); // nom affiché tant qu'on est membre, gardé quand on ne l'est plus
     void keepName();
-    void onGameRecord(const QJsonObject &record, bool mine);
+    // Jeux : une table par jeu (cf. apptable.h), créées avec nous, avant le chargement de l'historique
+    Apps::Table &table(const QString &game) const { return *m_tables.at(game); }
+    void onDailyEvent(const QString &game, Apps::Event event);
+    void dropDaily(const QString &game); // son tableau (calcul en cours attendu), ses annonces
+    QString dailyTag(const QString &game) const; // vide : jeu intégré
+    bool ownDaily(const QString &game, Apps::Event *event) const; // de cette version (empreinte retirée) ?
     void announceDaily(const QString &game); // résultats valables, données prêtes : une ligne chacun, à leur date
     void publishPendingDaily();
     QString dailyAnnouncement(const QString &game, const Daily::Result &r) const;
-    // Parties et tournois de go : conversation_go.cpp
-    bool sendGo(const QString &id, const char *kind, const QString &payload = {}); // faux : pas publié
-    QList<Go::Record> goRecords() const;
-    // Parties et tournois reconstitués une fois, tant que rien ne change (enregistrements, postes liés)
-    struct GoState
-    {
-        quint64 revision = 0, players = 0;
-        bool valid = false;
-        QList<Go::Record> records;
-        QList<Go::Match> matches;
-        QList<Go::Tournament> tournaments;
-        QHash<QString, int> matchAt, tournamentAt; // id -> rang dans la liste
-    };
-    const GoState &goState() const;
-    void announceGo(); // enregistrements arrivés (cf. m_goPending) : une ligne pour ceux qui comptent
-    QString goAnnouncement(const Go::Match &match, const Go::Record &record) const;
-    QString goTournamentAnnouncement(const Go::Tournament &tournament, const Go::Record &record) const;
-    QString goTournamentEnd(const Go::Tournament &tournament) const;
-    QString goName(const QHash<QString, QString> &authorOf, const QString &player) const;
 
     QString m_id;
     std::unique_ptr<GroupStore> m_store;
@@ -202,12 +180,11 @@ private:
         std::unique_ptr<Daily::Board> board;
         QString groupId;               // celui du tableau (la conversation peut en changer : groupe rejoint)
         QThread *worker = nullptr;     // calcul des données en cours
-        QList<QJsonObject> announce;   // résultats à annoncer dans la conversation (données pas encore prêtes)
+        QList<Apps::Event> announce;  // résultats à annoncer dans la conversation (données pas encore prêtes)
         QSet<QString> announced;       // déjà annoncés
     };
     std::map<QString, DailyGame> m_daily; // jeu -> état
-    QList<Go::Record> m_goPending;         // à annoncer (regroupés : au chargement, une partie est rejouée une fois)
-    QSet<QString> m_goAnnounced;
-    mutable GoState m_go;
-    quint64 m_playersRevision = 0; // postes liés ou déliés : les joueurs des enregistrements changent
+    QHash<QString, Apps::Package> m_installedDaily; // jeux du jour installés
+    std::map<QString, std::unique_ptr<Apps::Table>> m_tables; // jeu -> sa table
+    std::map<QString, std::unique_ptr<PackageApp>> m_packageApps; // jeu -> son hôte (après m_tables : détruits avant)
 };

@@ -1,0 +1,91 @@
+#pragma once
+#include <QColor>
+#include <QHash>
+#include <QImage>
+#include <QJsonObject>
+#include <QLineF>
+#include <QPolygonF>
+#include <QList>
+#include <QWidget>
+
+// Le dessin d'un jeu en paquet (cf. GAME_PLATFORM.md, « La scène ») : une scène, simple donnée JSON rendue par le
+// jeu, mise à l'échelle du widget sans déformation et centrée.
+//   {"size": [largeur, hauteur], "background": couleur, "items": [élément, …]}
+//   élément : {"rect": [x, y, l, h], "radius", "fill", "stroke", "width", "text", "textColor", "textSize", "bold"}
+//             {"circle": [cx, cy, r], "fill", "stroke", "width", "gradient": [centre, bord]} (relief : dégradé
+//             radial éclairé d'en haut à gauche)
+//             {"line": [x1, y1, x2, y2], "stroke", "width", "round"}
+//             {"path": [[x, y], …], "stroke", "width", "round"} (trait brisé ; round : bouts et angles arrondis)
+//             {"text": "…", "at": [x, y] (centre), "size", "color", "bold"}
+//             {"image": nom, "rect": [x, y, l, h], "source": [x, y, l, h] (en pixels de l'image, facultatif : toute
+//             l'image)} : une image PNG des ressources du paquet (setAssets), MaxImageSide pixels de côté et
+//             MaxImageBytes au plus, décodée une fois ; un découpage d'une planche de sprites
+//             "id" (rect, circle, image) : l'élément répond aux clics (itemClicked), et au passage du pointeur bouton
+//             enfoncé (itemDragged, une fois par élément), et au clic droit (itemFlagged) ; le dernier dessiné
+//             l'emporte
+//   pour tous : "opacity" (0 à 1), "dash" (trait en pointillés), "hoverOnly" (dessiné seulement sous le pointeur :
+//   la pierre fantôme d'un coup possible)
+// Couleurs : "#rrggbb", "#aarrggbb", ou un nom de la palette de l'application (palette()). Unités logiques : celles
+// de "size".
+// Texte toujours brut. Une scène illisible ou démesurée (plus de MaxItems éléments) n'est pas dessinée.
+// Clavier : keyPressed("Enter" | "Backspace" | "ArrowLeft"… , texte tapé) ; Échap reste à la fenêtre.
+class AppView : public QWidget
+{
+    Q_OBJECT
+public:
+    static constexpr int MaxItems = 5000;
+    static constexpr int MaxImageSide = 1024, MaxImageBytes = 512 * 1024;
+
+    explicit AppView(QWidget *parent = nullptr);
+
+    void setScene(const QJsonObject &scene);
+    void setAssets(const QHash<QString, QByteArray> &assets); // les ressources du paquet (images)
+    QImage image(const QString &name) const; // décodée (nulle : absente, pas un PNG, trop grande)
+    QJsonObject scene() const { return m_scene; }
+    // Centre (en pixels du widget) d'un élément cliquable : pour les tests ; nul s'il n'existe pas
+    QPointF itemCenter(const QString &id) const;
+    static QColor color(const QString &name); // palette, ou "#rrggbb" ; invalide si inconnue
+
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override { return {200, 200}; }
+
+signals:
+    void itemClicked(const QString &id);
+    void itemDragged(const QString &id); // bouton gauche enfoncé, entré sur un autre élément
+    void itemFlagged(const QString &id); // clic droit
+    void keyPressed(const QString &key, const QString &text);
+
+protected:
+    void paintEvent(QPaintEvent *) override;
+    void mousePressEvent(QMouseEvent *e) override;
+    void mouseMoveEvent(QMouseEvent *e) override;
+    void leaveEvent(QEvent *e) override;
+    void keyPressEvent(QKeyEvent *e) override;
+
+private:
+    // Un élément de la scène, lu une fois (setScene) : dessiné et testé aux clics sans relire le JSON
+    struct Item
+    {
+        enum Shape { Rect, Circle, Line, Path, Text, Image } shape = Rect;
+        QRectF rect; // Rect, Image ; Circle : carré englobant ; Text : son centre (taille nulle)
+        QRectF source;          // Image : la partie de l'image (vide : toute)
+        QLineF line;            // Line
+        QPolygonF points;       // Path
+        qreal radius = 0, width = 1, textSize = 0;
+        QColor fill, stroke, textColor, gradientEdge; // gradientEdge valide : dégradé de fill à lui
+        qreal opacity = 1;
+        bool dash = false, hoverOnly = false;
+        QString text, id;
+        bool bold = false, round = false;
+    };
+    QString itemAt(const QPointF &pos) const; // id de l'élément cliquable sous ce point (pixels)
+    QTransform transform() const; // unités logiques -> pixels
+
+    QJsonObject m_scene;
+    QSizeF m_size;
+    QList<Item> m_items;
+    QString m_dragged; // dernier élément passé, bouton enfoncé
+    QString m_hovered; // élément sous le pointeur (cf. hoverOnly)
+    QHash<QString, QByteArray> m_assets;
+    mutable QHash<QString, QImage> m_images; // décodées à la première demande (nulle : refusée)
+};

@@ -1,10 +1,14 @@
 #include "appstyle.h"
 #include "composer.h"
 #include "conversations.h"
+#include "crypto.h"
 #include "groupstore.h"
 #include "mainwindow.h"
+#include "package.h"
 
 #include <QApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -13,8 +17,10 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QPushButton>
 #include <QTimer>
 #include <QToolButton>
+#include <QWidgetAction>
 #include <QtTest>
 
 #include <memory>
@@ -226,6 +232,47 @@ private slots:
         QVERIFY(input && input->text().isEmpty());
         m_window.reset();
         convs.remove(id);
+    }
+
+    // Menu 🎲 : une ligne par jeu installé, après les jeux intégrés (le go compris), refaite à chaque ouverture (sans doublon)
+    void installedAppsInTheGamesMenu()
+    {
+        QMap<QString, QByteArray> files = Apps::Package::filesOf(":/apps/mines");
+        QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+        m.insert("id", "mines-bis");
+        m.insert("name", "Démineur bis");
+        files.insert("manifest.json", QJsonDocument(m).toJson());
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/apps";
+        QVERIFY(QDir().mkpath(dir));
+        QFile f(dir + "/mines-bis.p2papp");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(Apps::Package::pack(files, Ed25519::generateSeed()));
+        f.close();
+        cleanup();
+        init(); // la bibliothèque est lue au démarrage
+
+        QMenu *games = nullptr;
+        for (QToolButton *b : m_window->findChildren<QToolButton *>())
+            if (b->toolTip() == "Jeux")
+                games = b->menu();
+        QVERIFY(games);
+        auto rows = [games] {
+            QStringList out;
+            for (QAction *a : games->actions())
+                if (auto *w = qobject_cast<QWidgetAction *>(a))
+                    if (auto *row = qobject_cast<QPushButton *>(w->defaultWidget()))
+                        out << row->text();
+            return out;
+        };
+        emit games->aboutToShow();
+        emit games->aboutToShow();
+        const QStringList shown = rows();
+        QCOMPARE(shown.filter("Démineur bis").size(), 1);
+        const int bis = int(shown.indexOf(shown.filter("Démineur bis").first()));
+        QVERIFY(bis > int(shown.indexOf(shown.filter("Cocoban").first())));
+        QVERIFY(bis > int(shown.indexOf(shown.filter("Go, défier").first()))); // le go : un jeu intégré
+        QVERIFY(bis < int(shown.indexOf("Applications installées…")));
+        QFile::remove(f.fileName());
     }
 
     void drawnIcons()

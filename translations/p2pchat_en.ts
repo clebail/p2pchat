@@ -2,6 +2,80 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_US" sourcelanguage="fr_FR">
 <context>
+    <name>AppInstallDialog</name>
+    <message>
+        <source>jeu du jour</source>
+        <translation>daily game</translation>
+    </message>
+    <message>
+        <source>parties entre membres</source>
+        <translation>matches between members</translation>
+    </message>
+    <message>
+        <source>à jouer quand on veut</source>
+        <translation>play any time</translation>
+    </message>
+    <message>
+        <source>%1 %2, version %3 (%4)</source>
+        <translation>%1 %2, version %3 (%4)</translation>
+    </message>
+    <message>
+        <source>Auteur : %1 (signature vérifiée)</source>
+        <translation>Author: %1 (signature verified)</translation>
+    </message>
+    <message>
+        <source>Empreinte : %1</source>
+        <translation>Fingerprint: %1</translation>
+    </message>
+    <message>
+        <source>Taille : %1</source>
+        <translation>Size: %1</translation>
+    </message>
+    <message>
+        <source>Attention : la version installée n&apos;a pas le même auteur.</source>
+        <translation>Warning: the installed version has a different author.</translation>
+    </message>
+    <message>
+        <source>Remplacer</source>
+        <translation>Replace</translation>
+    </message>
+    <message>
+        <source>Installer</source>
+        <translation>Install</translation>
+    </message>
+    <message>
+        <source>Cette application est déjà installée, identique.</source>
+        <translation>This app is already installed, identical.</translation>
+    </message>
+    <message>
+        <source>Remplace la version %1 installée (empreinte %2…) : ce qui a été commencé avec elle ne pourra plus servir sur ce poste.</source>
+        <translation>Replaces the installed version %1 (fingerprint %2…): what was started with it can no longer be used on this device.</translation>
+    </message>
+    <message>
+        <source>Installer une application</source>
+        <translation>Install an app</translation>
+    </message>
+    <message>
+        <source>Auteur : inconnu. Il ne fait pas partie de cette conversation : installez cette application seulement si vous savez d&apos;où elle vient.</source>
+        <translation>Author: unknown. They are not part of this conversation: install this app only if you know where it comes from.</translation>
+    </message>
+    <message>
+        <source>Une application tourne dans un bac à sable : elle n&apos;a accès ni au réseau, ni à vos fichiers, ni à vos clés, et ne publie rien dans une conversation sans une action de votre part dans sa fenêtre. Elle est installée pour toutes vos conversations, et se désinstalle depuis 🎲 → Applications installées.</source>
+        <translation>An app runs in a sandbox: it has no access to the network, your files or your keys, and publishes nothing in a conversation without an action of yours in its window. It is installed for all your conversations, and is uninstalled from 🎲 → Installed apps.</translation>
+    </message>
+</context>
+<context>
+    <name>Apps::Library</name>
+    <message>
+        <source>écriture impossible dans %1</source>
+        <translation>cannot write to %1</translation>
+    </message>
+    <message>
+        <source>une application intégrée à P2P Chat porte déjà cet identifiant (« %1 »)</source>
+        <translation>an app built into P2P Chat already has this identifier (“%1”)</translation>
+    </message>
+</context>
+<context>
     <name>Attachment</name>
     <message>
         <source>fichier introuvable</source>
@@ -390,161 +464,6 @@
         <source>⚠ La clé d&apos;identité annoncée pour « %1 » par un autre membre était fausse : remplacée par la vraie, vue sur une connexion directe. Les messages reçus avant à ce nom ont pu être falsifiés.</source>
         <translation>⚠ The identity key announced for “%1” by another member was false: replaced by the real one, seen on a direct connection. Messages received earlier under this name may have been forged.</translation>
     </message>
-    <message>
-        <source>🧩 Vous avez résolu le Haze du jour en %1.</source>
-        <translation>🧩 You solved today&apos;s Haze in %1.</translation>
-    </message>
-    <message>
-        <source>🧩 %1 a résolu le Haze du jour en %2.</source>
-        <translation>🧩 %1 solved today&apos;s Haze in %2.</translation>
-    </message>
-    <message>
-        <source>🔤 Vous n&apos;avez pas trouvé le Lettro du jour.</source>
-        <translation>🔤 You did not find today&apos;s Lettro.</translation>
-    </message>
-    <message>
-        <source>🔤 %1 n&apos;a pas trouvé le Lettro du jour.</source>
-        <translation>🔤 %1 did not find today&apos;s Lettro.</translation>
-    </message>
-    <message numerus="yes">
-        <source>🔤 Vous avez trouvé le Lettro du jour en %n essai(s).</source>
-        <translation>
-            <numerusform>🔤 You found today&apos;s Lettro in %n try.</numerusform>
-            <numerusform>🔤 You found today&apos;s Lettro in %n tries.</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>🔤 %1 a trouvé le Lettro du jour en %n essai(s).</source>
-        <translation>
-            <numerusform>🔤 %1 found today&apos;s Lettro in %n try.</numerusform>
-            <numerusform>🔤 %1 found today&apos;s Lettro in %n tries.</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>⚫ Vous défiez %1 au go (%2).</source>
-        <translation>⚫ You challenge %1 to a game of go (%2).</translation>
-    </message>
-    <message>
-        <source>⚫ %1 vous défie au go (%2).</source>
-        <translation>⚫ %1 challenges you to a game of go (%2).</translation>
-    </message>
-    <message>
-        <source>⚫ %1 défie %2 au go (%3).</source>
-        <translation>⚫ %1 challenges %2 to a game of go (%3).</translation>
-    </message>
-    <message>
-        <source>⚫ La partie de go commence : %1 avec les noirs, %2 avec les blancs.</source>
-        <translation>⚫ The go game begins: %1 (black) against %2 (white).</translation>
-    </message>
-    <message>
-        <source>⚫ Vous retirez votre défi de go.</source>
-        <translation>⚫ You withdraw your go challenge.</translation>
-    </message>
-    <message>
-        <source>⚫ %1 retire son défi de go.</source>
-        <translation>⚫ %1 withdraws their go challenge.</translation>
-    </message>
-    <message>
-        <source>⚫ Vous déclinez le défi de go de %1.</source>
-        <translation>⚫ You decline %1&apos;s go challenge.</translation>
-    </message>
-    <message>
-        <source>⚫ %1 décline votre défi de go.</source>
-        <translation>⚫ %1 declines your go challenge.</translation>
-    </message>
-    <message>
-        <source>⚫ %1 décline le défi de go de %2.</source>
-        <translation>⚫ %1 declines %2&apos;s go challenge.</translation>
-    </message>
-    <message>
-        <source>⚫ Vous abandonnez la partie de go : %1 gagne.</source>
-        <translation>⚫ You resign the go game: %1 wins.</translation>
-    </message>
-    <message>
-        <source>⚫ %1 abandonne la partie de go : vous gagnez.</source>
-        <translation>⚫ %1 resigns the go game: you win.</translation>
-    </message>
-    <message>
-        <source>⚫ %1 abandonne la partie de go : %2 gagne.</source>
-        <translation>⚫ %1 resigns the go game: %2 wins.</translation>
-    </message>
-    <message>
-        <source>⚫ Partie de go entre %1 et %2 : deux passes de suite, place au décompte.</source>
-        <translation>⚫ Go game between %1 and %2: two passes in a row, time to count.</translation>
-    </message>
-    <message>
-        <source>⚫ %1, ⚪ %2</source>
-        <translation>⚫ %1, ⚪ %2</translation>
-    </message>
-    <message>
-        <source>⚫ Partie de go finie : vous gagnez de %1 points (%2).</source>
-        <translation>⚫ Go game over: you win by %1 points (%2).</translation>
-    </message>
-    <message>
-        <source>⚫ Partie de go finie : %1 gagne de %2 points (%3).</source>
-        <translation>⚫ Go game over: %1 wins by %2 points (%3).</translation>
-    </message>
-    <message>
-        <source>⚫ Partie de go finie : %1 gagne contre %2 de %3 points (%4).</source>
-        <translation>⚫ Go game over: %1 beats %2 by %3 points (%4).</translation>
-    </message>
-    <message>
-        <source>⚫ Vous reprenez la partie de go : pas d&apos;accord sur le décompte.</source>
-        <translation>⚫ You resume the go game: no agreement on the count.</translation>
-    </message>
-    <message>
-        <source>⚫ %1 reprend la partie de go : pas d&apos;accord sur le décompte.</source>
-        <translation>⚫ %1 resumes the go game: no agreement on the count.</translation>
-    </message>
-    <message>
-        <source>⚫ Délai dépassé : vous perdez la partie de go contre %1.</source>
-        <translation>⚫ Time limit exceeded: you lose the go game against %1.</translation>
-    </message>
-    <message>
-        <source>⚫ Délai dépassé : %1 n&apos;a pas joué à temps, vous gagnez la partie de go.</source>
-        <translation>⚫ Time limit exceeded: %1 did not play in time, you win the go game.</translation>
-    </message>
-    <message>
-        <source>⚫ Délai dépassé : %1 n&apos;a pas joué à temps, %2 gagne la partie de go.</source>
-        <translation>⚫ Time limit exceeded: %1 did not play in time, %2 wins the go game.</translation>
-    </message>
-    <message>
-        <source>⚫ Vous organisez le tournoi de go « %1 » (%2) : les membres peuvent s&apos;inscrire depuis 🎲.</source>
-        <translation>⚫ You are organizing the go tournament “%1” (%2): members can sign up from 🎲.</translation>
-    </message>
-    <message>
-        <source>⚫ %1 organise le tournoi de go « %2 » (%3) : inscrivez-vous depuis 🎲.</source>
-        <translation>⚫ %1 is organizing the go tournament “%2” (%3): sign up from 🎲.</translation>
-    </message>
-    <message>
-        <source>⚫ Le tournoi de go « %1 » commence : %2 joueurs, %3 parties, toutes en même temps.</source>
-        <translation>⚫ The go tournament “%1” begins: %2 players, %3 games, all at the same time.</translation>
-    </message>
-    <message>
-        <source>⚫ Le tournoi de go « %1 » est annulé.</source>
-        <translation>⚫ The go tournament “%1” is cancelled.</translation>
-    </message>
-    <message numerus="yes">
-        <source>⚫ Tournoi de go « %1 » fini : vous le gagnez, avec %n victoire(s) !</source>
-        <translation>
-            <numerusform>⚫ Go tournament “%1” is over: you win it, with %n win!</numerusform>
-            <numerusform>⚫ Go tournament “%1” is over: you win it, with %n wins!</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>⚫ Tournoi de go « %1 » fini : %2 le gagne, avec %n victoire(s).</source>
-        <translation>
-            <numerusform>⚫ Go tournament “%1” is over: %2 wins it, with %n win.</numerusform>
-            <numerusform>⚫ Go tournament “%1” is over: %2 wins it, with %n wins.</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>⚫ Tournoi de go « %1 » fini : ex æquo entre %2, avec %n victoire(s).</source>
-        <translation>
-            <numerusform>⚫ Go tournament “%1” is over: a tie between %2, with %n win each.</numerusform>
-            <numerusform>⚫ Go tournament “%1” is over: a tie between %2, with %n wins each.</numerusform>
-        </translation>
-    </message>
 </context>
 <context>
     <name>DailyDialog</name>
@@ -705,386 +624,6 @@
     </message>
 </context>
 <context>
-    <name>GoDialog</name>
-    <message>
-        <source>Go</source>
-        <translation>Go</translation>
-    </message>
-    <message>
-        <source>Nouveau défi…</source>
-        <translation>New challenge…</translation>
-    </message>
-    <message>
-        <source>Accepter</source>
-        <translation>Accept</translation>
-    </message>
-    <message>
-        <source>Passer</source>
-        <translation>Pass</translation>
-    </message>
-    <message>
-        <source>Abandonner</source>
-        <translation>Resign</translation>
-    </message>
-    <message>
-        <source>Abandonner cette partie ? Votre adversaire gagne.</source>
-        <translation>Resign this game? Your opponent wins.</translation>
-    </message>
-    <message>
-        <source>défi reçu</source>
-        <translation>challenge received</translation>
-    </message>
-    <message>
-        <source>en attente de réponse</source>
-        <translation>waiting for an answer</translation>
-    </message>
-    <message>
-        <source>décliné</source>
-        <translation>declined</translation>
-    </message>
-    <message>
-        <source>à vous de jouer</source>
-        <translation>your move</translation>
-    </message>
-    <message>
-        <source>coup %1</source>
-        <translation>move %1</translation>
-    </message>
-    <message>
-        <source>décompte</source>
-        <translation>counting</translation>
-    </message>
-    <message>
-        <source>gagnée</source>
-        <translation>won</translation>
-    </message>
-    <message>
-        <source>perdue</source>
-        <translation>lost</translation>
-    </message>
-    <message>
-        <source>finie</source>
-        <translation>over</translation>
-    </message>
-    <message>
-        <source>%1 vous défie : vous auriez les %2.</source>
-        <translation>%1 challenges you: you would play %2.</translation>
-    </message>
-    <message>
-        <source>noirs (vous commencez)</source>
-        <translation>black (you start)</translation>
-    </message>
-    <message>
-        <source>blancs</source>
-        <translation>white</translation>
-    </message>
-    <message>
-        <source>En attente de la réponse de %1.</source>
-        <translation>Waiting for %1&apos;s answer.</translation>
-    </message>
-    <message>
-        <source>Défi décliné ou retiré.</source>
-        <translation>Challenge declined or withdrawn.</translation>
-    </message>
-    <message>
-        <source>À vous de jouer.</source>
-        <translation>Your move.</translation>
-    </message>
-    <message>
-        <source>Au tour de %1.</source>
-        <translation>%1&apos;s move.</translation>
-    </message>
-    <message>
-        <source>Vous abandonnez : %1 gagne.</source>
-        <translation>You resign: %1 wins.</translation>
-    </message>
-    <message>
-        <source>%1 abandonne : vous gagnez.</source>
-        <translation>%1 resigns: you win.</translation>
-    </message>
-    <message>
-        <source>%1 abandonne : %2 gagne.</source>
-        <translation>%1 resigns: %2 wins.</translation>
-    </message>
-    <message>
-        <source>Retirer le défi</source>
-        <translation>Withdraw the challenge</translation>
-    </message>
-    <message>
-        <source>Décliner</source>
-        <translation>Decline</translation>
-    </message>
-    <message>
-        <source>&lt;b&gt;⚫ %1&lt;/b&gt; contre &lt;b&gt;⚪ %2&lt;/b&gt; · %3×%3</source>
-        <translation>&lt;b&gt;⚫ %1&lt;/b&gt; against &lt;b&gt;⚪ %2&lt;/b&gt; · %3×%3</translation>
-    </message>
-    <message>
-        <source>Impossible pour l&apos;instant : réseau pas prêt, ou coup plus permis.</source>
-        <translation>Not possible right now: network not ready, or the move is no longer allowed.</translation>
-    </message>
-    <message>
-        <source>Nouveau défi</source>
-        <translation>New challenge</translation>
-    </message>
-    <message>
-        <source>Personne d&apos;autre dans cette conversation à défier.</source>
-        <translation>Nobody else in this conversation to challenge.</translation>
-    </message>
-    <message>
-        <source>9×9 (une partie courte)</source>
-        <translation>9×9 (a short game)</translation>
-    </message>
-    <message>
-        <source>13×13</source>
-        <translation>13×13</translation>
-    </message>
-    <message>
-        <source>19×19 (une longue partie)</source>
-        <translation>19×19 (a long game)</translation>
-    </message>
-    <message>
-        <source>Au hasard</source>
-        <translation>Random</translation>
-    </message>
-    <message>
-        <source>Noirs (vous commencez)</source>
-        <translation>Black (you start)</translation>
-    </message>
-    <message>
-        <source>Blancs (avec 7,5 points de komi)</source>
-        <translation>White (with 7.5 points of komi)</translation>
-    </message>
-    <message>
-        <source>Adversaire</source>
-        <translation>Opponent</translation>
-    </message>
-    <message>
-        <source>Goban</source>
-        <translation>Board</translation>
-    </message>
-    <message>
-        <source>Vos pierres</source>
-        <translation>Your stones</translation>
-    </message>
-    <message>
-        <source>Défier</source>
-        <translation>Challenge</translation>
-    </message>
-    <message>
-        <source>Proposer ce décompte</source>
-        <translation>Propose this count</translation>
-    </message>
-    <message>
-        <source>Accepter ce décompte</source>
-        <translation>Accept this count</translation>
-    </message>
-    <message>
-        <source>Reprendre la partie</source>
-        <translation>Resume the game</translation>
-    </message>
-    <message>
-        <source>Reprendre la partie plutôt que de s&apos;accorder sur le décompte ? Le joueur qui n&apos;a pas passé en dernier rejoue.</source>
-        <translation>Resume the game instead of agreeing on the count? The player who did not pass last plays next.</translation>
-    </message>
-    <message>
-        <source>⚫ %1, ⚪ %2 (komi compris)</source>
-        <translation>⚫ %1, ⚪ %2 (komi included)</translation>
-    </message>
-    <message>
-        <source>Décompte en cours. Dernière proposition : %1.</source>
-        <translation>Counting in progress. Latest proposal: %1.</translation>
-    </message>
-    <message>
-        <source>%1 propose ce décompte : acceptez-le, ou marquez autrement les groupes morts et proposez le vôtre. %2.</source>
-        <translation>%1 proposes this count: accept it, or mark the dead groups differently and propose yours. %2.</translation>
-    </message>
-    <message>
-        <source>Décompte : cliquez sur les groupes morts pour les marquer, puis proposez ce décompte à votre adversaire. %1.</source>
-        <translation>Counting: click the dead groups to mark them, then propose this count to your opponent. %1.</translation>
-    </message>
-    <message>
-        <source>⚫ %1, ⚪ %2</source>
-        <translation>⚫ %1, ⚪ %2</translation>
-    </message>
-    <message>
-        <source>Vous gagnez de %1 points (%2).</source>
-        <translation>You win by %1 points (%2).</translation>
-    </message>
-    <message>
-        <source>%1 gagne de %2 points (%3).</source>
-        <translation>%1 wins by %2 points (%3).</translation>
-    </message>
-    <message>
-        <source>Proposé : en attente de %1</source>
-        <translation>Proposed: waiting for %1</translation>
-    </message>
-    <message>
-        <source>Délai dépassé : %1 peut réclamer la victoire.</source>
-        <translation>Time limit exceeded: %1 can claim the win.</translation>
-    </message>
-    <message>
-        <source>À jouer avant le %1.</source>
-        <translation>To play before %1.</translation>
-    </message>
-    <message>
-        <source>%1 %2 Coup %3 · prisonniers : ⚫ %4, ⚪ %5</source>
-        <translation>%1 %2 Move %3 · prisoners: ⚫ %4, ⚪ %5</translation>
-    </message>
-    <message>
-        <source>Délai dépassé : vous perdez.</source>
-        <translation>Time limit exceeded: you lose.</translation>
-    </message>
-    <message>
-        <source>Délai dépassé : %1 n&apos;a pas joué à temps, vous gagnez.</source>
-        <translation>Time limit exceeded: %1 did not play in time, you win.</translation>
-    </message>
-    <message>
-        <source>Délai dépassé : %1 n&apos;a pas joué à temps, %2 gagne.</source>
-        <translation>Time limit exceeded: %1 did not play in time, %2 wins.</translation>
-    </message>
-    <message>
-        <source>Clore avec mon décompte</source>
-        <translation>Close with my count</translation>
-    </message>
-    <message>
-        <source>Réclamer la victoire</source>
-        <translation>Claim the win</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n jour(s)</source>
-        <translation>
-            <numerusform>%n day</numerusform>
-            <numerusform>%n days</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Passé ce délai sans jouer, l&apos;adversaire peut réclamer la victoire.</source>
-        <translation>Past this delay without a move, the opponent can claim the win.</translation>
-    </message>
-    <message>
-        <source>Délai par coup</source>
-        <translation>Time per move</translation>
-    </message>
-    <message>
-        <source>Nouveau tournoi…</source>
-        <translation>New tournament…</translation>
-    </message>
-    <message>
-        <source>Aucune partie pour l&apos;instant. Défiez un membre de la conversation, ou organisez un tournoi : chacun joue quand il veut, coup par coup, et les autres membres peuvent suivre les parties.</source>
-        <translation>No game yet. Challenge a member of the conversation, or organize a tournament: each of you plays whenever you like, move by move, and the other members can follow the games.</translation>
-    </message>
-    <message>
-        <source>Rang</source>
-        <translation>Rank</translation>
-    </message>
-    <message>
-        <source>Joueur</source>
-        <translation>Player</translation>
-    </message>
-    <message>
-        <source>Victoires</source>
-        <translation>Wins</translation>
-    </message>
-    <message>
-        <source>Parties jouées</source>
-        <translation>Games played</translation>
-    </message>
-    <message>
-        <source>Parties du tournoi (un clic pour l&apos;ouvrir) :</source>
-        <translation>Tournament games (click one to open it):</translation>
-    </message>
-    <message>
-        <source>S&apos;inscrire</source>
-        <translation>Sign up</translation>
-    </message>
-    <message>
-        <source>Se désinscrire</source>
-        <translation>Withdraw</translation>
-    </message>
-    <message>
-        <source>Lancer le tournoi</source>
-        <translation>Start the tournament</translation>
-    </message>
-    <message>
-        <source>Annuler le tournoi</source>
-        <translation>Cancel the tournament</translation>
-    </message>
-    <message>
-        <source>Lancer le tournoi avec les inscrits ? Toutes les parties commencent, plus personne ne peut s&apos;inscrire.</source>
-        <translation>Start the tournament with the players signed up? All games begin, nobody can sign up anymore.</translation>
-    </message>
-    <message>
-        <source>Annuler ce tournoi ?</source>
-        <translation>Cancel this tournament?</translation>
-    </message>
-    <message numerus="yes">
-        <source>inscriptions ouvertes (%n inscrit(s))</source>
-        <translation>
-            <numerusform>sign-ups open (%n player)</numerusform>
-            <numerusform>sign-ups open (%n players)</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>annulé</source>
-        <translation>cancelled</translation>
-    </message>
-    <message>
-        <source>en cours</source>
-        <translation>in progress</translation>
-    </message>
-    <message>
-        <source>fini</source>
-        <translation>over</translation>
-    </message>
-    <message numerus="yes">
-        <source>&lt;b&gt;🏆 %1&lt;/b&gt; · %2×%2 · %n jour(s) par coup</source>
-        <translation>
-            <numerusform>&lt;b&gt;🏆 %1&lt;/b&gt; · %2×%2 · %n day per move</numerusform>
-            <numerusform>&lt;b&gt;🏆 %1&lt;/b&gt; · %2×%2 · %n days per move</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Vous organisez ce tournoi. Lancez-le quand au moins %1 joueurs sont inscrits (%2 au plus) : chacun rencontre tous les autres.</source>
-        <translation>You are organizing this tournament. Start it once at least %1 players have signed up (%2 at most): everyone plays everyone.</translation>
-    </message>
-    <message>
-        <source>Organisé par %1. Inscrivez-vous : chaque joueur rencontre tous les autres, une victoire vaut un point.</source>
-        <translation>Organized by %1. Sign up: every player plays all the others, a win is worth one point.</translation>
-    </message>
-    <message>
-        <source>Tournoi annulé.</source>
-        <translation>Tournament cancelled.</translation>
-    </message>
-    <message>
-        <source>En cours : %1 parties, toutes en même temps.</source>
-        <translation>In progress: %1 games, all at the same time.</translation>
-    </message>
-    <message>
-        <source>Tournoi fini. Vainqueur : %1.</source>
-        <translation>Tournament over. Winner: %1.</translation>
-    </message>
-    <message>
-        <source>Nouveau tournoi</source>
-        <translation>New tournament</translation>
-    </message>
-    <message>
-        <source>Tournoi de %1</source>
-        <translation>%1 tournament</translation>
-    </message>
-    <message>
-        <source>Nom</source>
-        <translation>Name</translation>
-    </message>
-    <message>
-        <source>Les membres s&apos;inscrivent, puis vous lancez le tournoi : chacun rencontre tous les autres (%1 joueurs au plus), une victoire vaut un point.</source>
-        <translation>Members sign up, then you start the tournament: everyone plays everyone (%1 players at most), a win is worth one point.</translation>
-    </message>
-    <message>
-        <source>Organiser</source>
-        <translation>Organize</translation>
-    </message>
-</context>
-<context>
     <name>GroupNode</name>
     <message>
         <source>pas de conversation, ou réseau pas encore prêt</source>
@@ -1120,21 +659,6 @@
     </message>
 </context>
 <context>
-    <name>HazeDialog</name>
-    <message>
-        <source>Haze du %1</source>
-        <translation>Haze for %1</translation>
-    </message>
-    <message>
-        <source>Tracez un seul chemin qui passe par toutes les cases, de case voisine en case voisine, en touchant les numéros dans l&apos;ordre : du 1 jusqu&apos;au dernier. Les traits épais sont des murs.</source>
-        <translation>Draw a single path through every cell, from one neighbouring cell to the next, touching the numbers in order: from 1 to the last one. Thick lines are walls.</translation>
-    </message>
-    <message>
-        <source>Recommencer</source>
-        <translation>Start over</translation>
-    </message>
-</context>
-<context>
     <name>HoverBar</name>
     <message>
         <source>Réagir %1</source>
@@ -1146,37 +670,40 @@
     </message>
 </context>
 <context>
-    <name>LettroDialog</name>
+    <name>InstalledAppsDialog</name>
     <message>
-        <source>Lettro du %1</source>
-        <translation>Lettro for %1</translation>
+        <source>Installer depuis un fichier…</source>
+        <translation>Install from a file…</translation>
     </message>
     <message>
-        <source>Trouvez le mot du jour (5 lettres) en 6 essais au plus. Après chaque essai : en vert, la lettre est bien placée ; en jaune, elle est dans le mot mais ailleurs ; en gris, elle n&apos;y est pas. Accents ignorés.</source>
-        <translation>Find today&apos;s word (5 letters, French) in 6 tries at most. After each try: green, the letter is in the right place; yellow, it is in the word but elsewhere; grey, it is not in the word. Accents are ignored.</translation>
+        <source>Partager dans la conversation</source>
+        <translation>Share in the conversation</translation>
     </message>
     <message>
-        <source>%1/%2 · %3</source>
-        <translation>%1/%2 · %3</translation>
+        <source>Désinstaller</source>
+        <translation>Uninstall</translation>
     </message>
     <message>
-        <source>Le mot : %1</source>
-        <translation>The word: %1</translation>
-    </message>
-</context>
-<context>
-    <name>LettroView</name>
-    <message>
-        <source>Il faut 5 lettres.</source>
-        <translation>5 letters are needed.</translation>
+        <source>%1, version %2 · %3
+%4</source>
+        <translation>%1, version %2 · %3
+%4</translation>
     </message>
     <message>
-        <source>« %1 » n&apos;est pas dans le dictionnaire.</source>
-        <translation>“%1” is not in the dictionary.</translation>
+        <source>Applications installées</source>
+        <translation>Installed apps</translation>
     </message>
     <message>
-        <source>Entrée</source>
-        <translation>Enter</translation>
+        <source>Les applications reçues dans une conversation (fichiers .p2papp), pour toutes vos conversations. Celles intégrées à P2P Chat n&apos;apparaissent pas ici.</source>
+        <translation>Apps received in a conversation (.p2papp files), for all your conversations. Those built into P2P Chat are not listed here.</translation>
+    </message>
+    <message>
+        <source>Désinstaller %1 ? Ce qui a été fait avec elle ne pourra plus s&apos;afficher sur ce poste.</source>
+        <translation>Uninstall %1? What was done with it can no longer be shown on this device.</translation>
+    </message>
+    <message>
+        <source>Aucune application installée pour l&apos;instant.</source>
+        <translation>No app installed yet.</translation>
     </message>
 </context>
 <context>
@@ -2322,27 +1849,52 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <translation>&lt;p&gt;&lt;b&gt;%1&lt;/b&gt; is not a common image, document or media file: it may be a program, a script or a shortcut.&lt;/p&gt;&lt;p&gt;Opening it can run code on this computer, with your rights, or connect elsewhere without going through Tor. Only do it if you know where it comes from.&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>🧩 Haze, le puzzle du jour</source>
-        <translation>🧩 Haze, the daily puzzle</translation>
-    </message>
-    <message>
-        <source>🔤 Lettro, le mot du jour</source>
-        <translation>🔤 Lettro, the daily word</translation>
-    </message>
-    <message>
         <source>Jeux</source>
         <translation>Games</translation>
     </message>
-    <message numerus="yes">
-        <source>⚫ Go : %n partie(s) vous attend(ent)</source>
-        <translation>
-            <numerusform>⚫ Go: %n game is waiting for you</numerusform>
-            <numerusform>⚫ Go: %n games are waiting for you</numerusform>
-        </translation>
+    <message>
+        <source>Ce jeu ne peut pas démarrer.</source>
+        <translation>This game cannot start.</translation>
     </message>
     <message>
-        <source>⚫ Go, défier un membre</source>
-        <translation>⚫ Go, challenge a member</translation>
+        <source>%1, %2</source>
+        <translation>%1, %2</translation>
+    </message>
+    <message>
+        <source>Impossible de lire %1.</source>
+        <translation>Cannot read %1.</translation>
+    </message>
+    <message>
+        <source>Ouvrez d&apos;abord la conversation où le partager.</source>
+        <translation>First open the conversation to share it in.</translation>
+    </message>
+    <message>
+        <source>Installer une application</source>
+        <translation>Install an app</translation>
+    </message>
+    <message>
+        <source>Cette application ne peut pas être installée : %1.</source>
+        <translation>This app cannot be installed: %1.</translation>
+    </message>
+    <message>
+        <source>Cette application ne peut pas être installée : cette version de P2P Chat ne connaît pas sa sorte (« %1 »).</source>
+        <translation>This app cannot be installed: this version of P2P Chat does not know its kind (“%1”).</translation>
+    </message>
+    <message>
+        <source>Applications P2P Chat (*.p2papp)</source>
+        <translation>P2P Chat apps (*.p2papp)</translation>
+    </message>
+    <message>
+        <source>Partager une application</source>
+        <translation>Share an app</translation>
+    </message>
+    <message>
+        <source>Impossible de préparer le fichier de l&apos;application.</source>
+        <translation>Cannot prepare the app&apos;s file.</translation>
+    </message>
+    <message>
+        <source>Applications installées…</source>
+        <translation>Installed apps…</translation>
     </message>
 </context>
 <context>
@@ -2350,6 +1902,35 @@ It keeps its conversations, under its own identity, but is no longer synchronize
     <message>
         <source>Ouvrir</source>
         <translation>Open</translation>
+    </message>
+</context>
+<context>
+    <name>PackageApp</name>
+    <message>
+        <source>vous</source>
+        <translation>you</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n partie(s) jouée(s) avec une autre version de ce jeu ne s&apos;affiche(nt) pas ici.</source>
+        <translation>
+            <numerusform>%n game played with another version of this game is not shown here.</numerusform>
+            <numerusform>%n games played with another version of this game are not shown here.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>PackageDialog</name>
+    <message>
+        <source>Le jeu ne peut pas démarrer : %1</source>
+        <translation>The game cannot start: %1</translation>
+    </message>
+    <message>
+        <source>Le jeu ne répond pas : %1</source>
+        <translation>The game is not responding: %1</translation>
+    </message>
+    <message>
+        <source>Impossible pour l&apos;instant : pas de réseau, ou action refusée.</source>
+        <translation>Not possible right now: no network, or the action was refused.</translation>
     </message>
 </context>
 <context>
@@ -2611,6 +2192,61 @@ It keeps its conversations, under its own identity, but is no longer synchronize
     <message>
         <source> · ⚠ à ouvrir avec prudence</source>
         <translation> · ⚠ open with care</translation>
+    </message>
+    <message>
+        <source>Paquet refusé : %1</source>
+        <translation>Package refused: %1</translation>
+    </message>
+    <message>
+        <source>Empreinte : %1</source>
+        <translation>Fingerprint: %1</translation>
+    </message>
+    <message>
+        <source>Auteur : %1</source>
+        <translation>Author: %1</translation>
+    </message>
+    <message>
+        <source>Taille : %1 octets</source>
+        <translation>Size: %1 bytes</translation>
+    </message>
+    <message>
+        <source>Pas d&apos;identité à signer : lancez d&apos;abord P2P Chat une fois (ou ce poste a été délié).</source>
+        <translation>No identity to sign with: start P2P Chat once first (or this device was unlinked).</translation>
+    </message>
+    <message>
+        <source>Paquet impossible : %1</source>
+        <translation>Cannot make the package: %1</translation>
+    </message>
+    <message>
+        <source>Écriture impossible : %1</source>
+        <translation>Cannot write: %1</translation>
+    </message>
+    <message>
+        <source>Paquet écrit : %1</source>
+        <translation>Package written: %1</translation>
+    </message>
+    <message>
+        <source>Pas de profil : lancez d&apos;abord P2P Chat une fois.</source>
+        <translation>No profile: start P2P Chat once first.</translation>
+    </message>
+</context>
+<context>
+    <name>ScriptDailyDialog</name>
+    <message>
+        <source>Le jeu ne peut pas démarrer : %1</source>
+        <translation>The game cannot start: %1</translation>
+    </message>
+    <message>
+        <source>Le jeu ne répond pas : %1</source>
+        <translation>The game is not responding: %1</translation>
+    </message>
+    <message>
+        <source>%1 du %2</source>
+        <translation>%1 for %2</translation>
+    </message>
+    <message>
+        <source>paquet introuvable</source>
+        <translation>package not found</translation>
     </message>
 </context>
 <context>

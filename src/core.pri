@@ -1,13 +1,13 @@
 # Cœur de P2P Chat sans interface graphique : utilisé par l'application et par les tests (tests/)
 !isEmpty(P2P_CORE_PRI): return() # déjà inclus (tests qui chargent aussi app.pri)
 P2P_CORE_PRI = 1
-QT += network gui # gui : QImage (attachment, avatar)
+QT += network gui qml # gui : QImage (attachment, avatar) ; qml : moteur JavaScript des jeux (QJSEngine)
 CONFIG += c++17
 # Sources en UTF-8 : sans cette option, MSVC les lit en Windows-1252 et abîme les littéraux larges
 # (QStringLiteral, u"…") qui contiennent des accents ou des émojis
 win32-msvc*: QMAKE_CXXFLAGS += /utf-8
 # Un dossier par fonctionnalité (cf. DEVELOPMENT.md, « Source layout ») ; les #include restent sans chemin
-CORE_DIRS = crypto files games group messages network notifications text app
+CORE_DIRS = crypto files apps group messages network notifications text app
 for(dir, CORE_DIRS) {
     INCLUDEPATH += $$PWD/$$dir
     DEPENDPATH += $$PWD/$$dir
@@ -23,15 +23,14 @@ SOURCES += \
     $$PWD/crypto/crypto.cpp \
     $$PWD/messages/edits.cpp \
     $$PWD/files/filestore.cpp \
-    $$PWD/games/dailyboard.cpp \
-    $$PWD/games/gamerecord.cpp \
-    $$PWD/games/go.cpp \
-    $$PWD/games/gomatch.cpp \
-    $$PWD/games/gotournament.cpp \
-    $$PWD/games/haze.cpp \
-    $$PWD/games/hazerules.cpp \
-    $$PWD/games/lettro.cpp \
-    $$PWD/games/lettrowords.cpp \
+    $$PWD/apps/dailyboard.cpp \
+    $$PWD/apps/appevent.cpp \
+    $$PWD/apps/gamerecord.cpp \
+    $$PWD/apps/apptable.cpp \
+    $$PWD/apps/library.cpp \
+    $$PWD/apps/package.cpp \
+    $$PWD/apps/script.cpp \
+    $$PWD/apps/scriptrules.cpp \
     $$PWD/group/governance.cpp \
     $$PWD/group/groupnode.cpp \
     $$PWD/group/groupnode_files.cpp \
@@ -64,14 +63,14 @@ HEADERS += \
     $$PWD/crypto/crypto.h \
     $$PWD/messages/edits.h \
     $$PWD/files/filestore.h \
-    $$PWD/games/dailyboard.h \
-    $$PWD/games/gamerecord.h \
-    $$PWD/games/go.h \
-    $$PWD/games/gomatch.h \
-    $$PWD/games/gotournament.h \
-    $$PWD/games/haze.h \
-    $$PWD/games/hazerules.h \
-    $$PWD/games/lettro.h \
+    $$PWD/apps/dailyboard.h \
+    $$PWD/apps/appevent.h \
+    $$PWD/apps/gamerecord.h \
+    $$PWD/apps/apptable.h \
+    $$PWD/apps/library.h \
+    $$PWD/apps/package.h \
+    $$PWD/apps/script.h \
+    $$PWD/apps/scriptrules.h \
     $$PWD/group/governance.h \
     $$PWD/group/groupnode.h \
     $$PWD/group/groupnode_p.h \
@@ -153,3 +152,5 @@ HUNSPELL_DIR = $$(HUNSPELL_DIR)
         message("Hunspell absent (paquet libhunspell-dev, ou brew install hunspell) : pas de correcteur orthographique")
     }
 }
+
+RESOURCES += $$PWD/apps/packages/packages.qrc # jeux intégrés (cf. apps/package.h)

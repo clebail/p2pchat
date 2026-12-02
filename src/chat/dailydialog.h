@@ -20,12 +20,12 @@ class DailyDialog : public QDialog
 {
     Q_OBJECT
 public:
-    DailyDialog(Conversation &conversation, const QString &game, const QString &title, const QString &rules,
-                QWidget *parent = nullptr);
+    DailyDialog(Conversation &conversation, const QString &game, QWidget *parent = nullptr);
 
 protected:
     // À appeler par le jeu, dans son constructeur : sa partie (affichée une fois les données prêtes), puis refresh()
     void setPlayArea(QWidget *area);
+    void setRules(const QString &rules); // texte brut, en haut
     QHBoxLayout *actionRow() const { return m_row; } // boutons du jeu, à côté du chrono
     void refresh();
 
@@ -56,7 +56,7 @@ private:
     bool m_done = false;  // jouée aujourd'hui
     QVBoxLayout *m_layout;
     QWidget *m_area = nullptr;
-    QLabel *m_waiting, *m_chrono, *m_results, *m_streak;
+    QLabel *m_rules, *m_waiting, *m_chrono, *m_results, *m_streak;
     QHBoxLayout *m_row;
     QTimer *m_timer;
 };

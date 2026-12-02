@@ -1,0 +1,9 @@
+{
+    "id": "go",
+    "name": "Go",
+    "version": 1,
+    "api": 1,
+    "icon": "⚫",
+    "kind": "match",
+    "description": "Défier un membre, ou organiser un tournoi"
+}

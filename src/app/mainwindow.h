@@ -18,6 +18,10 @@
 #include <QSettings>
 #include <QTimer>
 
+namespace Apps {
+class Library;
+}
+
 #include <functional>
 #include <memory>
 #include <vector>
@@ -120,6 +124,11 @@ private:
     // Fichiers joints (cf. filestore.h)
     void openFile(const QString &fileId);   // avertissement avant un programme ou un script
     void saveFileAs(const QString &fileId);
+    // Jeux installés (cf. library.h) : un .p2papp ouvert depuis la conversation s'installe au lieu de s'ouvrir
+    void installApp(const QByteArray &archive);
+    void installAppFromFile();
+    void shareApp(const QString &id); // joint son fichier au prochain message de la conversation affichée
+    void showInstalledApps();
 
     // « Alice écrit… » : signal envoyé aux membres connectés, au plus toutes les 3 s pendant la frappe
     void onTyping();
@@ -214,7 +223,7 @@ private:
     // Membres (⋮ → Membres…) : rôles, présence, exclusion et renouvellement du secret (administrateurs)
     void showMembers();
     void openDaily(const QString &game); // un jeu du jour de la conversation affichée (cf. dailydialog.h)
-    void openGo();                       // ses parties de go (cf. godialog.h)
+    void openPackage(const QString &game); // un jeu tout entier en paquet (cf. packageapp.h) : démineur, Cocoban
     void confirmExclude(const QString &onion);
     void confirmAdmin(const QString &onion); // nommer, ou retirer le rôle (à un autre ou à nous)
     void confirmRenewSecret();
@@ -259,6 +268,8 @@ private:
     QListWidget *m_convList = nullptr;
     QToolButton *m_sidebarButton = nullptr;
     QToolButton *m_gamesButton = nullptr; // 🎲 : les jeux du jour, le go
+    QList<QAction *> m_installedAppActions; // menu 🎲 : une ligne par jeu installé
+    Apps::Library *m_library = nullptr;  // jeux installés, pour toutes les conversations
     bool m_sidebarWanted = true; // choix de l'utilisateur (la colonne se replie d'elle-même si c'est étroit)
     Composer *m_input = nullptr;
     std::unique_ptr<SpellChecker> m_spell;

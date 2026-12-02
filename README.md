@@ -191,6 +191,57 @@ exchanged to play.
   devices count as one player.
 - Requires every member to run this version (protocol 19); older versions simply don't see the results.
 
+### 💣 Minesweeper
+
+A game you play whenever you want, as often as you want, from the 🎲 button: reveal every cell without a mine.
+
+- **Three levels**: beginner (9×9, 10 mines), intermediate (16×16, 40 mines), expert (30×16, 99 mines). The first
+  click is always safe, as are its neighbours.
+- **Playing**: click to reveal a cell (empty areas open by themselves), right click to put or remove a flag, click a
+  number surrounded by as many flags to reveal its other neighbours; or the arrow keys, Enter and F. A game in
+  progress is kept on this device when the window closes (one per level); the chrono starts at the first click and
+  keeps running.
+- **Results**: every finished game, won or lost, is published to the conversation; the wins are announced (“💣 Alice
+  cleared a beginner grid in 42 s”, with a record of the conversation pointed out). *Rankings*: per level, each
+  player's best time, wins and games played. Every member checks a result by replaying it on the same grid (the
+  mines are drawn from the game's id and the first click), so nobody can claim a game they did not play; the time is
+  declared.
+- **Package only**: the whole game is written in JavaScript (`src/apps/packages/mines`), with no C++ of its own.
+
+### 📦 Cocoban
+
+The box-pushing puzzle, from the 🎲 button, whenever you want: push every box onto a target, one at a time, never
+pulling.
+
+- **33 levels**, the same for everyone, from an easy first one to big puzzles; the list shows those you solved and
+  your best score.
+- **Playing**: arrow keys for one step (pushing the box in front if it can move), a click on a cell to walk there by
+  the shortest path (step by step, as if you had used the arrows; another key or click stops the walk), a click on a
+  neighbouring box to push it; *Undo* (or Backspace) as often as you like, *Restart*.
+  A level in progress is kept on this device; the chrono starts at the first step and keeps running.
+- **Results**: a solved level is published and announced (“📦 Alice solved Cocoban level 3 in 97 pushes and 230
+  moves”, with a record of the conversation pointed out). *Ranking* per level: fewest pushes, then fewest moves,
+  then time. Every member replays the published moves to check them; the time is declared.
+- **Package only**: the whole game is written in JavaScript (`src/apps/packages/cocoban`), drawn with the sprites
+  of [sokojs](https://github.com/clebail/sokojs). The levels are those of
+  the original Sokoban: their rights are to be checked before distributing the application.
+
+### 🧰 Installed apps
+
+Games, and later other small apps, can also come as a `.p2papp` file, signed by its author, shared in a
+conversation like any file. To write one, see [APP_GUIDE.md](APP_GUIDE.md).
+
+- **Installing**: open a received `.p2papp` (or 🎲 → *Installed apps…* → *Install from a file…*). The dialog shows
+  the app, its author (named if they are a member of the conversation, with a warning otherwise), its fingerprint,
+  its size and the installed version it would replace. A modified file is refused: its signature no longer matches.
+- **Sandbox**: an app has no access to the network, your files or your keys, and publishes nothing without an action
+  of yours in its window.
+- **For every conversation**: an installed app is kept on this device and appears in the 🎲 menu, after the
+  built-in games; 🎲 → *Installed apps…* lists them, shares one in the open conversation, or uninstalls it.
+- **Versions**: everybody plays with the same version. Games played with another version of an installed game are
+  not shown (the window says how many); installing that version shows them again. Daily games, games played
+  whenever you want and matches between members can all be installed.
+
 ### ⚫ Go
 
 Correspondence go between members of a conversation, one game or a whole tournament, from the 🎲 button (“⚫ Go: 2 games are waiting for you”

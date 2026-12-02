@@ -2,17 +2,22 @@
 #include "conversation.h"
 #include "crypto.h"
 #include "filestore.h"
-#include "godialog.h"
-#include "goview.h"
-#include "hazerules.h"
-#include "hazeview.h"
-#include "lettrodialog.h"
-#include "lettroview.h"
+#include "scriptdailydialog.h"
+#include "scriptrules.h"
+#include "appinstall.h"
+#include "gamerecord.h"
+#include "appview.h"
+#include "library.h"
+#include "package.h"
+#include "packagedialog.h"
+#include "packageapp.h"
+#include "script.h"
 #include "spellchecker.h"
 #include "notifications.h"
 #include "person.h"
 
 #include <QApplication>
+#include <QBuffer>
 #include <QFile>
 #include <QKeyEvent>
 #include <QLabel>
@@ -30,6 +35,28 @@
 #include <memory>
 
 // Ce que la fenêtre montre d'une conversation (cf. conversation.h), sur de vrais groupes reliés en local
+// Une application de test pour PackageDialog : des notes, ajoutées par une action (hors réseau : refusée)
+class NotesHost : public PackageHost
+{
+public:
+    QJsonArray notes, requests;
+    bool online = true;
+    QJsonObject state() const override { return {{"notes", notes}}; }
+    QJsonObject context() const override
+    {
+        return {{"me", "A"}, {"members", QJsonArray{QJsonObject{{"player", "B"}, {"name", "Bob"}}}}};
+    }
+    QString act(const QJsonObject &request) override
+    {
+        requests << request;
+        if (!online || request.value("type") != "add")
+            return {};
+        notes << request.value("text");
+        emit changed();
+        return QString("n%1").arg(notes.size());
+    }
+};
+
 class TestConversation : public QObject
 {
     Q_OBJECT
@@ -465,13 +492,46 @@ private slots:
     // ---------------------------------------------------------------- Haze
 
 private:
-    const QString HazeGame = QString::fromLatin1(Haze::GameName);
+    const QString HazeGame = QStringLiteral("haze");
+    const QString LettroGame = QStringLiteral("lettro");
+
+    // Les données du jour d'un jeu, tirées par son paquet (la grille, le mot…)
+    static QJsonObject dayData(Conversation &c, const QString &game, const QDate &day)
+    {
+        auto *rules = dynamic_cast<Apps::ScriptRules *>(&c.daily(game)->rules());
+        return rules ? rules->dayData(day).toObject() : QJsonObject();
+    }
+    static QVector<int> hazeSolution(Conversation &c, const QDate &day)
+    {
+        QVector<int> out;
+        for (const QJsonValue &v : dayData(c, "haze", day).value("solution").toArray())
+            out << v.toInt();
+        return out;
+    }
+    // Résultats publiés : « <ms>;<chemin> » (Haze), « <ms>;<essais> » (Lettro)
+    static QString hazePayload(const QVector<int> &path, qint64 ms)
+    {
+        QStringList cells;
+        for (int c : path)
+            cells << QString::number(c);
+        return QString::number(ms) + ';' + cells.join(',');
+    }
+    static QString lettroPayload(const QStringList &guesses, qint64 ms) { return QString::number(ms) + ';' + guesses.join(','); }
 
     // Notre résultat Haze du jour (publié ou en attente) : chemin et chrono
     bool hazeResult(Conversation &c, const QDate &day, QVector<int> *path, qint64 *ms)
     {
         QString payload;
-        return c.dailyResult(HazeGame, day, &payload) && Haze::decodeResult(payload, path, ms);
+        if (!c.dailyResult(HazeGame, day, &payload))
+            return false;
+        const QStringList parts = payload.split(';');
+        if (parts.size() != 2)
+            return false;
+        *ms = parts[0].toLongLong();
+        path->clear();
+        for (const QString &cell : parts[1].split(',', Qt::SkipEmptyParts))
+            *path << cell.toInt();
+        return true;
     }
 
 private slots:
@@ -487,13 +547,13 @@ private slots:
         b.conv->prepareDaily(HazeGame);
         QTRY_VERIFY(b.conv->dailyReady(HazeGame));
         const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
-        const QVector<int> solution = Haze::rulesOf(*b.conv->daily(HazeGame)).puzzle(today).solution;
+        const QVector<int> solution = hazeSolution(*b.conv, today);
 
         QVector<int> wrong = solution;
         std::swap(wrong[1], wrong[2]);
         // Publié (le réseau ne juge pas), mais ignoré par chacun
-        QVERIFY(b.conv->submitDaily(HazeGame, Haze::encodeResult(wrong, 1000)));
-        QVERIFY(b.conv->submitDaily(HazeGame, Haze::encodeResult(solution, 83000)));
+        QVERIFY(b.conv->submitDaily(HazeGame, hazePayload(wrong, 1000)));
+        QVERIFY(b.conv->submitDaily(HazeGame, hazePayload(solution, 83000)));
         QTRY_VERIFY(hasSystemLine(*a.conv, b.nick + " a résolu le Haze du jour en 1:23"));
         QTRY_VERIFY(hasSystemLine(*b.conv, "Vous avez résolu le Haze du jour en 1:23"));
         QVERIFY(!hasSystemLine(*a.conv, "en 0:01"));
@@ -533,9 +593,9 @@ private slots:
         // Hors réseau : en attente, retrouvé comme notre résultat, publié au retour du réseau
         b.conv->prepareDaily(HazeGame);
         QTRY_VERIFY(b.conv->dailyReady(HazeGame));
-        const QVector<int> solution = Haze::rulesOf(*b.conv->daily(HazeGame)).puzzle(today).solution;
+        const QVector<int> solution = hazeSolution(*b.conv, today);
         b.conv->node().setOffline();
-        QVERIFY(!b.conv->submitDaily(HazeGame, Haze::encodeResult(solution, 61000)));
+        QVERIFY(!b.conv->submitDaily(HazeGame, hazePayload(solution, 61000)));
         QVERIFY(b.conv->dailyPending(HazeGame));
         QVector<int> path;
         qint64 ms = 0;
@@ -565,17 +625,17 @@ private slots:
     {
         pair();
         Person &a = person('a'), &b = person('b');
-        const QString game = QString::fromLatin1(Lettro::GameName);
+        const QString game = LettroGame;
         QTRY_VERIFY(b.conv->daily(game) && a.conv->daily(game));
-        QVERIFY(Conversation::dailyGames().contains(game));
+        QVERIFY(b.conv->dailyGames().contains(game));
         const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
-        const QString word = static_cast<Lettro::Rules &>(b.conv->daily(game)->rules()).word(today);
+        const QString word = dayData(*b.conv, game, today).value("word").toString();
         const QString other = word == "ARBRE" ? "TERRE" : "ARBRE";
-        QVERIFY(b.conv->submitDaily(game, Lettro::encodeResult({other, word}, 30000)));
+        QVERIFY(b.conv->submitDaily(game, lettroPayload({other, word}, 30000)));
         QStringList missed; // six essais manqués (QStringList(6, …) : Qt 6 seulement)
-        for (int i = 0; i < Lettro::MaxGuesses; ++i)
+        for (int i = 0; i < 6; ++i)
             missed << other;
-        QVERIFY(a.conv->submitDaily(game, Lettro::encodeResult(missed, 90000)));
+        QVERIFY(a.conv->submitDaily(game, lettroPayload(missed, 90000)));
         QTRY_VERIFY(hasSystemLine(*a.conv, b.nick + " a trouvé le Lettro du jour en 2 essai"));
         QTRY_VERIFY(hasSystemLine(*a.conv, "Vous n'avez pas trouvé le Lettro du jour"));
         QTRY_VERIFY(hasSystemLine(*b.conv, a.nick + " n'a pas trouvé le Lettro du jour"));
@@ -594,96 +654,564 @@ private slots:
     {
         pair();
         Person &b = person('b');
-        const QString game = QString::fromLatin1(Lettro::GameName);
+        const QString game = LettroGame;
         QTRY_VERIFY(b.conv->daily(game));
         const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
-        const QString word = static_cast<Lettro::Rules &>(b.conv->daily(game)->rules()).word(today);
+        const QString word = dayData(*b.conv, game, today).value("word").toString();
         const QString other = word == "ARBRE" ? "TERRE" : "ARBRE";
-        auto play = [](LettroView *view, const QString &guess) {
-            for (const QChar c : guess)
-                view->type(c);
-            view->submit();
+        // Au clavier, dans la vraie fenêtre (le paquet Lettro dessine et répond)
+        auto play = [](ScriptDailyDialog &dialog, const QString &guess) {
+            QTest::keyClicks(dialog.view(), guess.toLower());
+            QTest::keyClick(dialog.view(), Qt::Key_Return);
+        };
+        auto guessesOf = [](const ScriptDailyDialog &dialog) {
+            QStringList out;
+            for (const QJsonValue &g : dialog.state().value("guesses").toArray())
+                out << g.toString();
+            return out;
         };
         {
-            LettroDialog dialog(*b.conv);
-            LettroView *view = dialog.findChild<LettroView *>();
-            QVERIFY(view);
-            QTRY_VERIFY(!view->isHidden()); // données du jour prêtes
-            play(view, other);
-            play(view, other);
-            QCOMPARE(view->guesses().size(), 2);
+            ScriptDailyDialog dialog(*b.conv, game);
+            dialog.show();
+            QTRY_VERIFY(!dialog.view()->isHidden()); // données du jour prêtes
+            QVERIFY(dialog.windowTitle().startsWith("Lettro du "));
+            bool rules = false; // règles écrites par le paquet
+            for (QLabel *l : dialog.findChildren<QLabel *>())
+                rules = rules || l->text().startsWith("Trouvez le mot du jour");
+            QVERIFY(rules);
+            play(dialog, other);
+            play(dialog, other);
+            QCOMPARE(guessesOf(dialog).size(), 2);
+            // À la souris aussi : une lettre, puis effacée
+            QTest::mouseClick(dialog.view(), Qt::LeftButton, {}, dialog.view()->itemCenter("key:Q").toPoint());
+            QCOMPARE(dialog.state().value("current").toString(), QString("Q"));
+            QTest::mouseClick(dialog.view(), Qt::LeftButton, {}, dialog.view()->itemCenter("back").toPoint());
+            QVERIFY(dialog.state().value("current").toString().isEmpty());
         }
         QCOMPARE(b.conv->dailyProgress(game, today), other + ',' + other);
         QVERIFY(b.conv->dailyProgress(game, today.addDays(1)).isEmpty()); // un autre jour : rien
         {
-            LettroDialog dialog(*b.conv);
-            LettroView *view = dialog.findChild<LettroView *>();
-            QTRY_VERIFY(!view->isHidden());
-            QCOMPARE(view->guesses(), QStringList({other, other}));
-            play(view, word);
-            QVERIFY(view->finishedGame());
+            ScriptDailyDialog dialog(*b.conv, game);
+            dialog.show();
+            QTRY_VERIFY(!dialog.view()->isHidden());
+            QCOMPARE(guessesOf(dialog), QStringList({other, other}));
+            play(dialog, word);
+            QVERIFY(dialog.state().value("readOnly").toBool()); // finie
+            QCOMPARE(dialog.hint(), "Le mot : " + word);         // ended() du paquet
+            bool scored = false; // score() du paquet, dans les résultats du jour
+            for (QLabel *l : dialog.findChildren<QLabel *>())
+                scored = scored || l->text().contains("3/6 · ");
+            QVERIFY(scored);
         }
         QVERIFY(b.conv->dailyProgress(game, today).isEmpty());
         QString payload;
         QVERIFY(b.conv->dailyResult(game, today, &payload));
-        QStringList guesses;
-        qint64 ms = 0;
-        QVERIFY(Lettro::decodeResult(payload, &guesses, &ms));
-        QCOMPARE(guesses, QStringList({other, other, word}));
+        QCOMPARE(payload.section(';', 1), QStringList({other, other, word}).join(','));
 
         // Partie d'hier en cours : ignorée aujourd'hui
         b.conv->setDailyProgress(game, today.addDays(-1), other);
         QVERIFY(b.conv->dailyProgress(game, today).isEmpty());
     }
 
+    // ---------------------------------------------------------------- Démineur (jeu tout entier en paquet)
+
+    // A gagne une partie de débutant dans la fenêtre du jeu (clics, drapeau, fenêtre rouverte en cours de partie) :
+    // annoncée des deux côtés, classée chez B
+    void minesweeperThroughItsWindow()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        QVERIFY(Conversation::hostedApps().contains("mines"));
+        QVERIFY(a.conv->packageApp("go")); // le go aussi : un paquet comme les autres
+        PackageApp *host = a.conv->packageApp("mines");
+        QVERIFY(host && host->loaded());
+        auto open = [host] {
+            auto d = std::make_unique<PackageDialog>(*host, host->package());
+            d->setConfirm([](const QString &) { return true; });
+            d->show();
+            return d;
+        };
+        auto cell = [](PackageDialog &d, int i) { return d.scene()->itemCenter(QString("c:%1").arg(i)).toPoint(); };
+        auto beginner = [](PackageDialog &d) { return d.view().value("games").toObject().value("beginner").toObject(); };
+        auto d = open();
+        QVERIFY(!cell(*d, 40).isNull());
+        QTest::mouseClick(d->scene(), Qt::LeftButton, {}, cell(*d, 40));
+        const QString round = beginner(*d).value("round").toString();
+        QVERIFY(Apps::createdBy(round, a.onion));
+        QCOMPARE(beginner(*d).value("moves").toArray().size(), 1);
+
+        // Les mines de cette partie : les cases où un deuxième clic fait perdre (résultat valable seulement alors)
+        Apps::Script s;
+        QVERIFY(s.load(host->package().source));
+        QSet<int> mines;
+        for (int c = 0; c < 81; ++c) {
+            const QJsonObject e{{"id", "x"}, {"round", round}, {"kind", "result"}, {"author", a.onion}, {"player", "A"},
+                                {"payload", QString("beginner;1000;40.%1").arg(c)}, {"ts", 1}};
+            const QJsonArray r = s.call("rebuild", QJsonArray{QJsonValue(QJsonArray{e})})->toObject().value("results").toArray();
+            if (!r.isEmpty() && !r[0].toObject().value("won").toBool())
+                mines.insert(c);
+        }
+        QCOMPARE(mines.size(), 10);
+        const int mine = *mines.cbegin();
+        QTest::mouseClick(d->scene(), Qt::RightButton, {}, cell(*d, mine));
+        QCOMPARE(beginner(*d).value("flags").toArray(), QJsonArray({mine}));
+
+        // Fermée, rouverte : la même partie, sur ce poste seulement
+        d.reset();
+        d = open();
+        QCOMPARE(beginner(*d).value("round").toString(), round);
+        QCOMPARE(beginner(*d).value("flags").toArray(), QJsonArray({mine}));
+        QVERIFY(b.conv->packageApp("mines")->progress().isEmpty());
+
+        for (int c = 0; c < 81; ++c)
+            if (!mines.contains(c) && !beginner(*d).value("moves").toArray().contains(c))
+                QTest::mouseClick(d->scene(), Qt::LeftButton, {}, cell(*d, c));
+        QVERIFY(beginner(*d).value("sent").toBool());
+        QTRY_VERIFY(hasSystemLine(*a.conv, "💣 Vous avez déminé une grille débutant en "));
+        QTRY_VERIFY(hasSystemLine(*b.conv, "💣 " + a.nick + " a déminé une grille débutant en "));
+        const QJsonArray results = b.conv->packageApp("mines")->state().value("results").toArray();
+        QCOMPARE(results.size(), 1);
+        QVERIFY(results[0].toObject().value("won").toBool());
+
+        // Chez B : le classement du niveau
+        auto other = std::make_unique<PackageDialog>(*b.conv->packageApp("mines"), host->package());
+        other->show();
+        other->input({{"select", "rank:beginner"}});
+        QTableWidget *table = nullptr;
+        for (QTableWidget *t : other->findChildren<QTableWidget *>())
+            if (t->isVisible())
+                table = t;
+        QVERIFY(table);
+        QCOMPARE(table->rowCount(), 1);
+        QCOMPARE(table->item(0, 1)->text(), a.nick);
+    }
+
+    // Installer un jeu reçu : son auteur nommé s'il est membre (sa personne, commune à ses postes), averti sinon ; la
+    // version remplacée ; la liste des jeux installés et le partage
+    void installingAnApp()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        const QByteArray alice = a.conv->store().personKey();
+        QVERIFY(!alice.isEmpty());
+        QTRY_COMPARE(b.conv->personName(alice), a.nick);
+        QCOMPARE(a.conv->personName(alice), QString("vous"));
+        QVERIFY(b.conv->personName(Ed25519::publicKey(Ed25519::generateSeed())).isEmpty());
+        QVERIFY(b.conv->personName({}).isEmpty());
+
+        QMap<QString, QByteArray> files = Apps::Package::filesOf(":/apps/cocoban");
+        QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+        m.insert("id", "cocoban-plus");
+        files.insert("manifest.json", QJsonDocument(m).toJson());
+        const QByteArray archive = Apps::Package::pack(files, a.conv->store().personSeed());
+        const Apps::Package p = *Apps::Package::fromArchive(archive);
+        QString text = AppInstallDialog::describe(p, b.conv->personName(p.author), std::nullopt);
+        QVERIFY2(text.contains("Auteur : " + a.nick + " (signature vérifiée)"), qPrintable(text));
+        QVERIFY(text.contains(AppInstallDialog::groupedFingerprint(p.fingerprint)));
+        QVERIFY(text.contains("bac à sable"));
+        QVERIFY(AppInstallDialog::describe(p, {}, std::nullopt).contains("Auteur : inconnu"));
+        Apps::Package older = p;
+        older.version = 0;
+        older.fingerprint = QString(64, 'a');
+        QVERIFY(AppInstallDialog::describe(p, a.nick, older).contains("Remplace la version 0"));
+        QVERIFY(AppInstallDialog::describe(p, a.nick, p).contains("déjà installée"));
+        AppInstallDialog same(p, a.nick, p);
+        QVERIFY(!same.findChild<QPushButton *>("install")->isEnabled());
+        AppInstallDialog fresh(p, a.nick, std::nullopt);
+        QVERIFY(fresh.findChild<QPushButton *>("install")->isEnabled());
+
+        // La liste : un jeu par ligne ; « Partager » rend son identifiant
+        Apps::Library library(m_dir->filePath("games"));
+        QStringList shared;
+        InstalledAppsDialog dialog(library, [] {}, [&](const QString &id) { shared << id; });
+        QCOMPARE(dialog.list()->count(), 1); // « aucun jeu »
+        QVERIFY(!(dialog.list()->item(0)->flags() & Qt::ItemIsSelectable));
+        QVERIFY(library.install(archive));
+        QCOMPARE(dialog.list()->count(), 1);
+        QVERIFY(dialog.list()->item(0)->text().startsWith("Cocoban, version 1"));
+        dialog.list()->setCurrentRow(0);
+        for (QPushButton *button : dialog.findChildren<QPushButton *>())
+            if (button->text() == "Partager dans la conversation")
+                button->click();
+        QCOMPARE(shared, QStringList({"cocoban-plus"}));
+    }
+
+    // Un jeu installé : hébergé dans la conversation, chaque enregistrement cite l'empreinte de sa version ; ceux d'une
+    // autre version sont écartés (comptés), jamais mêlés ; désinstallé, il disparaît
+    void installedAppCitesItsVersion()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        auto version = [&](int v) {
+            QMap<QString, QByteArray> files = Apps::Package::filesOf(":/apps/mines");
+            QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+            m.insert("id", "mines-plus");
+            m.insert("version", v);
+            files.insert("manifest.json", QJsonDocument(m).toJson());
+            return *Apps::Package::fromArchive(Apps::Package::pack(files, a.conv->store().personSeed()));
+        };
+        const Apps::Package v1 = version(1), v2 = version(2);
+        QVERIFY(v1.fingerprint != v2.fingerprint);
+        QVERIFY(!a.conv->packageApp("mines-plus"));
+        a.conv->setInstalledApps({v1});
+        b.conv->setInstalledApps({v1});
+        PackageApp *host = a.conv->packageApp("mines-plus");
+        QVERIFY(host && host->loaded());
+        QVERIFY(host->notice().isEmpty());
+
+        // Une partie perdue au deuxième clic : publiée, l'empreinte devant son contenu
+        const QString round = host->context().value("round").toString();
+        QString published;
+        for (int c = 0; c < 81 && published.isEmpty(); ++c)
+            if (c != 40)
+                published = host->act({{"type", "result"}, {"level", "beginner"}, {"round", round}, {"ms", 1000},
+                                       {"moves", QJsonArray{40, c}}});
+        QCOMPARE(published, round);
+        const QList<QJsonObject> records = a.conv->node().gameRecords("mines-plus");
+        QCOMPARE(records.size(), 1);
+        QVERIFY(Apps::payload(records[0]).startsWith(v1.fingerprint.left(16) + ":beginner;1000;"));
+        QTRY_COMPARE(b.conv->packageApp("mines-plus")->state().value("results").toArray().size(), 1);
+        QCOMPARE(b.conv->packageApp("mines-plus")->state().value("results").toArray()[0].toObject().value("round").toString(),
+                 round);
+
+        // Une autre version chez B : la partie n'y est plus, comptée à part
+        b.conv->setInstalledApps({v2});
+        PackageApp *other = b.conv->packageApp("mines-plus");
+        QCOMPARE(other->package().version, 2);
+        QVERIFY(other->state().value("results").toArray().isEmpty());
+        QCOMPARE(other->otherVersions(), 1);
+        QCOMPARE(other->context().value("otherVersions").toInt(), 1);
+        QVERIFY2(other->notice().startsWith("1 partie") && other->notice().contains("avec une autre version"), qPrintable(other->notice()));
+        {
+            PackageDialog d(*other, other->package());
+            QVERIFY(!d.findChild<QLabel *>("notice")->text().isEmpty());
+        }
+        b.conv->setInstalledApps({v1}); // de retour : la table est restée
+        QCOMPARE(b.conv->packageApp("mines-plus")->state().value("results").toArray().size(), 1);
+
+        // Désinstallé ; les jeux intégrés restent, sans empreinte
+        b.conv->setInstalledApps({});
+        QVERIFY(!b.conv->packageApp("mines-plus"));
+        QVERIFY(b.conv->packageApp("mines"));
+        Apps::Package unknown = v1;
+        unknown.kind = "weekly";
+        QVERIFY(!Conversation::canHost(unknown));
+        b.conv->setInstalledApps({unknown});
+        QVERIFY(!b.conv->packageApp("mines-plus")); // pas une sorte qu'il connaît
+    }
+
+    // Un jeu du jour installé : servi comme un intégré (tableau, fenêtre, annonces), son empreinte dans chaque
+    // résultat ; une autre version ne voit pas ses résultats ; désinstallé, il disparaît
+    void installedDailyGame()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        auto version = [&](int v) {
+            QMap<QString, QByteArray> files = Apps::Package::filesOf(":/apps/lettro");
+            QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+            m.insert("id", "lettro-bis");
+            m.insert("name", "Lettro bis");
+            m.insert("version", v);
+            files.insert("manifest.json", QJsonDocument(m).toJson());
+            return *Apps::Package::fromArchive(Apps::Package::pack(files, a.conv->store().personSeed()));
+        };
+        const Apps::Package v1 = version(1), v2 = version(2);
+        QVERIFY(Conversation::canHost(v1));
+        QVERIFY(!b.conv->dailyGames().contains("lettro-bis"));
+        a.conv->setInstalledApps({v1});
+        b.conv->setInstalledApps({v1});
+        QCOMPARE(b.conv->dailyGames().last(), QString("lettro-bis"));
+        QTRY_VERIFY(a.conv->daily("lettro-bis") && b.conv->daily("lettro-bis"));
+        QCOMPARE(b.conv->dailyPackage("lettro-bis")->fingerprint, v1.fingerprint);
+
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QString word = dayData(*a.conv, "lettro-bis", today).value("word").toString();
+        QCOMPARE(word, dayData(*a.conv, LettroGame, today).value("word").toString()); // mêmes règles que Lettro
+        QVERIFY(a.conv->submitDaily("lettro-bis", lettroPayload({word}, 20000)));
+        const QList<QJsonObject> records = a.conv->node().gameRecords("lettro-bis");
+        QCOMPARE(records.size(), 1);
+        QCOMPARE(Apps::payload(records[0]), v1.fingerprint.left(16) + ":20000;" + word);
+        QString mine;
+        QVERIFY(a.conv->dailyResult("lettro-bis", today, &mine));
+        QCOMPARE(mine, "20000;" + word); // sans l'empreinte, pour le paquet
+        QTRY_VERIFY(hasSystemLine(*b.conv, a.nick + " a trouvé le Lettro du jour en 1 essai"));
+        QTRY_COMPARE(b.conv->daily("lettro-bis")->results(today, b.conv->dailyPlayerOf()).size(), 1);
+        QVERIFY(b.conv->daily(LettroGame)->results(today, b.conv->dailyPlayerOf()).isEmpty());
+        {
+            ScriptDailyDialog dialog(*b.conv, "lettro-bis");
+            QVERIFY(dialog.windowTitle().startsWith("Lettro bis du "));
+        }
+
+        // Une autre version chez B : le résultat de A n'y compte pas
+        b.conv->setInstalledApps({v2});
+        QCOMPARE(b.conv->dailyPackage("lettro-bis")->version, 2);
+        QVERIFY(b.conv->daily("lettro-bis")->results(today, b.conv->dailyPlayerOf()).isEmpty());
+        b.conv->setInstalledApps({v1});
+        QCOMPARE(b.conv->daily("lettro-bis")->results(today, b.conv->dailyPlayerOf()).size(), 1);
+
+        b.conv->setInstalledApps({});
+        QVERIFY(!b.conv->daily("lettro-bis"));
+        QVERIFY(!b.conv->dailyGames().contains("lettro-bis"));
+        QVERIFY(b.conv->daily(LettroGame));
+    }
+
+    // L'exemple du guide (APP_GUIDE.md), tel qu'il y est écrit : A pose une question depuis sa fenêtre, B y répond ;
+    // un sondage publié par B sous une manche de A n'existe pas
+    void guideExampleRuns()
+    {
+        QFile guide(QFINDTESTDATA("../../APP_GUIDE.md"));
+        QVERIFY(guide.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(guide.readAll()).remove('\r'); // extrait en CRLF sous Windows
+        auto example = [&text](const QString &name) {
+            const QString marker = "<!-- example: poll/" + name + " -->\n```";
+            const int start = text.indexOf(marker);
+            const int body = text.indexOf('\n', start + marker.size()) + 1;
+            return start < 0 ? QByteArray() : text.mid(body, text.indexOf("\n```", body) - body).toUtf8();
+        };
+        QMap<QString, QByteArray> files{{"manifest.json", example("manifest.json")}, {"app.js", example("app.js")}};
+        QVERIFY(files.value("app.js").contains("const app = {"));
+
+        pair();
+        Person &a = person('a'), &b = person('b');
+        QString error;
+        const std::optional<Apps::Package> poll =
+            Apps::Package::fromArchive(Apps::Package::pack(files, a.conv->store().personSeed(), &error), &error);
+        QVERIFY2(poll, qPrintable(error));
+        QVERIFY(Conversation::canHost(*poll));
+        a.conv->setInstalledApps({*poll});
+        b.conv->setInstalledApps({*poll});
+        PackageApp *hostA = a.conv->packageApp("poll");
+        QVERIFY(hostA && hostA->loaded());
+        QVERIFY(hostA->menuText().isEmpty());
+
+        PackageDialog da(*hostA, *poll);
+        da.setFormAnswer([](const QJsonObject &) -> std::optional<QJsonObject> {
+            return QJsonObject{{"question", "Quelle couleur ?"}, {"a", "Rouge"}, {"b", "Bleu"}, {"c", ""}};
+        });
+        da.show();
+        QVERIFY(clickButton(da, "New poll…"));
+        const QString round = da.view().value("selected").toString();
+        QCOMPARE(round.size(), Apps::RoundIdLength);
+        QTRY_VERIFY(hasSystemLine(*b.conv, "📊 " + a.nick + " : Quelle couleur ?"));
+        QCOMPARE(hostA->menuText(), QString("📊 Poll: 1 unanswered"));
+
+        PackageApp *hostB = b.conv->packageApp("poll");
+        PackageDialog db(*hostB, *poll);
+        db.show();
+        db.input({{"select", round}});
+        QVERIFY(clickButton(db, "Rouge"));
+        QVERIFY(clickButton(db, "Bleu")); // la dernière réponse compte
+        auto votesOf = [](PackageApp *host) {
+            return host->state().value("polls").toArray()[0].toObject().value("votes").toObject();
+        };
+        QTRY_COMPARE(votesOf(hostA).value(b.conv->node().ownPlayer()).toInt(-1), 1);
+        QCOMPARE(hostB->menuText(), QString());
+
+        // Une manche de A, publiée par B : refusée par les règles, chez tous
+        const QString forged = hostA->context().value("round").toString();
+        QCOMPARE(hostB->act({{"type", "create"},
+                             {"round", forged},
+                             {"question", "Usurpé ?"},
+                             {"options", QJsonArray{"oui", "non"}}}),
+                 forged);
+        QTRY_COMPARE(a.conv->node().gameRecords("poll").size(), 4);
+        QCOMPARE(hostA->state().value("polls").toArray().size(), 1);
+        QCOMPARE(hostB->state().value("polls").toArray().size(), 1);
+    }
+
+    // Cocoban (jeu tout entier en paquet) : A résout le niveau 1 au clavier, annoncé chez B, classé chez lui
+    void cocobanThroughItsWindow()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        PackageApp *host = a.conv->packageApp("cocoban");
+        QVERIFY(host && host->loaded());
+        PackageDialog d(*host, host->package());
+        d.show();
+        QVERIFY(QTest::qWaitForWindowActive(&d));
+        // Les touches vont à ce qui a le focus : la scène, pas la liste des niveaux (ni un bouton cliqué)
+        auto keys = [&](const QList<Qt::Key> &list) {
+            for (Qt::Key k : list) {
+                QCOMPARE(QApplication::focusWidget(), d.scene());
+                QTest::keyClick(QApplication::focusWidget(), k);
+            }
+        };
+        // Un clic loin du joueur : il y marche, au rythme de la page (pas d'un bond)
+        auto moves = [&d] { return d.view().value("games").toObject().value("1").toObject().value("moves").toString(); };
+        d.input({{"click", "c:25"}});
+        QCOMPARE(moves(), QString("d"));
+        QTRY_COMPARE(moves(), QString("dd"));
+        d.input({{"click", "restart"}});
+        QCOMPARE(moves(), QString());
+        keys({Qt::Key_Right, Qt::Key_Right, Qt::Key_Right, Qt::Key_Right, Qt::Key_Down, Qt::Key_Left, Qt::Key_Left,
+              Qt::Key_Left, Qt::Key_Down, Qt::Key_Right, Qt::Key_Right, Qt::Key_Backspace});
+        keys({Qt::Key_Right}); // annulé par le bouton
+        QVERIFY(clickButton(d, "Annuler"));
+        keys({Qt::Key_Right, Qt::Key_Right});
+        QVERIFY(visibleButton(d, "Niveau suivant"));
+        QTRY_VERIFY(hasSystemLine(*a.conv, "📦 Vous avez résolu le niveau 1 de Cocoban en 6 poussées et 12 coups"));
+        QTRY_VERIFY(hasSystemLine(*b.conv, "📦 " + a.nick + " a résolu le niveau 1 de Cocoban en 6 poussées et 12 coups"));
+        QCOMPARE(b.conv->packageApp("cocoban")->state().value("results").toArray().size(), 1);
+        QVERIFY(clickButton(d, "Niveau suivant"));
+        QCOMPARE(d.view().value("current").toInt(), 2);
+        keys({Qt::Key_Down}); // le niveau 2, pas la ligne suivante de la liste
+        QCOMPARE(d.view().value("current").toInt(), 2);
+    }
+
     // ---------------------------------------------------------------- Go
+
+    // Le go d'une conversation : son hôte générique (cf. packageapp.h), ses actions et son état (le paquet du go)
+    static PackageApp &go(Conversation &c) { return *c.packageApp("go"); }
+    static int goPointOf(const QString &text) // 9×9 : colonnes sans I, lignes comptées du bas
+    {
+        if (text == "pass")
+            return -1;
+        return (9 - text.mid(1).toInt()) * 9 + int(QString("ABCDEFGHJ").indexOf(text.at(0)));
+    }
+    static QString challengeGo(Conversation &c, const QString &opponent, int size, bool white = false, int moveDays = 3)
+    {
+        return go(c).act({{"type", "challenge"}, {"round", go(c).context().value("round")}, {"opponent", opponent},
+                          {"size", size}, {"color", white ? "white" : "black"}, {"moveDays", moveDays}});
+    }
+    static bool goAct(Conversation &c, const QJsonObject &request) { return !go(c).act(request).isEmpty(); }
+    static bool answerGo(Conversation &c, const QString &id, bool accept)
+    {
+        return goAct(c, {{"type", "answer"}, {"id", id}, {"accept", accept}});
+    }
+    static bool playGo(Conversation &c, const QString &id, const QString &point)
+    {
+        return goAct(c, {{"type", "play"}, {"id", id}, {"point", goPointOf(point)}});
+    }
+    static bool resignGo(Conversation &c, const QString &id) { return goAct(c, {{"type", "resign"}, {"id", id}}); }
+    static bool resumeGo(Conversation &c, const QString &id) { return goAct(c, {{"type", "resume"}, {"id", id}}); }
+    static bool claimGoTimeout(Conversation &c, const QString &id) { return goAct(c, {{"type", "timeout"}, {"id", id}}); }
+    static QString createGoTournament(Conversation &c, const QString &name, int size, int moveDays)
+    {
+        return go(c).act({{"type", "tournament"}, {"round", go(c).context().value("round")}, {"name", name},
+                          {"size", size}, {"moveDays", moveDays}});
+    }
+    static bool joinGoTournament(Conversation &c, const QString &id, bool join)
+    {
+        return goAct(c, {{"type", "join"}, {"id", id}, {"join", join}});
+    }
+    static bool startGoTournament(Conversation &c, const QString &id) { return goAct(c, {{"type", "start"}, {"id", id}}); }
+    static QJsonArray goMatches(Conversation &c) { return go(c).state().value("matches").toArray(); }
+    static QJsonObject goFind(const QJsonArray &list, const QString &id)
+    {
+        for (const QJsonValue &v : list)
+            if (v.toObject().value("id").toString() == id)
+                return v.toObject();
+        return {};
+    }
+    static QJsonObject goMatch(Conversation &c, const QString &id) { return goFind(goMatches(c), id); }
+    static QJsonObject goTournament(Conversation &c, const QString &id)
+    {
+        return goFind(go(c).state().value("tournaments").toArray(), id);
+    }
+    static QString status(const QJsonObject &o) { return o.value("status").toString(); }
+    static int moves(const QJsonObject &m) { return int(m.value("moveIds").toArray().size()); }
+    static int stoneAt(const QJsonObject &m, const QString &point) // 0 : vide, 1 : noir, 2 : blanc
+    {
+        return m.value("game").toObject().value("board").toArray().at(goPointOf(point)).toInt();
+    }
+    static QStringList strings(const QJsonValue &v)
+    {
+        QStringList out;
+        for (const QJsonValue &s : v.toArray())
+            out << s.toString();
+        return out;
+    }
+
+    // La fenêtre du go d'une conversation : celle de son paquet (cf. packagedialog.h) ; les confirmations acceptées
+    static std::unique_ptr<PackageDialog> goDialog(Conversation &c)
+    {
+        auto d = std::make_unique<PackageDialog>(go(c), go(c).package());
+        d->setConfirm([](const QString &) { return true; });
+        d->show();
+        return d;
+    }
+    static QPushButton *visibleButton(QWidget &d, const QString &text)
+    {
+        for (QPushButton *p : d.findChildren<QPushButton *>())
+            if (p->text() == text && p->isVisible())
+                return p;
+        return nullptr;
+    }
+    static bool clickButton(QWidget &d, const QString &text) // faux s'il n'est pas visible
+    {
+        QPushButton *b = visibleButton(d, text);
+        if (b)
+            QTest::mouseClick(b, Qt::LeftButton);
+        return b;
+    }
+    static QPoint goPoint(PackageDialog &d, const QString &point) // une intersection cliquable, nulle sinon
+    {
+        return d.scene()->itemCenter(QStringLiteral("pt:%1").arg(goPointOf(point))).toPoint();
+    }
+    static bool goInteractive(PackageDialog &d) // une pierre peut être posée (intersections cliquables)
+    {
+        for (const QJsonValue &b : d.page().value("main").toArray())
+            for (const QJsonValue &item : b.toObject().value("scene").toObject().value("items").toArray())
+                if (item.toObject().value("hoverOnly").toBool())
+                    return true;
+        return false;
+    }
+    static QSet<int> goMarked(PackageDialog &d)
+    {
+        QSet<int> out;
+        for (const QJsonValue &p : d.view().value("marked").toObject().value("dead").toArray())
+            out.insert(p.toInt());
+        return out;
+    }
 
     // A défie B, B accepte, chacun joue à son tour, A abandonne : annoncé des deux côtés, retrouvé au redémarrage
     void goMatchBetweenTwoMembers()
     {
         pair();
         Person &a = person('a'), &b = person('b');
-        QSignalSpy changed(b.conv.get(), &Conversation::goChanged);
+        QSignalSpy changed(&go(*b.conv), &PackageHost::changed);
         const QString bob = a.conv->node().playerOf(b.onion);
-        QVERIFY(a.conv->challengeGo(a.conv->dailyPlayer(), 9, Go::Stone::Black).isEmpty()); // soi-même
-        QVERIFY(a.conv->challengeGo(bob, 10, Go::Stone::Black).isEmpty());                  // 9, 13 ou 19
-        const QString id = a.conv->challengeGo(bob, 9, Go::Stone::Black);
+        QVERIFY(challengeGo(*a.conv, a.conv->dailyPlayer(), 9).isEmpty()); // soi-même
+        QVERIFY(challengeGo(*a.conv, bob, 10).isEmpty());                  // 9, 13 ou 19
+        const QString id = challengeGo(*a.conv, bob, 9);
         QVERIFY(!id.isEmpty());
         QTRY_VERIFY(hasSystemLine(*a.conv, "Vous défiez " + b.nick + " au go (9×9)"));
         QTRY_VERIFY(hasSystemLine(*b.conv, a.nick + " vous défie au go (9×9)"));
         QTRY_VERIFY(changed.count() > 0);
-        QCOMPARE(b.conv->goMatch(id).status, Go::Match::Status::Proposed);
-        QVERIFY(!b.conv->playGo(id, Go::pointFromText(9, "E5"))); // pas encore acceptée
-        QVERIFY(!a.conv->answerGo(id, true));                    // c'est à B d'accepter
-        QVERIFY(b.conv->answerGo(id, true));
-        QTRY_COMPARE(a.conv->goMatch(id).status, Go::Match::Status::Playing);
+        QTRY_COMPARE(go(*b.conv).menuText(), QString("Go : 1 partie vous attend")); // le défi reçu (menu du paquet)
+        QVERIFY(go(*a.conv).menuText().isEmpty()); // A attend B : son entrée habituelle
+        QCOMPARE(status(goMatch(*b.conv, id)), QString("proposed"));
+        QVERIFY(!playGo(*b.conv, id, "E5")); // pas encore acceptée
+        QVERIFY(!answerGo(*a.conv, id, true));                    // c'est à B d'accepter
+        QVERIFY(answerGo(*b.conv, id, true));
+        QTRY_COMPARE(status(goMatch(*a.conv, id)), QString("playing"));
         QTRY_VERIFY(hasSystemLine(*a.conv, "La partie de go commence : vous avec les noirs, " + b.nick));
 
-        QVERIFY(!b.conv->playGo(id, Go::pointFromText(9, "E5"))); // les noirs commencent
-        QVERIFY(a.conv->playGo(id, Go::pointFromText(9, "E5")));
-        QTRY_COMPARE(b.conv->goMatch(id).moveIds.size(), 1);
-        QVERIFY(!b.conv->playGo(id, Go::pointFromText(9, "E5"))); // occupé
-        QVERIFY(b.conv->playGo(id, Go::pointFromText(9, "D5")));
-        QTRY_COMPARE(a.conv->goMatch(id).moveIds.size(), 2);
-        const Go::Match seen = a.conv->goMatch(id);
-        QCOMPARE(seen.game.at(Go::pointFromText(9, "D5")), Go::Stone::White);
-        QCOMPARE(seen.toMove(), a.conv->dailyPlayer());
-        QCOMPARE(a.conv->goPlayerName(seen, bob), b.nick);
-        QCOMPARE(a.conv->goMatches().size(), 1);
+        QVERIFY(!playGo(*b.conv, id, "E5")); // les noirs commencent
+        QVERIFY(playGo(*a.conv, id, "E5"));
+        QTRY_COMPARE(moves(goMatch(*b.conv, id)), 1);
+        QVERIFY(!playGo(*b.conv, id, "E5")); // occupé
+        QVERIFY(playGo(*b.conv, id, "D5"));
+        QTRY_COMPARE(moves(goMatch(*a.conv, id)), 2);
+        const QJsonObject seen = goMatch(*a.conv, id);
+        QCOMPARE(stoneAt(seen, "D5"), 2);
+        QCOMPARE(seen.value("toMove").toString(), a.conv->dailyPlayer());
+        QCOMPARE(go(*a.conv).context().value("names").toObject().value(bob).toString(), b.nick);
+        QCOMPARE(goMatches(*a.conv).size(), 1);
 
-        QVERIFY(a.conv->resignGo(id));
+        QVERIFY(resignGo(*a.conv, id));
         QTRY_VERIFY(hasSystemLine(*b.conv, a.nick + " abandonne la partie de go : vous gagnez"));
         QTRY_VERIFY(hasSystemLine(*a.conv, "Vous abandonnez la partie de go : " + b.nick + " gagne"));
-        QVERIFY(!a.conv->playGo(id, Go::pointFromText(9, "C3"))); // finie
-        QVERIFY(!b.conv->resignGo(id));
+        QVERIFY(!playGo(*a.conv, id, "C3")); // finie
+        QVERIFY(!resignGo(*b.conv, id));
 
         Conversation restarted(*b.settings, QString(16, '1'), m_dir->filePath("b.jsonl"));
         restarted.loadHistory();
         QTRY_VERIFY(hasSystemLine(restarted, a.nick + " abandonne la partie de go : vous gagnez"));
-        const Go::Match again = restarted.goMatch(id);
-        QCOMPARE(again.status, Go::Match::Status::Finished);
-        QCOMPARE(again.winner(), Go::Stone::White);
-        QCOMPARE(again.moveIds, seen.moveIds);
+        const QJsonObject again = goMatch(restarted, id);
+        QCOMPARE(status(again), QString("finished"));
+        QCOMPARE(again.value("winner").toInt(), 2);
+        QCOMPARE(again.value("moveIds"), seen.value("moveIds"));
     }
 
     // La fenêtre suit la partie : accepter, jouer à la souris, passer, jouer au clavier
@@ -691,46 +1219,36 @@ private slots:
     {
         pair();
         Person &a = person('a'), &b = person('b');
-        const QString id = a.conv->challengeGo(a.conv->node().playerOf(b.onion), 9, Go::Stone::Black);
+        const QString id = challengeGo(*a.conv, a.conv->node().playerOf(b.onion), 9);
         QVERIFY(!id.isEmpty());
-        QTRY_COMPARE(b.conv->goMatches().size(), 1);
-        auto button = [](GoDialog &d, const QString &text) {
-            for (QPushButton *p : d.findChildren<QPushButton *>())
-                if (p->text() == text)
-                    return p;
-            return static_cast<QPushButton *>(nullptr);
-        };
-        auto click = [](GoView *view, const QString &point) {
-            QTest::mouseClick(view, Qt::LeftButton, {}, view->pointCenter(Go::pointFromText(9, point)).toPoint());
-        };
-        GoDialog da(*a.conv), db(*b.conv);
-        da.show();
-        db.show();
-        QCOMPARE(db.currentId(), id);
-        QVERIFY(button(db, "Accepter") && button(db, "Accepter")->isVisible());
-        QVERIFY(!button(da, "Accepter")->isVisible());    // le défi est à B
-        QVERIFY(button(da, "Retirer le défi")->isVisible()); // A peut le retirer
-        QVERIFY(!da.view()->interactive());
-        QTest::mouseClick(button(db, "Accepter"), Qt::LeftButton);
-        QTRY_VERIFY(da.view()->interactive()); // A a les noirs
-        QVERIFY(!db.view()->interactive());
+        QTRY_COMPARE(goMatches(*b.conv).size(), 1);
+        auto da = goDialog(*a.conv), db = goDialog(*b.conv);
+        QCOMPARE(db->view().value("current").toString(), "m:" + id); // la première de la liste
+        QVERIFY(visibleButton(*db, "Accepter"));
+        QVERIFY(!visibleButton(*da, "Accepter"));       // le défi est à B
+        QVERIFY(visibleButton(*da, "Retirer le défi")); // A peut le retirer
+        QVERIFY(!goInteractive(*da));
+        QVERIFY2(clickButton(*db, "Accepter"), "Accepter");
+        QTRY_VERIFY(goInteractive(*da)); // A a les noirs
+        QVERIFY(!goInteractive(*db));
 
-        click(da.view(), "E5");
-        QTRY_COMPARE(db.view()->game().at(Go::pointFromText(9, "E5")), Go::Stone::Black);
-        QVERIFY(!da.view()->interactive());
-        QTRY_VERIFY(db.view()->interactive());
-        click(db.view(), "E5"); // occupé : rien
-        QCOMPARE(b.conv->goMatch(id).moveIds.size(), 1);
-        QTest::mouseClick(button(db, "Passer"), Qt::LeftButton);
-        QTRY_VERIFY(da.view()->interactive());
-        QCOMPARE(a.conv->goMatch(id).moveIds.size(), 2);
+        QTest::mouseClick(da->scene(), Qt::LeftButton, {}, goPoint(*da, "E5"));
+        QTRY_COMPARE(stoneAt(goMatch(*b.conv, id), "E5"), 1);
+        QTRY_VERIFY(!goInteractive(*da));
+        QTRY_VERIFY(goInteractive(*db));
+        QVERIFY(goPoint(*db, "E5").isNull()); // occupé : pas cliquable
+        QVERIFY2(clickButton(*db, "Passer"), "Passer");
+        QTRY_VERIFY(goInteractive(*da));
+        QCOMPARE(moves(goMatch(*a.conv, id)), 2);
 
         // Clavier : le curseur part du centre (occupé), une flèche, Entrée
-        da.view()->setFocus();
-        QTest::keyClick(da.view(), Qt::Key_Right);
-        QTest::keyClick(da.view(), Qt::Key_Return);
-        QTRY_COMPARE(b.conv->goMatch(id).game.at(Go::pointFromText(9, "F5")), Go::Stone::Black);
-        QTRY_VERIFY(button(db, "Abandonner")->isVisible());
+        da->scene()->setFocus();
+        QTest::keyClick(da->scene(), Qt::Key_Return); // E5 : occupé, rien
+        QCOMPARE(moves(goMatch(*a.conv, id)), 2);
+        QTest::keyClick(da->scene(), Qt::Key_Right);
+        QTest::keyClick(da->scene(), Qt::Key_Return);
+        QTRY_COMPARE(stoneAt(goMatch(*b.conv, id), "F5"), 1);
+        QTRY_VERIFY(visibleButton(*db, "Abandonner"));
     }
 
     // Deux passes : B reprend ; deux passes encore ; A marque la pierre blanche morte et le propose, B l'accepte
@@ -738,61 +1256,52 @@ private slots:
     {
         pair();
         Person &a = person('a'), &b = person('b');
-        const QString id = a.conv->challengeGo(a.conv->node().playerOf(b.onion), 9, Go::Stone::Black);
-        QTRY_COMPARE(b.conv->goMatches().size(), 1);
-        QVERIFY(b.conv->answerGo(id, true));
-        QTRY_COMPARE(a.conv->goMatch(id).status, Go::Match::Status::Playing);
+        const QString id = challengeGo(*a.conv, a.conv->node().playerOf(b.onion), 9);
+        QTRY_COMPARE(goMatches(*b.conv).size(), 1);
+        QVERIFY(answerGo(*b.conv, id, true));
+        QTRY_COMPARE(status(goMatch(*a.conv, id)), QString("playing"));
         auto play = [&](Person &p, const QString &point) {
-            const int n = int(p.conv->goMatch(id).moveIds.size());
-            QVERIFY(p.conv->playGo(id, Go::pointFromText(9, point)));
-            QTRY_COMPARE(a.conv->goMatch(id).moveIds.size(), n + 1);
-            QTRY_COMPARE(b.conv->goMatch(id).moveIds.size(), n + 1);
+            const int n = int(moves(goMatch(*p.conv, id)));
+            QVERIFY(playGo(*p.conv, id, point));
+            QTRY_COMPARE(moves(goMatch(*a.conv, id)), n + 1);
+            QTRY_COMPARE(moves(goMatch(*b.conv, id)), n + 1);
         };
         play(a, "E5");
         play(b, "C3");
         play(a, "pass");
         play(b, "pass");
         QTRY_VERIFY(hasSystemLine(*a.conv, "deux passes de suite, place au décompte"));
-        QCOMPARE(a.conv->goMatch(id).status, Go::Match::Status::Counting);
-        QVERIFY(!a.conv->playGo(id, Go::pointFromText(9, "D4")));
-        QVERIFY(b.conv->resumeGo(id));
-        QTRY_COMPARE(a.conv->goMatch(id).status, Go::Match::Status::Playing);
+        QCOMPARE(status(goMatch(*a.conv, id)), QString("counting"));
+        QVERIFY(!playGo(*a.conv, id, "D4"));
+        QVERIFY(resumeGo(*b.conv, id));
+        QTRY_COMPARE(status(goMatch(*a.conv, id)), QString("playing"));
         QTRY_VERIFY(hasSystemLine(*a.conv, b.nick + " reprend la partie de go"));
-        QCOMPARE(a.conv->goMatch(id).toMove(), a.conv->dailyPlayer()); // B a passé en dernier
+        QCOMPARE(goMatch(*a.conv, id).value("toMove").toString(), a.conv->dailyPlayer()); // B a passé en dernier
         play(a, "pass");
         play(b, "pass");
-        QTRY_COMPARE(b.conv->goMatch(id).status, Go::Match::Status::Counting);
+        QTRY_COMPARE(status(goMatch(*b.conv, id)), QString("counting"));
 
-        auto button = [](GoDialog &d, const QString &text) {
-            for (QPushButton *p : d.findChildren<QPushButton *>())
-                if (p->text() == text)
-                    return p;
-            return static_cast<QPushButton *>(nullptr);
-        };
-        GoDialog da(*a.conv), db(*b.conv);
-        da.show();
-        db.show();
-        QVERIFY(button(da, "Reprendre la partie")->isVisible());
-        QVERIFY(button(da, "Proposer ce décompte")->isVisible());
-        QVERIFY(!button(da, "Passer")->isVisible());
-        const int c3 = Go::pointFromText(9, "C3");
-        QTest::mouseClick(da.view(), Qt::LeftButton, {}, da.view()->pointCenter(c3).toPoint());
-        QCOMPARE(da.view()->dead(), QSet<int>({c3}));
-        QTest::mouseClick(button(da, "Proposer ce décompte"), Qt::LeftButton);
-        QVERIFY(!button(da, "Proposer ce décompte")); // « Proposé : en attente de … »
-        QTRY_COMPARE(b.conv->goMatch(id).proposals.size(), 1);
-        QTRY_COMPARE(db.view()->dead(), QSet<int>({c3})); // la proposition de A, montrée d'office
-        QPushButton *agree = button(db, "Accepter ce décompte");
-        QVERIFY(agree && agree->isVisible());
-        QTest::mouseClick(agree, Qt::LeftButton);
-        QTRY_COMPARE(a.conv->goMatch(id).status, Go::Match::Status::Finished);
-        const Go::Match done = a.conv->goMatch(id);
-        QCOMPARE(done.end, Go::Match::End::Count);
-        QCOMPARE(done.score.black, 162); // tout le goban
-        QCOMPARE(done.score.white, Go::DefaultKomiHalves);
+        auto da = goDialog(*a.conv), db = goDialog(*b.conv);
+        QVERIFY(visibleButton(*da, "Reprendre la partie"));
+        QVERIFY(visibleButton(*da, "Proposer ce décompte"));
+        QVERIFY(!visibleButton(*da, "Passer"));
+        const int c3 = goPointOf("C3");
+        QTest::mouseClick(da->scene(), Qt::LeftButton, {}, goPoint(*da, "C3"));
+        QCOMPARE(goMarked(*da), QSet<int>({c3}));
+        QVERIFY2(clickButton(*da, "Proposer ce décompte"), "Proposer ce décompte");
+        QTRY_COMPARE(goMatch(*b.conv, id).value("proposals").toArray().size(), 1);
+        QTRY_VERIFY(!visibleButton(*da, "Proposer ce décompte")); // « Proposé : en attente de … »
+        QTRY_COMPARE(goMarked(*db), QSet<int>({c3})); // la proposition de A, montrée d'office
+        QTRY_VERIFY(visibleButton(*db, "Accepter ce décompte"));
+        QVERIFY2(clickButton(*db, "Accepter ce décompte"), "Accepter ce décompte");
+        QTRY_COMPARE(status(goMatch(*a.conv, id)), QString("finished"));
+        const QJsonObject done = goMatch(*a.conv, id);
+        QCOMPARE(done.value("end").toString(), QString("count"));
+        QCOMPARE(done.value("score").toObject().value("black").toInt(), 162); // tout le goban
+        QCOMPARE(done.value("score").toObject().value("white").toInt(), 15); // komi : 7,5
         QTRY_VERIFY(hasSystemLine(*a.conv, "Partie de go finie : vous gagnez de"));
         QTRY_VERIFY(hasSystemLine(*b.conv, "Partie de go finie : " + a.nick + " gagne de"));
-        QTRY_VERIFY(!button(db, "Accepter ce décompte") || !button(db, "Accepter ce décompte")->isVisible());
+        QTRY_VERIFY(!visibleButton(*db, "Accepter ce décompte"));
     }
 
     // B n'a pas joué depuis 4 jours (délai : 3) : A réclame la victoire depuis la fenêtre ; annoncé des deux côtés
@@ -800,34 +1309,29 @@ private slots:
     {
         pair();
         Person &a = person('a'), &b = person('b');
-        QVERIFY(a.conv->challengeGo(a.conv->node().playerOf(b.onion), 9, Go::Stone::Black, 2).isEmpty()); // 1, 3, 7
-        const QString id = a.conv->challengeGo(a.conv->node().playerOf(b.onion), 9, Go::Stone::Black);
-        QTRY_COMPARE(b.conv->goMatches().size(), 1);
-        QVERIFY(b.conv->answerGo(id, true));
-        QTRY_COMPARE(a.conv->goMatch(id).status, Go::Match::Status::Playing);
-        QVERIFY(!a.conv->claimGoTimeout(id)); // c'est à A de jouer
+        QVERIFY(challengeGo(*a.conv, a.conv->node().playerOf(b.onion), 9, false, 2).isEmpty()); // 1, 3, 7
+        const QString id = challengeGo(*a.conv, a.conv->node().playerOf(b.onion), 9);
+        QTRY_COMPARE(goMatches(*b.conv).size(), 1);
+        QVERIFY(answerGo(*b.conv, id, true));
+        QTRY_COMPARE(status(goMatch(*a.conv, id)), QString("playing"));
+        QVERIFY(!claimGoTimeout(*a.conv, id)); // c'est à A de jouer
         // Le coup de A, joué il y a 4 jours (cf. GroupNode::sendGameRecord : l'heure du coup)
-        const qint64 fourDaysAgo = QDateTime::currentMSecsSinceEpoch() - 4 * Go::DayMs;
+        const qint64 fourDaysAgo = QDateTime::currentMSecsSinceEpoch() - 4 * 24LL * 3600 * 1000;
         QVERIFY(!a.conv->node()
-                     .sendGameRecord(QString::fromLatin1(Go::GameName), id, QString::fromLatin1(Go::Kind::Move),
-                                     Go::encodeMove(1, QString(), 9, Go::pointFromText(9, "E5")), fourDaysAgo)
+                     .sendGameRecord("go", id, "move", "1;;E5", fourDaysAgo)
                      .isEmpty());
-        QTRY_COMPARE(b.conv->goMatch(id).moveIds.size(), 1);
-        QVERIFY(!b.conv->claimGoTimeout(id)); // c'est B qui est en retard
+        QTRY_COMPARE(moves(goMatch(*b.conv, id)), 1);
+        QVERIFY(!claimGoTimeout(*b.conv, id)); // c'est B qui est en retard
 
-        GoDialog da(*a.conv);
-        da.show();
-        QPushButton *claim = nullptr;
-        for (QPushButton *p : da.findChildren<QPushButton *>())
-            if (p->text() == "Réclamer la victoire")
-                claim = p;
-        QVERIFY(claim && claim->isVisible());
+        auto da = goDialog(*a.conv);
+        QPushButton *claim = visibleButton(*da, "Réclamer la victoire");
+        QVERIFY(claim);
         QTest::mouseClick(claim, Qt::LeftButton);
-        QTRY_COMPARE(b.conv->goMatch(id).status, Go::Match::Status::Finished);
-        QCOMPARE(b.conv->goMatch(id).end, Go::Match::End::Timeout);
+        QTRY_COMPARE(status(goMatch(*b.conv, id)), QString("finished"));
+        QCOMPARE(goMatch(*b.conv, id).value("end").toString(), QString("timeout"));
         QTRY_VERIFY(hasSystemLine(*b.conv, "Délai dépassé : vous perdez la partie de go contre " + a.nick));
         QTRY_VERIFY(hasSystemLine(*a.conv, b.nick + " n'a pas joué à temps, vous gagnez la partie de go"));
-        QVERIFY(!claim->isVisible());
+        QTRY_VERIFY(!visibleButton(*da, "Réclamer la victoire"));
     }
 
     // A organise, B s'inscrit depuis la fenêtre, C par la conversation ; A lance : trois parties, classement, vainqueur
@@ -839,72 +1343,77 @@ private slots:
         c.conv->node().setOnline(c.onion);
         QTRY_VERIFY(c.conv->node().isConnected(a.onion) && c.conv->node().isConnected(b.onion));
 
-        QVERIFY(a.conv->createGoTournament("  ", 9, 3).isEmpty()); // un nom
-        const QString id = a.conv->createGoTournament("Décembre", 9, 3);
+        QVERIFY(createGoTournament(*a.conv, "  ", 9, 3).isEmpty()); // un nom
+        const QString id = createGoTournament(*a.conv, "Décembre", 9, 3);
         QVERIFY(!id.isEmpty());
         QTRY_VERIFY(hasSystemLine(*b.conv, a.nick + " organise le tournoi de go « Décembre » (9×9)"));
-        QTRY_VERIFY(!c.conv->goTournament(id).id.isEmpty());
-        QVERIFY(!a.conv->startGoTournament(id)); // seul inscrit
+        QTRY_VERIFY(!goTournament(*c.conv, id).isEmpty());
+        QVERIFY(!startGoTournament(*a.conv, id)); // seul inscrit
 
-        GoDialog db(*b.conv);
-        db.show();
-        QVERIFY(db.showsTournament());
-        auto button = [](GoDialog &d, const QString &text) {
-            for (QPushButton *p : d.findChildren<QPushButton *>())
-                if (p->text() == text && p->isVisible())
-                    return p;
-            return static_cast<QPushButton *>(nullptr);
-        };
-        QVERIFY(button(db, "S'inscrire"));
-        QVERIFY(!button(db, "Lancer le tournoi")); // pas l'organisateur
-        QTest::mouseClick(button(db, "S'inscrire"), Qt::LeftButton);
-        QTRY_VERIFY(button(db, "Se désinscrire"));
-        QVERIFY(c.conv->joinGoTournament(id, true));
-        QVERIFY(!c.conv->joinGoTournament(id, true)); // déjà inscrit
-        QTRY_COMPARE(a.conv->goTournament(id).entrants.size(), 3);
-        QVERIFY(!b.conv->startGoTournament(id)); // seul l'organisateur lance
-        QVERIFY(a.conv->startGoTournament(id));
+        auto db = goDialog(*b.conv); // le tournoi, en tête de liste
+        QVERIFY(visibleButton(*db, "S'inscrire"));
+        QVERIFY(!visibleButton(*db, "Lancer le tournoi")); // pas l'organisateur
+        QVERIFY2(clickButton(*db, "S'inscrire"), "S'inscrire");
+        QTRY_VERIFY(visibleButton(*db, "Se désinscrire"));
+        QVERIFY(joinGoTournament(*c.conv, id, true));
+        QVERIFY(!joinGoTournament(*c.conv, id, true)); // déjà inscrit
+        QTRY_COMPARE(goTournament(*a.conv, id).value("entrants").toArray().size(), 3);
+        QVERIFY(!startGoTournament(*b.conv, id)); // seul l'organisateur lance
+        QVERIFY(startGoTournament(*a.conv, id));
         QTRY_VERIFY(hasSystemLine(*c.conv, "Le tournoi de go « Décembre » commence : 3 joueurs, 3 parties"));
-        QTRY_COMPARE(b.conv->goTournament(id).status, Go::Tournament::Status::Running);
-        QVERIFY(!c.conv->joinGoTournament(id, false)); // lancé
+        QTRY_COMPARE(status(goTournament(*b.conv, id)), QString("running"));
+        QVERIFY(!joinGoTournament(*c.conv, id, false)); // lancé
 
-        const Go::Tournament t = a.conv->goTournament(id);
-        QCOMPARE(t.players.size(), 3);
-        QCOMPARE(t.players.first(), a.conv->dailyPlayer()); // l'organisateur d'abord
-        QTRY_COMPARE(c.conv->goMatches().size(), 3);
+        const QJsonObject t = goTournament(*a.conv, id);
+        QCOMPARE(t.value("players").toArray().size(), 3);
+        QCOMPARE(t.value("players").toArray().first().toString(), a.conv->dailyPlayer()); // l'organisateur d'abord
+        QTRY_COMPARE(goMatches(*c.conv).size(), 3);
         // Chacun abandonne ce qu'il faut : A bat B et C, B bat C
         auto loserOf = [&](const QString &matchId, Person &loser) {
-            QTRY_VERIFY(loser.conv->goMatch(matchId).status == Go::Match::Status::Playing);
-            QVERIFY(loser.conv->resignGo(matchId));
+            QTRY_VERIFY(goMatch(*loser.conv, matchId).value("status") == "playing");
+            QVERIFY(resignGo(*loser.conv, matchId));
         };
         const QString pa = a.conv->dailyPlayer(), pb = b.conv->dailyPlayer(), pc = c.conv->dailyPlayer();
         auto matchOf = [&](const QString &x, const QString &y) {
-            for (const QString &mid : t.matchIds) {
-                const Go::Match m = a.conv->goMatch(mid);
-                if ((m.black == x && m.white == y) || (m.black == y && m.white == x))
+            for (const QString &mid : strings(t.value("matchIds"))) {
+                const QJsonObject m = goMatch(*a.conv, mid);
+                const QString black = m.value("black").toString(), white = m.value("white").toString();
+                if ((black == x && white == y) || (black == y && white == x))
                     return mid;
             }
             return QString();
         };
         loserOf(matchOf(pa, pb), b);
         loserOf(matchOf(pa, pc), c);
-        QTRY_COMPARE(a.conv->goTournament(id).standings.first().points, 2);
-        QCOMPARE(a.conv->goTournament(id).status, Go::Tournament::Status::Running);
+        QTRY_COMPARE(goTournament(*a.conv, id).value("standings").toArray().first().toObject().value("points").toInt(), 2);
+        QCOMPARE(status(goTournament(*a.conv, id)), QString("running"));
         loserOf(matchOf(pb, pc), c);
-        QTRY_COMPARE(b.conv->goTournament(id).status, Go::Tournament::Status::Finished);
+        QTRY_COMPARE(status(goTournament(*b.conv, id)), QString("finished"));
         QTRY_VERIFY(hasSystemLine(*b.conv, "Tournoi de go « Décembre » fini : " + a.nick + " le gagne"));
         QTRY_VERIFY(hasSystemLine(*a.conv, "Tournoi de go « Décembre » fini : vous le gagnez"));
-        const Go::Tournament done = b.conv->goTournament(id);
-        QCOMPARE(done.winners, QStringList({pa}));
-        QCOMPARE(done.standings[1].player, pb);
+        const QJsonObject done = goTournament(*b.conv, id);
+        QCOMPARE(strings(done.value("winners")), QStringList({pa}));
+        QCOMPARE(done.value("standings").toArray().at(1).toObject().value("player").toString(), pb);
 
-        db.select(id, true);
-        auto *table = db.findChild<QTableWidget *>();
-        QVERIFY(table);
-        QTRY_COMPARE(table->rowCount(), 3);
+        db->input({{"select", "t:" + id}});
+        QTableWidget *table = nullptr;
+        QTRY_VERIFY((table = [&db] {
+            for (QTableWidget *t : db->findChildren<QTableWidget *>())
+                if (t->isVisible() && t->rowCount() == 3)
+                    return t;
+            return static_cast<QTableWidget *>(nullptr);
+        }()));
         QCOMPARE(table->item(0, 1)->text(), a.nick);
         QCOMPARE(table->item(0, 2)->text(), QString("2"));
         QCOMPARE(table->item(1, 1)->text(), QString("Vous"));
+        // Une partie du tournoi, ouverte depuis sa liste
+        QListWidget *games = nullptr;
+        for (QListWidget *l : db->findChildren<QListWidget *>())
+            if (l->isVisible() && l->objectName() != "sidebar")
+                games = l;
+        QVERIFY(games && games->count() == 3);
+        QTest::mouseClick(games->viewport(), Qt::LeftButton, {}, games->visualItemRect(games->item(0)).center());
+        QTRY_VERIFY(db->view().value("current").toString().startsWith("m:" + id + ":"));
     }
 
     // Un nom piégé (balises, %1) s'affiche tel qu'il a été tapé : jamais interprété, ni décalé par les arguments
@@ -913,24 +1422,21 @@ private slots:
         pair();
         Person &a = person('a'), &b = person('b');
         const QString name = "%1 <b>gras</b> %2";
-        const QString id = a.conv->createGoTournament(name, 9, 3);
+        const QString id = createGoTournament(*a.conv, name, 9, 3);
         QVERIFY(!id.isEmpty());
         QTRY_VERIFY(hasSystemLine(*b.conv, a.nick + " organise le tournoi de go « " + name + " » (9×9)"));
 
-        GoDialog db(*b.conv);
-        db.show();
-        QVERIFY(db.showsTournament());
+        auto db = goDialog(*b.conv);
         bool listed = false;
-        for (QListWidget *list : db.findChildren<QListWidget *>())
-            for (int i = 0; i < list->count(); ++i)
-                listed = listed || list->item(i)->text().startsWith("🏆 " + name + "\n9×9 · ");
+        auto *sidebar = db->findChild<QListWidget *>("sidebar");
+        for (int i = 0; i < sidebar->count(); ++i)
+            listed = listed || sidebar->item(i)->text().startsWith("🏆 " + name + "\n9×9 · ");
         QVERIFY(listed);
         bool titled = false, organizer = false;
-        for (QLabel *label : db.findChildren<QLabel *>()) {
-            if (label->text().contains(name.toHtmlEscaped() + "</b> · 9×9")) {
-                QCOMPARE(label->textFormat(), Qt::RichText);
-                titled = true;
-            }
+        for (QLabel *label : db->findChildren<QLabel *>()) {
+            if (!label->isVisible())
+                continue;
+            titled = titled || label->text().startsWith("🏆 " + name + " · 9×9 · 3 jour(s) par coup");
             if (label->text().contains("Organisé par " + a.nick)) {
                 QCOMPARE(label->textFormat(), Qt::PlainText); // les pseudos ne sont jamais du HTML
                 organizer = true;
@@ -940,171 +1446,313 @@ private slots:
         QVERIFY(organizer);
     }
 
-    // Goban seul : un clic joue là où c'est permis (et à notre tour), le clavier déplace le curseur dans les bords,
-    // le marquage prend tout le groupe
-    void goViewFollowsMouseAndKeyboard()
+    // Images des ressources du paquet : un découpage d'une planche, cliquable ; PNG seulement, de taille bornée
+    void appViewDrawsImages()
     {
-        auto at = [](const char *text) {
-            bool ok = false;
-            const int p = Go::pointFromText(9, text, &ok);
-            Q_ASSERT(ok);
-            return p;
+        auto png = [](const QSize &size, const QList<QColor> &quarters) { // quatre bandes verticales
+            QImage img(size, QImage::Format_ARGB32);
+            for (int x = 0; x < size.width(); ++x)
+                for (int y = 0; y < size.height(); ++y)
+                    img.setPixelColor(x, y, quarters[x * quarters.size() / size.width()]);
+            QByteArray bytes;
+            QBuffer buffer(&bytes);
+            buffer.open(QIODevice::WriteOnly);
+            img.save(&buffer, quarters.size() > 1 ? "PNG" : "JPG");
+            return bytes;
         };
-        Go::Game game(9);
-        QVERIFY(game.play(at("E5")));
-        QVERIFY(game.play(at("A1")));
-        QVERIFY(game.play(at("E6"))); // groupe noir E5-E6 ; aux blancs
-        GoView view;
-        view.resize(400, 400);
-        view.setGame(game);
+        AppView view;
+        view.setAssets({{"sheet.png", png({40, 10}, {Qt::red, Qt::green, Qt::blue, Qt::yellow})},
+                        {"huge.png", png({AppView::MaxImageSide + 1, 2}, {Qt::red, Qt::red})},
+                        {"photo.png", png({10, 10}, {Qt::red})}});
+        QCOMPARE(view.image("sheet.png").size(), QSize(40, 10));
+        QVERIFY(view.image("huge.png").isNull());  // trop grande
+        QVERIFY(view.image("photo.png").isNull()); // un JPEG, malgré son nom
+        QVERIFY(view.image("absent.png").isNull());
+        view.resize(200, 100); // scène de 2 × 1 : cent pixels par unité
+        const QJsonArray items{QJsonObject{{"image", "sheet.png"}, {"rect", QJsonArray{0, 0, 1, 1}},
+                                           {"source", QJsonArray{20, 0, 10, 10}}, {"id", "blue"}},
+                               QJsonObject{{"image", "huge.png"}, {"rect", QJsonArray{1, 0, 1, 1}}, {"id", "huge"}},
+                               QJsonObject{{"image", "sheet.png"}, {"rect", QJsonArray{1, 0, 1}}, {"id", "malformed"}}};
+        view.setScene({{"size", QJsonArray{2, 1}}, {"background", "white"}, {"items", items}});
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));
-        QSignalSpy clicked(&view, &GoView::pointClicked);
-        QSignalSpy deadChanged(&view, &GoView::deadChanged);
-        auto click = [&view](int point) {
-            QTest::mouseClick(&view, Qt::LeftButton, {}, view.pointCenter(point).toPoint());
-        };
-
-        click(at("F5")); // pas à nous
-        QCOMPARE(clicked.size(), 0);
-        view.setInteractive(true);
-        click(at("E5")); // occupé
-        QTest::mouseClick(&view, Qt::LeftButton, {}, QPoint(2, 2)); // hors du goban
-        QTest::mouseClick(&view, Qt::RightButton, {}, view.pointCenter(at("F5")).toPoint());
-        QCOMPARE(clicked.size(), 0);
-        click(at("F5"));
+        const QImage shot = view.grab().toImage();
+        QCOMPARE(shot.pixelColor(50, 50), QColor(Qt::blue)); // la troisième bande, agrandie
+        QCOMPARE(shot.pixelColor(150, 50), QColor(Qt::white)); // refusée : rien de dessiné
+        QVERIFY(view.itemCenter("malformed").isNull());
+        QSignalSpy clicked(&view, &AppView::itemClicked);
+        QTest::mouseClick(&view, Qt::LeftButton, {}, QPoint(50, 50));
         QCOMPARE(clicked.size(), 1);
-        QCOMPARE(clicked.takeFirst().at(0).toInt(), at("F5"));
-
-        // Clavier : le curseur part du centre (E5, occupé), reste dans le goban
-        view.setFocus();
-        QTest::keyClick(&view, Qt::Key_Return);
-        QCOMPARE(clicked.size(), 0);
-        QTest::keyClick(&view, Qt::Key_Right);
-        QTest::keyClick(&view, Qt::Key_Space);
-        QCOMPARE(clicked.takeFirst().at(0).toInt(), at("F5"));
-        QTest::keyClick(&view, Qt::Key_Up);
-        for (int i = 0; i < 20; ++i)
-            QTest::keyClick(&view, Qt::Key_Left);
-        QTest::keyClick(&view, Qt::Key_Enter);
-        QCOMPARE(clicked.takeFirst().at(0).toInt(), at("A6"));
-
-        // Marquage : tout le groupe, puis démarqué ; une intersection vide ne marque rien
-        view.setInteractive(false);
-        view.setCounting(true);
-        view.setMarking(true);
-        click(at("E6"));
-        QCOMPARE(view.dead(), QSet<int>({at("E5"), at("E6")}));
-        QCOMPARE(deadChanged.size(), 1);
-        click(at("C3"));
-        QCOMPARE(deadChanged.size(), 1);
-        click(at("E5"));
-        QVERIFY(view.dead().isEmpty());
-        QCOMPARE(clicked.size(), 0); // marquer n'est pas jouer
-        view.setMarking(false);
-        click(at("A1"));
-        QCOMPARE(deadChanged.size(), 2);
-
-        // Goban plus petit : le curseur hors du goban est oublié, pas de point au-delà
-        view.setGame(Go::Game(5));
-        view.setInteractive(true);
-        QTest::keyClick(&view, Qt::Key_Return); // repart du centre (C3), libre
-        QCOMPARE(clicked.takeFirst().at(0).toInt(), 12);
+        QCOMPARE(clicked[0][0].toString(), QString("blue"));
     }
 
-    // Saisie au clavier : accents ignorés, 5 lettres, mots inconnus refusés, partie finie au mot ou au 6e essai
-    void lettroViewFollowsTheKeyboard()
+    // Le dessin d'un jeu en paquet : une scène mise à l'échelle sans déformation, des éléments qui répondent aux clics
+    // (le dernier dessiné au-dessus), des touches ; une scène démesurée ou malformée n'est pas dessinée
+    void appViewDrawsScenesAndAnswers()
     {
-        LettroView view;
-        view.setWord("ECOLE");
-        QStringList refused;
-        view.setValidator([](const QString &g) { return g != "ZZZZZ"; });
-        connect(&view, &LettroView::rejected, this, [&](const QString &r) { refused << r; });
-        QSignalSpy finished(&view, &LettroView::finished);
-        QTest::keyClicks(&view, "arb");
-        QTest::keyClick(&view, Qt::Key_Return);
-        QCOMPARE(refused.size(), 1); // trop court
-        QTest::keyClicks(&view, "rez"); // la 6e lettre est ignorée
-        QCOMPARE(view.current(), QString("ARBRE"));
-        QTest::keyClick(&view, Qt::Key_Return);
-        QCOMPARE(view.guesses(), QStringList({"ARBRE"}));
-        QTest::keyClicks(&view, "zzzzz");
-        QTest::keyClick(&view, Qt::Key_Return);
-        QCOMPARE(refused.size(), 2); // pas dans le dictionnaire
-        for (int i = 0; i < 5; ++i)
-            QTest::keyClick(&view, Qt::Key_Backspace);
-        QVERIFY(view.current().isEmpty());
-        for (const QChar c : QStringLiteral("école")) { // QTest::keyClicks : ASCII seulement
-            QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, QString(c));
-            QApplication::sendEvent(&view, &press);
-        }
-        QTest::keyClick(&view, Qt::Key_Return);
-        QCOMPARE(finished.count(), 1);
-        QCOMPARE(finished.first().first().toBool(), true);
-        QTest::keyClicks(&view, "terre"); // finie : plus rien ne bouge
-        QVERIFY(view.current().isEmpty());
+        AppView view;
+        view.resize(400, 200); // scène de 200 × 100 : deux pixels par unité
+        QJsonArray items{QJsonObject{{"rect", QJsonArray{0, 0, 100, 100}}, {"fill", "correct"}, {"id", "left"}},
+                         QJsonObject{{"rect", QJsonArray{100, 0, 100, 100}}, {"stroke", "#0b57d0"}, {"id", "right"},
+                                     {"text", "<b>brut</b>"}},
+                         QJsonObject{{"circle", QJsonArray{150, 50, 20}}, {"fill", "black"}, {"id", "dot"}},
+                         QJsonObject{{"line", QJsonArray{0, 0, 200, 100}}, {"stroke", "danger"}, {"width", 2}},
+                         QJsonObject{{"path", QJsonArray{QJsonArray{0, 0}, QJsonArray{50, 90}, QJsonArray{190, 10}}},
+                                     {"stroke", "accent"}, {"width", 8}, {"round", true}},
+                         QJsonObject{{"path", QJsonArray{QJsonArray{0, 0}, QJsonArray{"x", 9}}}},
+                         QJsonObject{{"text", "Bonjour"}, {"at", QJsonArray{100, 90}}, {"size", 8}},
+                         QJsonObject{{"rect", QJsonArray{0, 0, 10}}, {"id", "malformed"}},
+                         QJsonObject{{"hexagon", QJsonArray{1, 2}}, {"id", "unknown"}}};
+        view.setScene({{"size", QJsonArray{200, 100}}, {"background", "white"}, {"items", items}});
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy clicked(&view, &AppView::itemClicked);
+        QCOMPARE(view.itemCenter("left"), QPointF(100, 100));
+        QCOMPARE(view.itemCenter("dot"), QPointF(300, 100));
+        QVERIFY(view.itemCenter("malformed").isNull());
+        QVERIFY(view.itemCenter("unknown").isNull());
+        QTest::mouseClick(&view, Qt::LeftButton, {}, QPoint(100, 100));
+        QTest::mouseClick(&view, Qt::LeftButton, {}, QPoint(300, 100)); // le rond, dessiné sur le carré
+        QTest::mouseClick(&view, Qt::LeftButton, {}, QPoint(390, 10));  // le carré, hors du rond
+        QTest::mouseClick(&view, Qt::RightButton, {}, QPoint(100, 100));
+        QCOMPARE(clicked.size(), 3);
+        QCOMPARE(clicked[0][0].toString(), QString("left"));
+        QCOMPARE(clicked[1][0].toString(), QString("dot"));
+        QCOMPARE(clicked[2][0].toString(), QString("right"));
 
-        LettroView lost;
-        lost.setWord("ECOLE");
-        QSignalSpy lostSpy(&lost, &LettroView::finished);
-        for (int i = 0; i < Lettro::MaxGuesses; ++i) {
-            QTest::keyClicks(&lost, "arbre");
-            QTest::keyClick(&lost, Qt::Key_Return);
+        // Bouton enfoncé : chaque élément traversé une fois (pas celui du départ)
+        QSignalSpy dragged(&view, &AppView::itemDragged);
+        QTest::mousePress(&view, Qt::LeftButton, {}, QPoint(50, 50));
+        for (const QPoint to : {QPoint(60, 60), QPoint(250, 20), QPoint(260, 20), QPoint(300, 100), QPoint(70, 70)}) {
+            QMouseEvent move(QEvent::MouseMove, to, view.mapToGlobal(to), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(&view, &move);
         }
-        QCOMPARE(lostSpy.count(), 1);
-        QCOMPARE(lostSpy.first().first().toBool(), false);
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, QPoint(70, 70));
+        QCOMPARE(dragged.size(), 3);
+        QCOMPARE(dragged[0][0].toString(), QString("right"));
+        QCOMPARE(dragged[1][0].toString(), QString("dot"));
+        QCOMPARE(dragged[2][0].toString(), QString("left"));
+
+        // Fenêtre plus large que la scène : centrée
+        view.resize(600, 200);
+        QCOMPARE(view.itemCenter("left"), QPointF(200, 100));
+
+        QSignalSpy keys(&view, &AppView::keyPressed);
+        QTest::keyClick(&view, Qt::Key_Return);
+        QTest::keyClicks(&view, "a");
+        QTest::keyClick(&view, Qt::Key_Left);
+        QTest::keyClick(&view, Qt::Key_Escape); // à la fenêtre
+        QCOMPARE(keys.size(), 3);
+        QCOMPARE(keys[0][0].toString(), QString("Enter"));
+        QCOMPARE(keys[1][1].toString(), QString("a"));
+        QCOMPARE(keys[2][0].toString(), QString("ArrowLeft"));
+
+        QVERIFY(AppView::color("correct").isValid());
+        QCOMPARE(AppView::color("#123456"), QColor("#123456"));
+        QVERIFY(!AppView::color("nope").isValid());
+        QVERIFY(!view.grab().isNull());
+
+        QJsonArray many;
+        for (int i = 0; i <= AppView::MaxItems; ++i)
+            many << QJsonObject{{"rect", QJsonArray{0, 0, 1, 1}}, {"id", "x"}};
+        view.setScene({{"size", QJsonArray{200, 100}}, {"items", many}});
+        QVERIFY(view.itemCenter("x").isNull());
+        view.setScene({{"size", QJsonArray{0, 100}}, {"items", items}});
+        QVERIFY(view.itemCenter("left").isNull());
+        QVERIFY(!view.grab().isNull());
+    }
+
+    // La fenêtre d'un jeu à plusieurs : la page décrite par le paquet (colonne de gauche, texte, scène, boutons,
+    // tableau, liste), rendue avec nos widgets ; ses événements (choix, clics, formulaire, résultat d'une action)
+    void packageDialogRendersPages()
+    {
+        static const char source[] = R"JS(
+const app = {
+    start(state, ctx) { return { selected: "", log: [] }; },
+    page(state, view, ctx) {
+        const items = state.notes.map(function (n, i) {
+            return { id: "n" + (i + 1), title: n, subtitle: "note " + (i + 1), group: "Notes" };
+        });
+        const main = [];
+        if (view.selected) {
+            main.push({ text: "Note " + view.selected, style: "title" });
+            main.push({ scene: { size: [10, 10], items: [{ rect: [0, 0, 10, 10], fill: "accent", id: "square" }] } });
+            main.push({ buttons: [{ id: "delete", label: "Supprimer", confirm: "Vraiment ?" },
+                                  { id: "off", label: "Grisé", enabled: false }] });
+            main.push({ table: { columns: ["Qui", "Points"], rows: [["<b>Bob</b>", 2], ["Alice", 1]] } });
+            main.push({ list: { items: [{ id: "n1", title: "Première", subtitle: "la plus ancienne" }] } });
+        } else {
+            main.push({ text: "Choisissez une note.", style: "hint" });
+        }
+        return { sidebar: { items: items, selected: view.selected, buttons: [{ id: "add", label: "Ajouter…" }] },
+                 main: main };
+    },
+    input(state, view, event, ctx) {
+        const v = { selected: view.selected, log: view.log.concat([JSON.stringify(event)]) };
+        if (event.select)
+            v.selected = event.select;
+        if (event.click === "add")
+            return { view: v, form: { id: "add", title: "Nouvelle note", submit: "Ajouter", fields: [
+                { id: "text", type: "text", label: "Texte", maxLength: 20 },
+                { id: "who", type: "choice", label: "Pour", options: ctx.members.map(function (m) {
+                    return { value: m.player, label: m.name }; }) }] } };
+        if (event.form === "add")
+            return { view: v, act: { type: "add", text: event.values.text + "→" + event.values.who } };
+        if (event.result && event.result.ok)
+            v.selected = event.result.round;
+        if (event.click === "square")
+            return { view: v, hint: "carré" };
+        if (event.click === "n1")
+            v.selected = "n1";
+        return { view: v };
+    },
+};
+)JS";
+        Apps::Package package;
+        package.id = "notes";
+        package.name = "Notes";
+        package.source = QString::fromUtf8(source);
+        NotesHost host;
+        PackageDialog dialog(host, package);
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        auto labels = [&dialog] {
+            QStringList out;
+            for (QLabel *l : dialog.findChildren<QLabel *>())
+                if (l->isVisible() && !l->text().isEmpty())
+                    out << l->text();
+            return out;
+        };
+        QVERIFY(labels().contains("Choisissez une note."));
+        QVERIFY(dialog.scene()->isHidden());
+
+        // Formulaire : ses champs, puis une action ; réussie, elle choisit la nouvelle note
+        QJsonObject asked;
+        dialog.setFormAnswer([&asked](const QJsonObject &form) -> std::optional<QJsonObject> {
+            asked = form;
+            return QJsonObject{{"text", "Bonjour"}, {"who", "B"}};
+        });
+        auto *add = dialog.findChild<QPushButton *>("add");
+        QVERIFY(add);
+        add->click();
+        QCOMPARE(asked.value("fields").toArray()[1].toObject().value("options").toArray()[0].toObject().value("label").toString(),
+                 QString("Bob"));
+        QCOMPARE(host.requests.size(), 1);
+        QCOMPARE(host.requests[0].toObject().value("text").toString(), QString("Bonjour→B"));
+        QCOMPARE(dialog.view().value("selected").toString(), QString("n1"));
+        QTRY_VERIFY(labels().contains("Note n1"));
+        QVERIFY(!dialog.scene()->isHidden());
+        auto *sidebar = dialog.findChild<QListWidget *>("sidebar");
+        QCOMPARE(sidebar->count(), 2); // en-tête « Notes », puis la note
+        QCOMPARE(sidebar->item(0)->text(), QString("Notes"));
+        QCOMPARE(sidebar->item(1)->text(), QString("Bonjour→B\nnote 1"));
+        auto *table = dialog.findChild<QTableWidget *>();
+        QVERIFY(table);
+        QCOMPARE(table->item(0, 0)->text(), QString("<b>Bob</b>")); // texte brut
+        QCOMPARE(table->item(0, 1)->text(), QString("2"));
+        QVERIFY(!dialog.findChild<QPushButton *>("off")->isEnabled());
+
+        // Formulaire annulé : rien ; hors réseau : l'action échoue, on le dit
+        dialog.setFormAnswer([](const QJsonObject &) { return std::nullopt; });
+        dialog.findChild<QPushButton *>("add")->click();
+        QCOMPARE(host.requests.size(), 1);
+        host.online = false;
+        dialog.setFormAnswer([](const QJsonObject &) { return QJsonObject{{"text", "x"}, {"who", "B"}}; });
+        dialog.findChild<QPushButton *>("add")->click();
+        QCOMPARE(host.requests.size(), 2);
+        QVERIFY(labels().filter("Impossible pour l'instant").size() == 1);
+        QCOMPARE(host.notes.size(), 1);
+
+        // Bouton à confirmer : refusé, rien ; accepté, l'événement part
+        const int before = int(dialog.view().value("log").toArray().size());
+        dialog.setConfirm([](const QString &question) { return question == "Pas celle-ci"; });
+        dialog.findChild<QPushButton *>("delete")->click();
+        QCOMPARE(dialog.view().value("log").toArray().size(), before);
+        dialog.setConfirm([](const QString &question) { return question == "Vraiment ?"; });
+        dialog.findChild<QPushButton *>("delete")->click();
+        QTRY_COMPARE(dialog.view().value("log").toArray().size(), before + 1);
+
+        // Clic sur la scène : un message ; sur la liste du panneau ; choix dans la colonne
+        QTest::mouseClick(dialog.scene(), Qt::LeftButton, {}, dialog.scene()->itemCenter("square").toPoint());
+        QTRY_VERIFY(labels().contains("carré"));
+        host.online = true;
+        dialog.input({{"form", "add"}, {"values", QJsonObject{{"text", "Deux"}, {"who", "B"}}}});
+        QTRY_COMPARE(dialog.view().value("selected").toString(), QString("n2"));
+        sidebar = dialog.findChild<QListWidget *>("sidebar");
+        sidebar->setCurrentRow(1); // la première note
+        QTRY_COMPARE(dialog.view().value("selected").toString(), QString("n1"));
+        QVERIFY(dialog.error().isEmpty());
+
+        // Paquet qui ne se charge pas : on sait pourquoi
+        package.source = "const app = {";
+        PackageDialog broken(host, package);
+        bool told = false;
+        for (QLabel *l : broken.findChildren<QLabel *>())
+            told = told || l->text().contains("ne peut pas démarrer");
+        QVERIFY(told);
     }
 
     // Dictionnaire français (s'il est installé) : accents ignorés, mots inventés refusés ; sans lui, tout passe
     void lettroUsesTheFrenchDictionary()
     {
-        QVERIFY(LettroDialog::known(nullptr, "ZZZZZ"));
+        QVERIFY(ScriptDailyDialog::known(nullptr, "ZZZZZ"));
         const QString dic = SpellChecker::findDictionary("fr");
         if (!SpellChecker::supported() || dic.isEmpty())
             QSKIP("pas de dictionnaire français ici");
         SpellChecker spell;
         QVERIFY(spell.load(dic));
-        QVERIFY(LettroDialog::known(&spell, "ECOLE")); // « école »
-        QVERIFY(LettroDialog::known(&spell, "CHATS"));
-        QVERIFY(!LettroDialog::known(&spell, "ZQXWV"));
+        QVERIFY(ScriptDailyDialog::known(&spell, "ECOLE")); // « école »
+        QVERIFY(ScriptDailyDialog::known(&spell, "CHATS"));
+        QVERIFY(!ScriptDailyDialog::known(&spell, "ZQXWV"));
     }
 
-    // La grille se trace au clavier (comme à la souris : de case voisine en case voisine) ; résolue, elle se fige
-    void hazeViewFollowsThePath()
+    // La grille du jour se trace à la souris, bouton enfoncé, dans la vraie fenêtre (le paquet Haze dessine et
+    // répond) ; résolue, elle se fige et le résultat part
+    void hazeDialogFollowsTheMouse()
     {
-        const Haze::Puzzle puzzle = Haze::generate(7);
-        HazeView view;
-        view.setPuzzle(puzzle);
-        QSignalSpy solved(&view, &HazeView::solved);
-        auto press = [&](int from, int to) {
-            const int d = to - from;
-            QTest::keyClick(&view, d == 1    ? Qt::Key_Right
-                                   : d == -1 ? Qt::Key_Left
-                                   : d > 0   ? Qt::Key_Down
-                                             : Qt::Key_Up);
+        pair();
+        Person &b = person('b');
+        QTRY_VERIFY(b.conv->daily(HazeGame));
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QVector<int> solution = hazeSolution(*b.conv, today);
+        ScriptDailyDialog dialog(*b.conv, HazeGame);
+        dialog.show();
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.view()->isHidden(), 30000); // grille du jour calculée
+        AppView *view = dialog.view();
+        auto at = [view](int cell) { return view->itemCenter(QStringLiteral("cell:%1").arg(cell)).toPoint(); };
+        auto drag = [view](const QPoint &to) { // QTest::mouseMove ne tient pas le bouton en Qt 5
+            QMouseEvent move(QEvent::MouseMove, to, view->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(view, &move);
         };
-        QTest::keyClick(&view, Qt::Key_Right); // première flèche : départ sur le 1
-        QCOMPARE(view.path(), QVector<int>({puzzle.solution.first()}));
-        for (int i = 1; i < 5; ++i)
-            press(puzzle.solution[i - 1], puzzle.solution[i]);
-        QCOMPARE(view.path().size(), 5);
-        QTest::keyClick(&view, Qt::Key_Backspace);
-        QCOMPARE(view.path().size(), 4);
-        press(puzzle.solution[3], puzzle.solution[2]); // retour sur l'avant-dernière : effacée
-        QCOMPARE(view.path().size(), 3);
-        for (int i = 3; i < puzzle.solution.size(); ++i)
-            press(puzzle.solution[i - 1], puzzle.solution[i]);
-        QCOMPARE(solved.count(), 1);
-        QCOMPARE(view.path(), puzzle.solution);
-        QTest::keyClick(&view, Qt::Key_Backspace); // résolue : plus rien ne bouge
-        QCOMPARE(view.path(), puzzle.solution);
-
-        // Lecture seule : un chemin affiché ne se modifie pas
-        HazeView shown;
-        shown.setPuzzle(puzzle);
-        shown.setReadOnly(true);
-        QTest::keyClick(&shown, Qt::Key_Right);
-        QVERIFY(shown.path().isEmpty());
+        auto path = [&dialog] {
+            QVector<int> out;
+            for (const QJsonValue &c : dialog.state().value("path").toArray())
+                out << c.toInt();
+            return out;
+        };
+        // Le bouton du paquet (buttons), à côté du chrono
+        QPushButton *restart = dialog.findChild<QPushButton *>("button:restart");
+        QVERIFY(restart && restart->text() == "Recommencer" && !restart->isEnabled());
+        QTest::mousePress(view, Qt::LeftButton, {}, at(solution[0]));
+        for (int i = 1; i < 4; ++i)
+            drag(at(solution[i]));
+        QTest::mouseRelease(view, Qt::LeftButton, {}, at(solution[3]));
+        QCOMPARE(path(), solution.mid(0, 4));
+        QVERIFY(restart->isEnabled());
+        restart->click();
+        QVERIFY(path().isEmpty());
+        QCOMPARE(dialog.findChild<QPushButton *>("button:restart"), restart); // mis à jour sur place
+        QTest::mousePress(view, Qt::LeftButton, {}, at(solution[0]));
+        for (int i = 1; i < solution.size(); ++i)
+            drag(at(solution[i]));
+        QTest::mouseRelease(view, Qt::LeftButton, {}, at(solution.last()));
+        QCOMPARE(path(), solution);
+        QVERIFY(dialog.state().value("solved").toBool());
+        QVERIFY(!dialog.findChild<QPushButton *>("button:restart")->isEnabled());
+        QVector<int> published;
+        qint64 ms = 0;
+        QVERIFY(hazeResult(*b.conv, today, &published, &ms));
+        QCOMPARE(published, solution);
     }
 };
 
@@ -1112,6 +1760,7 @@ int main(int argc, char *argv[])
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    QLocale::setDefault(QLocale(QLocale::French, QLocale::France)); // les paquets écrivent dans la langue de l'appli
     TestConversation t;
     return QTest::qExec(&t, argc, argv);
 }

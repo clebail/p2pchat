@@ -13,14 +13,12 @@ SOURCES += \
     $$PWD/chat/chatview.cpp \
     $$PWD/chat/composer.cpp \
     $$PWD/chat/conversation.cpp \
-    $$PWD/chat/conversation_go.cpp \
     $$PWD/chat/dailydialog.cpp \
-    $$PWD/chat/hazedialog.cpp \
-    $$PWD/chat/hazeview.cpp \
-    $$PWD/chat/godialog.cpp \
-    $$PWD/chat/goview.cpp \
-    $$PWD/chat/lettrodialog.cpp \
-    $$PWD/chat/lettroview.cpp \
+    $$PWD/chat/appinstall.cpp \
+    $$PWD/chat/appview.cpp \
+    $$PWD/chat/packagedialog.cpp \
+    $$PWD/chat/packageapp.cpp \
+    $$PWD/chat/scriptdailydialog.cpp \
     $$PWD/chat/mentioncompleter.cpp
 
 HEADERS += \
@@ -31,11 +29,10 @@ HEADERS += \
     $$PWD/chat/composer.h \
     $$PWD/chat/conversation.h \
     $$PWD/chat/dailydialog.h \
-    $$PWD/chat/hazedialog.h \
-    $$PWD/chat/hazeview.h \
-    $$PWD/chat/godialog.h \
-    $$PWD/chat/goview.h \
-    $$PWD/chat/lettrodialog.h \
-    $$PWD/chat/lettroview.h \
+    $$PWD/chat/appinstall.h \
+    $$PWD/chat/appview.h \
+    $$PWD/chat/packagedialog.h \
+    $$PWD/chat/packageapp.h \
+    $$PWD/chat/scriptdailydialog.h \
     $$PWD/chat/hoverbar.h \
     $$PWD/chat/mentioncompleter.h

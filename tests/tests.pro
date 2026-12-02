@@ -24,9 +24,7 @@ SUBDIRS += \
     tst_spellchecker \
     tst_filestore \
     tst_governance \
-    tst_go \
-    tst_haze \
-    tst_lettro \
+    tst_script \
     tst_groupnode \
     tst_groupstore \
     tst_history \

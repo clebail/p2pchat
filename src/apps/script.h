@@ -1,0 +1,59 @@
+#pragma once
+#include <QHash>
+#include <QJSValue>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QJsonValue>
+
+#include <functional>
+#include <memory>
+#include <optional>
+
+class QJSEngine;
+
+namespace Apps {
+
+class ScriptHost;
+
+// Le code JavaScript d'un jeu (cf. GAME_PLATFORM.md), dans un bac à sable :
+//   - rien que le langage : ni réseau, ni fichiers, ni minuteurs, ni rien de l'application (un QJSEngine nu) ;
+//   - déterministe : ni heure (Date), ni hasard (Math.random), ni fonctions de Math dont le résultat peut varier
+//     d'une plateforme à l'autre (sin, exp…), ni fonctions qui dépendent de la langue (localeCompare…) ; un tri
+//     stable, identique en Qt 5 et Qt 6 ;
+//   - borné : chaque appel est interrompu au-delà de son budget de temps ; résultat de MaxResultBytes au plus.
+// Le source déclare `const app = { … }` ; call() appelle ses fonctions avec des données JSON, et le contexte en
+// dernier argument (ctx : les données de setContext, figées, plus ctx.hash(texte) : SHA-256 en hexadécimal,
+// ctx.asset(nom) : le texte d'une ressource du paquet, et ctx.isWord(mot) : le mot est-il dans le dictionnaire de
+// l'interface ? pour la saisie seulement, jamais pour les règles ; ctx.date(ms) : une date et une heure dans la
+// langue de l'application, pour l'affichage seulement). Un objet par fil : un QJSEngine n'est pas partageable.
+class Script
+{
+public:
+    static constexpr int DefaultBudgetMs = 1000;
+    static constexpr int MaxResultBytes = 1 << 20;
+
+    Script();
+    ~Script();
+    Script(const Script &) = delete;
+    Script &operator=(const Script &) = delete;
+
+    bool load(const QString &source, const QString &fileName = QStringLiteral("app.js"));
+    void setContext(const QJsonObject &data, const QHash<QString, QByteArray> &assets = {});
+    void setWordCheck(const std::function<bool(const QString &word)> &check); // ctx.isWord ; sans : toujours vrai
+    bool has(const QString &function) const;
+    // nullopt : erreur (cf. error), exception, budget dépassé, résultat trop grand
+    std::optional<QJsonValue> call(const QString &function, const QJsonArray &args = {},
+                                   int budgetMs = DefaultBudgetMs);
+    QString error() const { return m_error; }
+
+private:
+    std::optional<QJSValue> guarded(const QJSValue &function, const QJSValueList &args, int budgetMs);
+
+    std::unique_ptr<QJSEngine> m_engine;
+    ScriptHost *m_host; // enfant du moteur
+    QJSValue m_invoke, m_parse, m_stringify, m_makeContext; // pris avant que le jeu ne puisse les remplacer
+    QJSValue m_game, m_ctx;
+    QString m_error;
+};
+
+} // namespace Apps

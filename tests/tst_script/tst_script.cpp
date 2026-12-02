@@ -1,0 +1,1195 @@
+#include "crypto.h"
+#include "library.h"
+#include "package.h"
+#include "script.h"
+#include "scriptrules.h"
+
+#include <QCryptographicHash>
+#include <QElapsedTimer>
+#include <QJSEngine>
+#include <QJsonDocument>
+#include <QRandomGenerator>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace Apps;
+
+// Moteur JavaScript des jeux (bac à sable, déterminisme, budget) et paquets intégrés, comparés à leurs règles C++
+class TestScript : public QObject
+{
+    Q_OBJECT
+
+private:
+    // Un jeu d'une seule fonction : run() renvoie la valeur de l'expression
+    static QJsonValue eval(Script &s, const QString &expression)
+    {
+        if (!s.load(QStringLiteral("const app = { run(ctx) { return %1; } };").arg(expression)))
+            return QStringLiteral("load: ") + s.error();
+        return s.call("run").value_or(QJsonValue(QStringLiteral("error: ") + s.error()));
+    }
+
+    // ---- Go : ce que reconstituent le C++ et le paquet, sous une même forme JSON
+
+    static QJsonArray ints(const QList<int> &list)
+    {
+        QJsonArray out;
+        for (int v : list)
+            out << v;
+        return out;
+    }
+    static QJsonArray sortedInts(const QSet<int> &set)
+    {
+        QList<int> list(set.cbegin(), set.cend());
+        std::sort(list.begin(), list.end());
+        return ints(list);
+    }
+    static QJsonObject object(const QHash<QString, QString> &hash)
+    {
+        QJsonObject out;
+        for (auto it = hash.cbegin(); it != hash.cend(); ++it)
+            out.insert(it.key(), it.value());
+        return out;
+    }
+    static QJsonObject scriptMatch(const QJsonObject &m)
+    {
+        const QJsonObject g = m.value("game").toObject(), score = m.value("score").toObject();
+        QJsonArray moveTimes;
+        for (const QJsonValue &t : m.value("moveTimes").toArray())
+            moveTimes << t.toDouble();
+        QJsonArray proposals;
+        for (const QJsonValue &v : m.value("proposals").toArray()) {
+            QJsonObject p = v.toObject();
+            p.insert("ts", p.value("ts").toDouble());
+            proposals << p;
+        }
+        return {{"id", m.value("id")}, {"challengeId", m.value("challengeId")}, {"tournamentId", m.value("tournamentId")},
+                {"created", m.value("created").toDouble()}, {"updated", m.value("updated").toDouble()},
+                {"challenger", m.value("challenger")}, {"opponent", m.value("opponent")}, {"black", m.value("black")},
+                {"white", m.value("white")}, {"authorOf", m.value("authorOf")}, {"moveDays", m.value("moveDays")},
+                {"waitingSince", m.value("waitingSince").toDouble()}, {"status", m.value("status")},
+                {"moves", g.value("moves")}, {"board", g.value("board")}, {"over", g.value("over")},
+                {"prisoners", QJsonArray{g.value("prisoners").toObject().value("black"),
+                                         g.value("prisoners").toObject().value("white")}},
+                {"moveIds", m.value("moveIds")}, {"moveTimes", moveTimes}, {"proposals", proposals},
+                {"end", m.value("end")}, {"endId", m.value("endId")}, {"loser", m.value("loser")}, {"dead", m.value("dead")},
+                {"score", m.value("status") == "finished" && m.value("end") == "count"
+                              ? QJsonArray{score.value("black"), score.value("white")} : QJsonArray()},
+                {"winner", m.value("winner")}, {"toMove", m.value("toMove")}};
+    }
+    static QJsonObject scriptTournament(const QJsonObject &t)
+    {
+        QJsonObject out = t;
+        for (const char *key : {"created", "started", "finished"})
+            out.insert(key, t.value(key).toDouble());
+        return out;
+    }
+    static QJsonObject eventJson(const Apps::Event &e)
+    {
+        return {{"id", e.id}, {"round", e.round}, {"kind", e.kind}, {"payload", e.payload}, {"author", e.author},
+                {"player", e.player}, {"ts", double(e.ts)}};
+    }
+
+
+    // Notation du go (comme le paquet) : colonnes sans I, lignes comptées du bas ; contenus publiés
+    static constexpr qint64 DayMs = 24LL * 3600 * 1000;
+    static constexpr int Pass = -1;
+    static int goPoint(int size, const QString &text)
+    {
+        static const QString columns = QStringLiteral("ABCDEFGHJKLMNOPQRST");
+        if (text.toLower() == QLatin1String("pass"))
+            return Pass;
+        return (size - text.mid(1).toInt()) * size + int(columns.indexOf(text.at(0).toUpper()));
+    }
+    static QString goPointText(int size, int point)
+    {
+        static const QString columns = QStringLiteral("ABCDEFGHJKLMNOPQRST");
+        return point == Pass ? QStringLiteral("pass") : columns.at(point % size) + QString::number(size - point / size);
+    }
+    static QString goChallenge(int size, bool white, const QString &opponent, int moveDays = 3)
+    {
+        return QStringLiteral("%1;%2;%3;%4").arg(size).arg(white ? 'w' : 'b').arg(moveDays).arg(opponent);
+    }
+    static QString goMove(int number, const QString &previous, int size, int point)
+    {
+        return QStringLiteral("%1;%2;%3").arg(number).arg(previous, goPointText(size, point));
+    }
+
+    // Empreinte courte d'un texte, pour figer de longues sorties
+    static QString digest(const QString &text)
+    {
+        return QString::fromLatin1(QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256).toHex().left(16));
+    }
+    // Les verdicts des règles sur des contenus publiés : leur nombre de valables, puis leur empreinte
+    static QString verdicts(ScriptRules &rules, const QDate &day, const QStringList &payloads)
+    {
+        QStringList out;
+        int valid = 0;
+        for (const QString &payload : payloads) {
+            const std::optional<Daily::Score> v = rules.check(day, payload);
+            if (!rules.error().isEmpty())
+                return rules.error();
+            valid += v.has_value();
+            out << (v ? QString("%1:%2:%3").arg(v->solved).arg(v->rank).arg(v->ms) : QString("-"));
+        }
+        return QString("%1 %2").arg(valid).arg(digest(out.join(' ')));
+    }
+
+private slots:
+    // Rien que le langage : ni heure, ni hasard, ni réseau, ni minuteurs, ni rien de l'application
+    void sandboxHasNoCapabilities()
+    {
+        Script s;
+        for (const char *name : {"Date", "XMLHttpRequest", "setTimeout", "setInterval", "console", "print", "Qt",
+                                 "require", "importScripts", "fetch", "BigInt", "gc"})
+            QCOMPARE(eval(s, QStringLiteral("typeof %1").arg(name)).toString(), QString("undefined"));
+        for (const char *expr : {"Math.random", "Math.sin", "Math.exp", "Math.pow", "Math.log", "Math.atan2",
+                                 "''.localeCompare", "''.toLocaleUpperCase", "''.toLocaleLowerCase"})
+            QCOMPARE(eval(s, QStringLiteral("typeof %1").arg(expr)).toString(), QString("undefined"));
+        // Ce qui reste de toLocaleString est celui d'Object : toString, sans langue
+        QCOMPARE(eval(s, "(1234.5).toLocaleString() + [1.5, 2].toLocaleString()").toString(), QString("1234.51.5,2"));
+        QCOMPARE(eval(s, "Math.floor(7 / 2) + Math.max(1, 5) + Math.sqrt(16)").toDouble(), 12.0);
+        QCOMPARE(eval(s, "Object.isFrozen(Math)").toBool(), true);
+        QCOMPARE(eval(s, "'élan'.toUpperCase()").toString(), QString("ÉLAN"));
+        QCOMPARE(eval(s, "(function () { return typeof this; })()").toString(), QString("undefined")); // strict
+    }
+
+    // Tri stable, identique en Qt 5 et Qt 6 ; ordre par défaut des chaînes, undefined à la fin
+    void sortIsStable()
+    {
+        Script s;
+        QCOMPARE(eval(s, "[{k: 1, i: 0}, {k: 0, i: 1}, {k: 1, i: 2}, {k: 0, i: 3}, {k: 1, i: 4}]"
+                         ".sort((a, b) => a.k - b.k).map(x => x.i).join()")
+                     .toString(),
+                 QString("1,3,0,2,4"));
+        QCOMPARE(eval(s, "[10, 9, undefined, 1, 'b', 'a'].sort().join()").toString(), QString("1,10,9,a,b,"));
+        QCOMPARE(eval(s, "[3, 1, 2].sort((a, b) => NaN).join()").toString(), QString("3,1,2"));
+        QCOMPARE(eval(s, "(() => { const a = []; for (let i = 0; i < 1000; ++i) a.push((i * 7919) % 1000);"
+                         " a.sort((x, y) => x - y); return a.every((v, i) => v === i); })()")
+                     .toBool(),
+                 true);
+    }
+
+    // Boucle sans fin : interrompue au-delà du budget, même si elle rattrape l'exception ; le moteur reste utilisable
+    void runawayIsInterrupted()
+    {
+        Script s;
+        QVERIFY(s.load("const app = { loop() { for (;;) { try { for (;;) {} } catch (e) {} } }, ok() { return 1; } };"));
+        QElapsedTimer timer;
+        timer.start();
+        QVERIFY(!s.call("loop", {}, 200));
+        QVERIFY2(s.error().contains("trop long"), qPrintable(s.error()));
+        QVERIFY(timer.elapsed() < 5000);
+        QCOMPARE(s.call("ok")->toInt(), 1);
+        Script t; // au chargement aussi
+        QVERIFY(!t.load("for (;;) {} const app = {};"));
+        QVERIFY(t.error().contains("trop long"));
+    }
+
+    void errorsAreReported()
+    {
+        Script s;
+        QVERIFY(!s.load("const app = {"));
+        QVERIFY(!s.error().isEmpty());
+        QVERIFY(!s.load("const jeu = {};"));
+        QVERIFY(s.error().contains("« app »"));
+        QVERIFY(s.load("const app = {\n  boom() {\n    throw new Error('raté');\n  },\n  text() { throw 'brut'; } };"));
+        QVERIFY(!s.call("boom"));
+        QVERIFY2(s.error().contains("raté") && s.error().contains("ligne 3"), qPrintable(s.error()));
+        QVERIFY(!s.call("text"));
+        QVERIFY(s.error().contains("brut"));
+        QVERIFY(!s.call("absente"));
+        QVERIFY(s.has("boom"));
+        QVERIFY(!s.has("absente"));
+    }
+
+    // Arguments et résultats en JSON ; ce qui n'en est pas devient null ; un résultat trop grand est refusé
+    void valuesAreJson()
+    {
+        Script s;
+        QVERIFY(s.load("const app = { echo(a, b) { return {a: a, b: b, f: function () {}}; },"
+                       " none() {}, big() { return 'x'.repeat(2 * 1024 * 1024); } };"));
+        const QJsonValue r = *s.call("echo", {QJsonObject{{"n", 3}}, QJsonArray{1, "deux"}});
+        QCOMPARE(r.toObject().value("a").toObject().value("n").toInt(), 3);
+        QCOMPARE(r.toObject().value("b").toArray().at(1).toString(), QString("deux"));
+        QVERIFY(!r.toObject().contains("f"));
+        QVERIFY(s.call("none")->isNull());
+        QVERIFY(!s.call("big"));
+        QVERIFY(s.error().contains("trop grand"));
+    }
+
+    // Contexte : figé, empreinte calculée par l'application, ressources du paquet
+    void contextHelpers()
+    {
+        Script s;
+        s.setContext({{"seed", "conversation"}}, {{"mots.txt", "UN DEUX"}});
+        QCOMPARE(eval(s, "ctx.seed").toString(), QString("conversation"));
+        QCOMPARE(eval(s, "ctx.hash('abc\\u0000é')").toString(),
+                 QString::fromLatin1(
+                     QCryptographicHash::hash(QByteArray("abc\0", 4) + "é", QCryptographicHash::Sha256).toHex()));
+        QCOMPARE(eval(s, "ctx.asset('mots.txt')").toString(), QString("UN DEUX"));
+        QCOMPARE(eval(s, "ctx.asset('absent')").toString(), QString());
+        QCOMPARE(eval(s, "(() => { try { ctx.seed = 'x'; } catch (e) { return 'figé'; } return ctx.seed; })()").toString(),
+                 QString("figé"));
+        QCOMPARE(eval(s, "typeof ctx.hash.deleteLater").toString(), QString("undefined"));
+    }
+
+    void builtInPackage()
+    {
+        QString error;
+        const std::optional<Package> p = Package::builtIn("lettro", &error);
+        QVERIFY2(p, qPrintable(error));
+        QCOMPARE(p->id, QString("lettro"));
+        QCOMPARE(p->kind, QString("daily"));
+        QCOMPARE(p->api, Package::Api);
+        QVERIFY(p->source.contains("const app"));
+        // La liste de mots ne doit jamais changer (le mot du jour en dépend) : figée
+        const QStringList words = QString::fromUtf8(p->assets.value("words.txt")).split(' ', Qt::SkipEmptyParts);
+        QCOMPARE(words.size(), 804);
+        QCOMPARE(digest(words.join(' ').trimmed()), QString("082caffcb4e5362a"));
+        QVERIFY(!Package::builtIn("absent", &error));
+        QVERIFY(error.contains("manifest"));
+    }
+
+    // Les règles de Lettro, figées (elles ont été celles du C++ des premières versions, mot pour mot et verdict pour
+    // verdict) : le mot de chaque jour dans chaque conversation (liste parcourue en entier, et au-delà), et le
+    // jugement des résultats publiés, valables ou non
+    void lettroPackageRules()
+    {
+        const Package package = *Package::builtIn("lettro");
+        QStringList drawn;
+        for (const QString group : {"conversation", "0123456789abcdef", "é"}) {
+            ScriptRules js(package, group);
+            const QDate start(2025, 12, 1);
+            for (int i = 0; i < 900; ++i)
+                drawn << js.dayData(start.addDays(i)).toObject().value("word").toString();
+        }
+        QCOMPARE(drawn.first(), QString("SAULE"));
+        QCOMPARE(digest(drawn.join(' ')), QString("9ecfa91dabaabff6"));
+
+        // Données du jour calculées dans un autre fil (moteur à lui), puis rangées : les mêmes
+        ScriptRules worker(package, "conversation");
+        const QDate christmas(2026, 12, 25);
+        std::any data;
+        QThread *thread = QThread::create([&] { data = worker.compute(christmas); });
+        thread->start();
+        QVERIFY(thread->wait(10000));
+        delete thread;
+        QVERIFY(!worker.ready(christmas));
+        worker.install(christmas, data);
+        QVERIFY(worker.ready(christmas));
+        QCOMPARE(worker.dayData(christmas).toObject().value("word").toString(),
+                 ScriptRules(package, "conversation").dayData(christmas).toObject().value("word").toString());
+
+        // Paquet qui ne se charge pas : aucun résultat ne compte, et on sait pourquoi
+        Package broken = package;
+        broken.source = "const app = {";
+        ScriptRules bad(broken, "conversation");
+        QVERIFY(!bad.check(christmas, "5000;ABCDE"));
+        QVERIFY(!bad.error().isEmpty());
+
+        ScriptRules js(package, "conversation");
+        const QDate day(2026, 12, 2);
+        const QString word = js.dayData(day).toObject().value("word").toString();
+        const QStringList words = QString::fromUtf8(package.assets.value("words.txt")).split(' ', Qt::SkipEmptyParts);
+        const QString other = words.at(0) == word ? words.at(1) : words.at(0);
+        QStringList payloads;
+        const QString nul(QChar(0));
+        for (const QString &ms : {QString("5000"), QString(" 5000"), QString("5000 "), QString("\t5000\n"),
+                                  QString("+5000"), QString("-5"), QString("0"), QString("007"), QString("+-5"),
+                                  QString("5 0"), QString("\u00a05000"), QString("\u20285000"), QString("\u22125"),
+                                  QString("5e3"), QString(), QString("abc"), QString("5000") + nul + "x",
+                                  QString("5000 ") + nul, nul + "5000", QString("999999999999999999"),
+                                  QString("9223372036854775807"), QString("99999999999999999999")})
+            for (const QStringList &guesses :
+                 {QStringList{word}, QStringList{other, word}, QStringList{other, other, other, other, other, other},
+                  QStringList{other, other, other, other, other, word}, QStringList{word, other},
+                  QStringList{other}, QStringList{word.toLower()}, QStringList{"ÉCOLE"}, QStringList{""},
+                  QStringList{"", "", "", "", "", ""}, QStringList{other, other, other, other, other, other, word},
+                  QStringList{word + "S"}, QStringList{" " + word}})
+                payloads << ms + ';' + guesses.join(',');
+        payloads << "" << ";" << word << "5000;" + word + ";x" << "5000," + word;
+        QCOMPARE(verdicts(js, day, payloads), QString("25 246880fd902b0dd2"));
+    }
+
+    // L'interface du paquet Lettro, comme l'ancienne grille : saisie (accents ignorés, 5 lettres, mots inconnus
+    // refusés), partie gardée tant qu'elle n'est pas finie, finie au mot ou au 6e essai, puis figée ; la scène colore
+    // la grille et le clavier
+    void lettroPackageInterface()
+    {
+        const Package package = *Package::builtIn("lettro");
+        Script s;
+        QVERIFY(s.load(package.source));
+        s.setContext({{"seed", "conversation"}, {"lang", "fr"}}, package.assets);
+        s.setWordCheck([](const QString &w) { return w != "ZZZZZ"; });
+        const QJsonObject data{{"word", "ECOLE"}};
+        QJsonObject view = s.call("start", {data, ""})->toObject();
+        QStringList hints;
+        QString saved = "-";
+        bool done = false;
+        auto send = [&](const QJsonObject &event) {
+            const QJsonObject r = s.call("input", {data, view, event})->toObject();
+            view = r.value("view").toObject();
+            if (r.contains("hint"))
+                hints << r.value("hint").toString();
+            if (r.contains("save"))
+                saved = r.value("save").toString();
+            done = r.value("done").toBool();
+        };
+        auto type = [&](const QString &text) {
+            for (const QChar c : text)
+                send({{"key", ""}, {"text", QString(c)}});
+        };
+        auto guesses = [&] {
+            QStringList out;
+            for (const QJsonValue &g : view.value("guesses").toArray())
+                out << g.toString();
+            return out;
+        };
+
+        type("arb");
+        send({{"key", "Enter"}});
+        QCOMPARE(hints, QStringList({"Il faut 5 lettres."}));
+        type("re");
+        type("z"); // la 6e lettre est ignorée
+        QCOMPARE(view.value("current").toString(), QString("ARBRE"));
+        send({{"click", "enter"}});
+        QCOMPARE(guesses(), QStringList({"ARBRE"}));
+        QCOMPARE(saved, QString("ARBRE")); // partie en cours : à garder
+        type("zzzzz");
+        send({{"key", "Enter"}});
+        QCOMPARE(hints.size(), 2);
+        QVERIFY(hints.last().contains("ZZZZZ")); // pas dans le dictionnaire
+        for (int i = 0; i < 5; ++i)
+            send({{"click", "back"}});
+        QVERIFY(view.value("current").toString().isEmpty());
+        send({{"click", "key:E"}});
+        type("cOlÉ");
+        send({{"key", "Enter"}});
+        QVERIFY(done);
+        QCOMPARE(guesses(), QStringList({"ARBRE", "ECOLE"}));
+        QCOMPARE(saved, QString()); // finie : plus rien à garder
+        QVERIFY(view.value("readOnly").toBool());
+        type("terre"); // finie : plus rien ne bouge
+        QVERIFY(view.value("current").toString().isEmpty());
+
+        // Le résultat publié est valable pour les règles du même paquet
+        const QString payload = s.call("result", {data, view, 4200})->toString();
+        QCOMPARE(payload, QString("4200;ARBRE,ECOLE"));
+        const QJsonObject score = s.call("check", {data, payload})->toObject();
+        QVERIFY(score.value("solved").toBool());
+        QCOMPARE(score.value("rank").toInt(), 2);
+
+        // Scène : ARBRE face à ECOLE (seul le E final est bien placé), clavier coloré, une touche par lettre
+        const QJsonObject scene = s.call("render", {data, view})->toObject();
+        QCOMPARE(scene.value("size").toArray(), QJsonArray({380, 560}));
+        QHash<QString, QString> keyFill;
+        QStringList cells;
+        for (const QJsonValue &v : scene.value("items").toArray()) {
+            const QJsonObject item = v.toObject();
+            if (item.contains("id"))
+                keyFill.insert(item.value("id").toString(), item.value("fill").toString());
+            else if (cells.size() < 10)
+                cells << item.value("fill").toString();
+        }
+        QCOMPARE(cells, QStringList({"absent", "absent", "absent", "absent", "correct", "correct", "correct",
+                                     "correct", "correct", "correct"}));
+        QCOMPARE(keyFill.value("key:E"), QString("correct"));
+        QCOMPARE(keyFill.value("key:A"), QString("absent"));
+        QCOMPARE(keyFill.value("key:Z"), QString("key"));
+        QCOMPARE(keyFill.size(), 26 + 2); // lettres, Entrée, Effacer
+
+        // Partie publiée : relue, figée ; partie gardée : reprise (sauf si elle contient le mot)
+        view = s.call("played", {data, payload})->toObject();
+        QCOMPARE(guesses(), QStringList({"ARBRE", "ECOLE"}));
+        QVERIFY(view.value("readOnly").toBool());
+        view = s.call("start", {data, "ARBRE,xx,TERRE"})->toObject();
+        QCOMPARE(guesses(), QStringList({"ARBRE", "TERRE"}));
+        view = s.call("start", {data, "ARBRE,ECOLE"})->toObject();
+        QVERIFY(guesses().isEmpty());
+
+        // Six essais manqués : finie aussi ; en anglais, les messages suivent
+        for (int i = 0; i < 6; ++i) {
+            type("arbre");
+            send({{"key", "Enter"}});
+        }
+        QVERIFY(done);
+        QCOMPARE(guesses().size(), 6);
+        s.setContext({{"seed", "conversation"}, {"lang", "en"}}, package.assets);
+        view = s.call("start", {data, ""})->toObject();
+        send({{"key", "Enter"}});
+        QCOMPARE(hints.last(), QString("5 letters, please."));
+    }
+
+    // Les règles de Haze, figées (celles du C++ des premières versions : graine, chemin, murs, numéros réduits au
+    // nécessaire ; même jugement des résultats publiés) ; la grille est calculée en un temps raisonnable
+    void hazePackageRules()
+    {
+        const Package package = *Package::builtIn("haze");
+        QCOMPARE(package.kind, QString("daily"));
+        QStringList grids;
+        for (const QString group : {"conversation", "0123456789abcdef"}) {
+            ScriptRules js(package, group);
+            for (int i = 0; i < 6; ++i) {
+                const QDate day = QDate(2026, 12, 1).addDays(i * 7);
+                QElapsedTimer timer;
+                timer.start();
+                const QJsonObject grid = js.dayData(day).toObject();
+                QVERIFY2(js.error().isEmpty(), qPrintable(js.error()));
+                QVERIFY(timer.elapsed() < ScriptRules::DayBudgetMs);
+                grids << QString::fromUtf8(QJsonDocument(grid).toJson(QJsonDocument::Compact));
+            }
+        }
+        QCOMPARE(digest(grids.join('\n')), QString("0230ae3bccbcd6ec"));
+
+        ScriptRules js(package, "conversation");
+        const QDate day(2026, 12, 2);
+        QVector<int> solution;
+        for (const QJsonValue &v : js.dayData(day).toObject().value("solution").toArray())
+            solution << v.toInt();
+        auto join = [](const QVector<int> &path) {
+            QStringList out;
+            for (int c : path)
+                out << QString::number(c);
+            return out.join(',');
+        };
+        QVector<int> reversed(solution.rbegin(), solution.rend()), swapped = solution;
+        std::swap(swapped[3], swapped[4]);
+        QStringList payloads;
+        for (const QString &ms : {QString("61000"), QString(" 61000"), QString("+61000"), QString("-5"), QString()})
+            for (const QString &path : {join(solution), join(reversed), join(swapped), join(solution.mid(1)),
+                                        join(solution) + ",0", join(solution).replace(",", ", "), QString("1,2,x"),
+                                        QString()})
+                payloads << ms + ';' + path;
+        payloads << "" << join(solution) << "61000;" + join(solution) + ";1";
+        QCOMPARE(verdicts(js, day, payloads), QString("2 aeb259d3f4a9ef50"));
+    }
+
+    // L'interface du paquet Haze, comme l'ancienne grille : départ sur le 1, de case voisine en case voisine, retour
+    // en arrière, raccourci au clic, recommencer ; résolue, elle se fige ; la scène dessine chemin, murs et numéros
+    void hazePackageInterface()
+    {
+        const Package package = *Package::builtIn("haze");
+        Script s;
+        QVERIFY(s.load(package.source));
+        s.setContext({{"seed", "conversation"}, {"lang", "fr"}}, package.assets);
+        QJsonObject data = ScriptRules(package, "conversation").dayData(QDate(2026, 12, 9)).toObject();
+        QVector<int> solution;
+        for (const QJsonValue &v : data.take("solution").toArray()) // la fenêtre ne la voit pas
+            solution << v.toInt();
+        int lastNumber = 0;
+        for (const QJsonValue &v : data.value("numbers").toArray())
+            lastNumber = std::max(lastNumber, v.toInt());
+        const int cells = data.value("size").toInt() * data.value("size").toInt();
+        QJsonObject view = s.call("start", {data, ""})->toObject();
+        bool done = false;
+        auto send = [&](const QJsonObject &event) {
+            const QJsonObject r = s.call("input", {data, view, event})->toObject();
+            view = r.value("view").toObject();
+            done = r.value("done").toBool();
+        };
+        auto path = [&] {
+            QVector<int> out;
+            for (const QJsonValue &c : view.value("path").toArray())
+                out << c.toInt();
+            return out;
+        };
+        auto press = [&](int from, int to) {
+            const int d = to - from;
+            send({{"key", d == 1 ? "ArrowRight" : d == -1 ? "ArrowLeft" : d > 0 ? "ArrowDown" : "ArrowUp"}});
+        };
+        send({{"key", "ArrowRight"}}); // première flèche : départ sur le 1
+        QCOMPARE(path(), QVector<int>({solution.first()}));
+        for (int i = 1; i < 5; ++i)
+            press(solution[i - 1], solution[i]);
+        QCOMPARE(path().size(), 5);
+        send({{"key", "Backspace"}});
+        QCOMPARE(path().size(), 4);
+        press(solution[3], solution[2]); // retour sur l'avant-dernière : effacée
+        QCOMPARE(path().size(), 3);
+        send({{"click", QString("cell:%1").arg(solution[1])}}); // clic sur le chemin : raccourci
+        QCOMPARE(path().size(), 2);
+        send({{"drag", QString("cell:%1").arg(solution[2])}});
+        send({{"drag", QString("cell:%1").arg(solution[2])}}); // la même : rien
+        QCOMPARE(path().size(), 3);
+        send({{"click", QString("cell:%1").arg(solution[0])}}); // le 1 : raccourci à lui seul
+        QCOMPARE(path().size(), 1);
+        send({{"action", "restart"}});
+        QVERIFY(path().isEmpty());
+        send({{"drag", QString("cell:%1").arg(solution[5])}}); // hors du 1 : on ne part pas
+        QVERIFY(path().isEmpty());
+        for (int i = 0; i < solution.size(); ++i)
+            send({{i ? "drag" : "click", QString("cell:%1").arg(solution[i])}});
+        QVERIFY(done);
+        QCOMPARE(path(), solution);
+        QVERIFY(view.value("solved").toBool() && view.value("readOnly").toBool());
+        send({{"key", "Backspace"}}); // résolue : plus rien ne bouge
+        QCOMPARE(path(), solution);
+        const QString payload = s.call("result", {data, view, 61000})->toString();
+        QVERIFY(payload.startsWith("61000;"));
+        QVERIFY(s.call("check", {data, payload})->toObject().value("solved").toBool());
+
+        // Scène : une case cliquable par case, le chemin en un trait, un disque par numéro
+        const QJsonObject scene = s.call("render", {data, view})->toObject();
+        int clickable = 0, paths = 0, discs = 0;
+        for (const QJsonValue &v : scene.value("items").toArray()) {
+            const QJsonObject item = v.toObject();
+            clickable += item.value("id").toString().startsWith("cell:");
+            paths += item.contains("path") && item.value("path").toArray().size() == solution.size();
+            discs += item.contains("circle");
+        }
+        QCOMPARE(clickable, cells);
+        QCOMPARE(paths, 1);
+        QCOMPARE(discs, lastNumber);
+
+        // Déjà jouée : relue, figée
+        view = s.call("played", {data, payload})->toObject();
+        QCOMPARE(path(), solution);
+        QVERIFY(view.value("readOnly").toBool());
+    }
+
+    // Le paquet du go reconstitue les mêmes parties et les mêmes tournois que le C++, sur des centaines de journaux
+    // tirés au hasard (défis, coups légaux ou non, embranchements, décomptes, délais, tournois, enregistrements forgés)
+    // Les journaux de go figés (tests/tst_script/go-logs.bin, qCompress d'un JSON) : 300 journaux tirés au hasard
+    // (défis, coups légaux ou non, embranchements, décomptes, délais, tournois, enregistrements forgés) et deux longues
+    // parties (9×9, 120 coups ; 19×19, 300 coups), écrits par l'ancien générateur C++, qui jouait les coups légaux
+    static QJsonObject goLogs()
+    {
+        QFile f(QFINDTESTDATA("go-logs.bin"));
+        if (!f.open(QIODevice::ReadOnly))
+            return {};
+        return QJsonDocument::fromJson(qUncompress(f.readAll())).object();
+    }
+
+    // Le paquet du go reconstitue les parties et les tournois de ces journaux comme le faisait le C++ des premières
+    // versions (comparé alors partie par partie, champ par champ) : figé
+    void goPackageRebuild()
+    {
+        const Package package = *Package::builtIn("go");
+        QCOMPARE(package.kind, QString("match"));
+        Script s;
+        QVERIFY2(s.load(package.source), qPrintable(s.error()));
+        s.setContext({}, package.assets);
+        const QJsonArray logs = goLogs().value("random").toArray();
+        QCOMPARE(logs.size(), 300);
+        int matches = 0, finished = 0, counted = 0, tournaments = 0, branched = 0;
+        QStringList rebuilt;
+        for (const QJsonValue &log : logs) {
+            const std::optional<QJsonValue> r = s.call("rebuild", QJsonArray{log}, 10000);
+            QVERIFY2(r, qPrintable(s.error()));
+            QJsonArray out;
+            for (const QJsonValue &m : r->toObject().value("matches").toArray()) {
+                const QJsonObject n = scriptMatch(m.toObject());
+                out << n;
+                ++matches;
+                finished += n.value("status") == "finished";
+                counted += n.value("end") == "count";
+            }
+            for (const QJsonValue &t : r->toObject().value("tournaments").toArray()) {
+                out << scriptTournament(t.toObject());
+                ++tournaments;
+            }
+            rebuilt << QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact));
+            const QJsonArray events = log.toArray();
+            for (const QJsonValue &v : events) {
+                const QJsonObject e = v.toObject();
+                if (e.value("kind") != "move")
+                    continue;
+                int same = 0;
+                for (const QJsonValue &o : events)
+                    same += o.toObject().value("kind") == "move" && o.toObject().value("round") == e.value("round")
+                            && o.toObject().value("payload").toString().section(';', 0, 1)
+                                   == e.value("payload").toString().section(';', 0, 1);
+                branched += same > 1;
+            }
+        }
+        // Le hasard couvre bien les cas : parties finies, décomptes acceptés, embranchements, tournois
+        qInfo() << "parties" << matches << "finies" << finished << "décomptes" << counted << "coups en concurrence"
+                << branched << "tournois" << tournaments;
+        QCOMPARE(QList<int>({matches, finished, counted, branched, tournaments}), QList<int>({792, 366, 56, 4616, 160}));
+        QCOMPARE(digest(rebuilt.join('\n')), QString("3cf33f2e29a4acab"));
+    }
+
+    // Le temps passé dans chaque fonction du plateau du go, pour une partie : un moteur ordinaire (avec Date), hors du
+    // bac à sable ; diagnostic seulement
+    static QString goBoardProfile(const QString &source, const QJsonArray &events)
+    {
+        QJSEngine engine;
+        engine.globalObject().setProperty("EVENTS", QString::fromUtf8(QJsonDocument(events).toJson()));
+        // La seule empreinte demandée : celle de la manche du défi (cf. createdBy)
+        const QString round = events.at(0).toObject().value("round").toString();
+        const QString author = events.at(0).toObject().value("author").toString();
+        const QByteArray hash = QCryptographicHash::hash(
+            ("p2pchat-go-round" + QByteArray(1, '\0') + author.toUtf8() + QByteArray(1, '\0') + round.left(8).toUtf8()),
+            QCryptographicHash::Sha256);
+        engine.globalObject().setProperty("HASH", QString::fromLatin1(hash.toHex()));
+        const QJSValue r = engine.evaluate("(function () {" + source + R"JS(
+            ;const P = Game.prototype, stats = {};
+            Object.keys(P).forEach(function (k) {
+                const f = P[k];
+                stats[k] = { n: 0, ms: 0 };
+                P[k] = function () {
+                    const t = Date.now();
+                    try { return f.apply(this, arguments); } finally { stats[k].n++; stats[k].ms += Date.now() - t; }
+                };
+            });
+            const ctx = { me: "A", now: 0, names: {}, lang: "fr", otherVersions: 0, hash: function () { return HASH; } };
+            const t = Date.now();
+            app.rebuild(JSON.parse(EVENTS), ctx);
+            return "total " + (Date.now() - t) + " ms ; " + Object.keys(stats).filter(function (k) { return stats[k].n; })
+                .map(function (k) { return k + " " + stats[k].n + "× " + stats[k].ms + " ms"; }).join(", ");
+        })())JS");
+        return r.toString();
+    }
+
+    // Les cas lourds restent rapides : une rafale de réclamations au temps, et une partie très longue sur 19×19
+    void goPackageStaysFast()
+    {
+        const Package package = *Package::builtIn("go");
+        Script s;
+        QVERIFY(s.load(package.source));
+        const QString round = Apps::roundId("a-device", "00000001");
+        auto rebuildMs = [&s](const QJsonArray &events, int *matches) {
+            QElapsedTimer timer;
+            timer.start();
+            const std::optional<QJsonValue> r = s.call("rebuild", QJsonArray{QJsonValue(events)}, 30000);
+            *matches = r ? int(r->toObject().value("matches").toArray().size()) : -1;
+            return timer.elapsed();
+        };
+        const QJsonObject logs = goLogs();
+        QJsonArray flood = logs.value("game9").toArray();
+        QCOMPARE(flood.size(), 2 + 120);
+        for (int i = 0; i < 20000; ++i)
+            flood << eventJson({QString("t%1").arg(i), round, "timeout", QString("m%1").arg(1 + i % 120, 4, 10, QChar('0')),
+                                i % 2 ? "a-device" : "b-device", i % 2 ? "A" : "B", 200000});
+        int matches = 0;
+        const qint64 floodMs = rebuildMs(flood, &matches);
+        QCOMPARE(matches, 1);
+        const QJsonArray longGame = logs.value("game19").toArray();
+        QCOMPARE(longGame.size(), 2 + 300);
+        const qint64 longMs = rebuildMs(longGame, &matches);
+        QCOMPARE(matches, 1);
+        qInfo() << "rafale" << floodMs << "ms ; partie de 300 coups en 19x19 :" << longMs << "ms";
+        if (longMs > 1000 || qEnvironmentVariableIsSet("P2PCHAT_PROFILE")) // lent sur cette plateforme : où part le temps, dans le journal (la CI de macOS)
+            qInfo().noquote() << "profil :" << goBoardProfile(package.source, longGame);
+        QVERIFY2(floodMs < 3000, qPrintable(QString::number(floodMs)));
+        QVERIFY2(longMs < 3000, qPrintable(QString::number(longMs)));
+    }
+
+    // Ce que l'application demande au paquet du go : des actions vérifiées et écrites (refusées si elles ne sont pas
+    // permises), des annonces rédigées, en français ou en anglais, sans qu'un nom piégé décale la phrase
+    void goPackageActsAndAnnounces()
+    {
+        const Package package = *Package::builtIn("go");
+        Script s;
+        QVERIFY(s.load(package.source));
+        const QString round = Apps::roundId("a-device", "00000001");
+        QList<Apps::Event> log{
+            {"c", round, QStringLiteral("challenge"), goChallenge(9, false, "B"), "a-device", "A", 1000},
+            {"ok", round, QStringLiteral("accept"), "", "b-device", "B", 2000}};
+        auto rebuild = [&] {
+            QJsonArray events;
+            for (const Apps::Event &e : log)
+                events << eventJson(e);
+            return s.call("rebuild", QJsonArray{QJsonValue(events)})->toObject();
+        };
+        auto act = [&](const QString &me, const QJsonObject &request) {
+            s.setContext({{"me", me}, {"now", 1000.0 * 3600 * 24 * 30}, {"lang", "fr"}});
+            return s.call("action", {rebuild(), request})->toObject();
+        };
+        // Défi : pas à soi-même, une taille et un délai permis ; la manche vient de l'application
+        QVERIFY(act("A", {{"type", "challenge"}, {"round", "r"}, {"opponent", "A"}, {"size", 9}, {"moveDays", 3}}).isEmpty());
+        QVERIFY(act("A", {{"type", "challenge"}, {"round", "r"}, {"opponent", "B"}, {"size", 10}, {"moveDays", 3}}).isEmpty());
+        QVERIFY(act("A", {{"type", "challenge"}, {"opponent", "B"}, {"size", 9}, {"moveDays", 3}}).isEmpty());
+        const QJsonObject challenge =
+            act("A", {{"type", "challenge"}, {"round", "r"}, {"opponent", "B"}, {"size", 13}, {"color", "white"}, {"moveDays", 7}});
+        QCOMPARE(challenge.value("payload").toString(), goChallenge(13, true, "B", 7));
+        // Jouer : à son tour, un coup permis, écrit comme le C++
+        QVERIFY(act("B", {{"type", "play"}, {"id", round}, {"point", 40}}).isEmpty()); // les noirs commencent
+        const QJsonObject move = act("A", {{"type", "play"}, {"id", round}, {"point", 40}});
+        QCOMPARE(move.value("kind").toString(), QString("move"));
+        QCOMPARE(move.value("payload").toString(), goMove(1, "", 9, 40));
+        log << Apps::Event{"m1", round, "move", move.value("payload").toString(), "a-device", "A", 3000};
+        QVERIFY(act("B", {{"type", "play"}, {"id", round}, {"point", 40}}).isEmpty()); // occupé
+        QCOMPARE(act("B", {{"type", "play"}, {"id", round}, {"point", -1}}).value("payload").toString(), QString("2;m1;pass"));
+        QVERIFY(act("C", {{"type", "resign"}, {"id", round}}).isEmpty()); // pas un joueur
+        QCOMPARE(act("B", {{"type", "resign"}, {"id", round}}).value("payload").toString(), QString("m1"));
+        // Au temps : le délai (3 jours) est passé depuis le coup de A, c'est à B : A réclame, pas B
+        QCOMPARE(act("A", {{"type", "timeout"}, {"id", round}}).value("payload").toString(), QString("m1"));
+        QVERIFY(act("B", {{"type", "timeout"}, {"id", round}}).isEmpty());
+        // Tournoi : un nom, rogné
+        QVERIFY(act("A", {{"type", "tournament"}, {"round", "t"}, {"name", "  "}, {"size", 9}, {"moveDays", 3}}).isEmpty());
+        QCOMPARE(act("A", {{"type", "tournament"}, {"round", "t"}, {"name", " Noël "}, {"size", 9}, {"moveDays", 3}})
+                     .value("payload").toString(),
+                 QString("9;3;Noël"));
+
+        // Annonces : les noms viennent de l'application ; « %2 » dans un nom reste tel quel
+        auto announce = [&](const QString &me, const QString &lang, const Apps::Event &e) {
+            s.setContext({{"me", me}, {"lang", lang}, {"names", QJsonObject{{"A", "Alice %2"}, {"B", "Bob"}}}});
+            QStringList out;
+            for (const QJsonValue &v : s.call("announce", {rebuild(), eventJson(e)})->toArray())
+                out << v.toObject().value("text").toString();
+            return out;
+        };
+        QCOMPARE(announce("C", "fr", log[0]), QStringList({"⚫ Alice %2 défie Bob au go (9×9)."}));
+        QCOMPARE(announce("B", "en", log[0]), QStringList({"⚫ Alice %2 challenges you to a game of go (9×9)."}));
+        QCOMPARE(announce("C", "fr", log[1]),
+                 QStringList({"⚫ La partie de go commence : Alice %2 avec les noirs, Bob avec les blancs."}));
+        QVERIFY(announce("C", "fr", log[2]).isEmpty()); // un coup : rien
+        log << Apps::Event{"r", round, "resign", "m1", "b-device", "B", 4000};
+        QCOMPARE(announce("A", "en", log.last()), QStringList({"⚫ Bob resigns the go game: you win."}));
+    }
+
+    // L'interface du paquet du go, comme l'ancien goban : clics et clavier (curseur bloqué aux bords) sur une partie,
+    // marquage des groupes morts au décompte (tout le groupe, puis démarqué ; une intersection vide ne marque rien)
+    void goPackageInterface()
+    {
+        const Package package = *Package::builtIn("go");
+        Script s;
+        QVERIFY(s.load(package.source));
+        const QString round = Apps::roundId("a-device", "00000001");
+        QList<Apps::Event> log{
+            {"c", round, QStringLiteral("challenge"), goChallenge(9, false, "B"), "a-device", "A", 1000},
+            {"ok", round, QStringLiteral("accept"), "", "b-device", "B", 2000}};
+        auto state = [&] {
+            QJsonArray events;
+            for (const Apps::Event &e : log)
+                events << eventJson(e);
+            return s.call("rebuild", QJsonArray{QJsonValue(events)})->toObject();
+        };
+        auto setMe = [&s](const QString &me) {
+            s.setContext({{"me", me}, {"now", 3000.0}, {"lang", "fr"}, {"names", QJsonObject{{"A", "vous"}, {"B", "Bob"}}},
+                          {"members", QJsonArray{QJsonObject{{"player", "B"}, {"name", "Bob"}}}}});
+        };
+        setMe("A");
+        QJsonObject view = s.call("start", {state()})->toObject();
+        QJsonObject answer;
+        auto send = [&](const QJsonObject &event) {
+            answer = s.call("input", {state(), view, event})->toObject();
+            view = answer.value("view").toObject();
+        };
+        auto act = [&] { return answer.value("act").toObject(); };
+        send({{"changed", true}});
+        QCOMPARE(view.value("current").toString(), "m:" + round);
+        // À nous : un clic sur une intersection joue ; les flèches déplacent le curseur, bloqué au bord
+        send({{"click", QString("pt:%1").arg(goPoint(9, "C3"))}});
+        QCOMPARE(act().value("type").toString(), QString("play"));
+        QCOMPARE(act().value("point").toInt(), goPoint(9, "C3"));
+        for (int i = 0; i < 12; ++i)
+            send({{"key", "ArrowUp"}});
+        send({{"key", "ArrowLeft"}});
+        QCOMPARE(view.value("cursor").toInt(), goPoint(9, "D9"));
+        send({{"key", "Enter"}});
+        QCOMPARE(act().value("point").toInt(), goPoint(9, "D9"));
+        // Pas à nous : rien ne se joue
+        setMe("B");
+        send({{"click", QString("pt:%1").arg(goPoint(9, "C3"))}});
+        QVERIFY(act().isEmpty());
+        send({{"click", "pass"}}); // demandé, mais refusé par action : ce n'est pas notre tour
+        QVERIFY(s.call("action", {state(), act()})->isNull());
+
+        // Décompte : un clic marque tout le groupe, un second le démarque ; l'intersection vide, rien
+        QString previous;
+        int n = 0;
+        for (const char *point : {"C3", "E5", "C4", "pass", "pass"}) {
+            const QString id = QString("m%1").arg(++n);
+            log << Apps::Event{id, round, QStringLiteral("move"), goMove(n, previous, 9, goPoint(9, point)),
+                                n % 2 ? "a-device" : "b-device", n % 2 ? "A" : "B", 2000 + n * 1000LL};
+            previous = id;
+        }
+        QCOMPARE(state().value("matches").toArray()[0].toObject().value("status").toString(), QString("counting"));
+        setMe("A");
+        send({{"changed", true}});
+        auto marked = [&view] {
+            QSet<int> out;
+            for (const QJsonValue &p : view.value("marked").toObject().value("dead").toArray())
+                out.insert(p.toInt());
+            return out;
+        };
+        send({{"click", QString("pt:%1").arg(goPoint(9, "C4"))}});
+        QCOMPARE(marked(), QSet<int>({goPoint(9, "C3"), goPoint(9, "C4")}));
+        send({{"click", QString("pt:%1").arg(goPoint(9, "D4"))}});
+        QCOMPARE(marked().size(), 2);
+        send({{"click", QString("pt:%1").arg(goPoint(9, "C3"))}});
+        QVERIFY(marked().isEmpty());
+        send({{"click", "propose"}});
+        QCOMPARE(act().value("type").toString(), QString("propose"));
+        QCOMPARE(act().value("dead").toArray().size(), 0);
+    }
+
+    // ---- Démineur : n'existe qu'en paquet ; ses résultats sont vérifiés en rejouant la partie
+
+    // Les mines d'une partie de débutant : les cases où un deuxième clic fait perdre (seul résultat valable possible)
+    static QSet<int> minesOf(Script &s, const QString &round, int first)
+    {
+        QSet<int> out;
+        for (int c = 0; c < 81; ++c) {
+            const Apps::Event e{"x", round, "result", QString("beginner;1000;%1.%2").arg(first).arg(c), "a-device", "A", 1};
+            const QJsonArray results =
+                s.call("rebuild", QJsonArray{QJsonValue(QJsonArray{eventJson(e)})})->toObject().value("results").toArray();
+            if (!results.isEmpty() && !results[0].toObject().value("won").toBool())
+                out.insert(c);
+        }
+        return out;
+    }
+
+    void minesPackage()
+    {
+        const Package package = *Package::builtIn("mines");
+        QCOMPARE(package.kind, QString("free"));
+        QVERIFY(Package::builtInIds().contains("mines"));
+        Script s;
+        QVERIFY2(s.load(package.source), qPrintable(s.error()));
+        const QString round = Apps::roundId("a-device", "00000001");
+
+        // Mines posées au premier clic : jamais sur la case ni ses voisines ; toujours les mêmes pour cette manche
+        // (une autre grille rendrait faux les résultats déjà publiés)
+        const QSet<int> mines = minesOf(s, round, 40);
+        QCOMPARE(mines.size(), 10);
+        for (int c : {30, 31, 32, 39, 40, 41, 48, 49, 50})
+            QVERIFY(!mines.contains(c));
+        QList<int> sorted(mines.cbegin(), mines.cend());
+        std::sort(sorted.begin(), sorted.end());
+        QCOMPARE(sorted, QList<int>({6, 22, 23, 28, 45, 56, 58, 59, 62, 75}));
+        QVERIFY(minesOf(s, Apps::roundId("a-device", "00000002"), 40) != mines);
+
+        // Une partie gagnée, jouée par l'interface : chaque case sans mine, puis le résultat à publier
+        QJsonObject state = s.call("rebuild", QJsonArray{QJsonValue(QJsonArray())})->toObject();
+        auto setContext = [&](qint64 now, const QString &progress = {}) {
+            s.setContext({{"me", "A"}, {"now", double(now)}, {"lang", "fr"}, {"round", round}, {"progress", progress},
+                          {"names", QJsonObject{{"A", "vous"}, {"B", "Bob"}}}});
+        };
+        setContext(1000);
+        QJsonObject view = s.call("start", {state})->toObject();
+        QJsonObject answer;
+        auto send = [&](const QJsonObject &event) {
+            answer = s.call("input", {state, view, event})->toObject();
+            view = answer.value("view").toObject();
+        };
+        send({{"flag", "c:0"}}); // pas de drapeau avant le premier clic
+        QCOMPARE(view.value("games").toObject().value("beginner").toObject().value("flags").toArray().size(), 0);
+        send({{"click", "c:40"}});
+        const int someMine = sorted.first();
+        send({{"flag", QString("c:%1").arg(someMine)}});
+        send({{"click", QString("c:%1").arg(someMine)}}); // sous un drapeau : rien
+        QVERIFY(!answer.contains("act"));
+        // Gardée sur ce poste : rouverte telle quelle
+        const QString saved = answer.value("save").toString();
+        setContext(2000, saved);
+        QCOMPARE(s.call("start", {state})->toObject().value("games"), view.value("games"));
+        QJsonObject request;
+        for (int c = 0; c < 81 && request.isEmpty(); ++c) {
+            if (mines.contains(c))
+                continue;
+            setContext(4000 + c);
+            send({{"click", QString("c:%1").arg(c)}});
+            request = answer.value("act").toObject();
+        }
+        QCOMPARE(request.value("type").toString(), QString("result"));
+        QCOMPARE(request.value("round").toString(), round);
+        QCOMPARE(request.value("ms").toDouble(), double(4000 + request.value("moves").toArray().last().toInt() - 1000));
+        const QJsonObject record = s.call("action", {state, request})->toObject();
+        QCOMPARE(record.value("kind").toString(), QString("result"));
+        QVERIFY(record.value("payload").toString().startsWith("beginner;"));
+        QVERIFY(s.call("action", {state, QJsonObject{{"type", "result"}, {"level", "beginner"}, {"round", round},
+                                                      {"moves", QJsonArray{40}}, {"ms", 5}}})->isNull()); // pas finie
+
+        // Valable une fois, publié par le poste qui a créé la manche ; ni coup après la fin, ni nombre mal écrit
+        const QString won = record.value("payload").toString();
+        QList<Apps::Event> log{
+            {"w", round, "result", won, "a-device", "A", 10},
+            {"again", round, "result", won, "a-device", "A", 11},
+            {"other", round, "result", won, "b-device", "B", 12},
+            {"more", Apps::roundId("a-device", "00000003"), "result", won + QString(".%1").arg(someMine), "a-device", "A", 13},
+            {"zero", Apps::roundId("a-device", "00000004"), "result", "beginner;01;40", "a-device", "A", 14},
+            {"bad", Apps::roundId("a-device", "00000005"), "result", "huge;10;40", "a-device", "A", 15},
+        };
+        QJsonArray events;
+        for (const Apps::Event &e : log)
+            events << eventJson(e);
+        state = s.call("rebuild", QJsonArray{QJsonValue(events)})->toObject();
+        const QJsonArray results = state.value("results").toArray();
+        QCOMPARE(results.size(), 1);
+        QCOMPARE(results[0].toObject().value("id").toString(), QString("w"));
+        QVERIFY(results[0].toObject().value("won").toBool());
+        QVERIFY(s.call("action", {state, request})->isNull()); // déjà publié
+
+        // Annoncée (les parties perdues ne le sont pas), classée
+        s.setContext({{"me", "B"}, {"lang", "fr"}, {"names", QJsonObject{{"A", "Alice"}}}});
+        const QJsonArray lines = s.call("announce", {state, eventJson(log[0])})->toArray();
+        QCOMPARE(lines.size(), 1);
+        QVERIFY2(lines[0].toObject().value("text").toString().startsWith("💣 Alice a déminé une grille débutant en "),
+                 qPrintable(lines[0].toObject().value("text").toString()));
+        QVERIFY(lines[0].toObject().value("text").toString().endsWith("record de la conversation !"));
+        setContext(9000);
+        send({{"select", "rank:beginner"}});
+        const QJsonObject page = s.call("page", {state, view})->toObject();
+        const QJsonArray rows = page.value("main").toArray()[1].toObject().value("table").toObject().value("rows").toArray();
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows[0].toArray()[1].toString(), QString("vous"));
+    }
+
+    // ---- Cocoban : n'existe qu'en paquet ; ses résultats sont vérifiés en rejouant les coups
+
+    void cocobanPackage()
+    {
+        const Package package = *Package::builtIn("cocoban");
+        QCOMPARE(package.kind, QString("free"));
+        // Les niveaux ne doivent jamais changer : les résultats publiés en dépendent
+        QCOMPARE(QString::fromLatin1(QCryptographicHash::hash(package.assets.value("levels.txt"), QCryptographicHash::Sha256)
+                                         .toHex().left(16)),
+                 QString("dbf824ec197762a1"));
+        Script s;
+        QVERIFY2(s.load(package.source), qPrintable(s.error()));
+        const QString round = Apps::roundId("a-device", "00000001");
+        auto setContext = [&](qint64 now, const QString &progress = {}) {
+            s.setContext({{"me", "A"}, {"now", double(now)}, {"lang", "fr"}, {"round", round}, {"progress", progress},
+                          {"names", QJsonObject{{"A", "vous"}}}},
+                         package.assets);
+        };
+        setContext(1000);
+        auto rebuild = [&](const QList<Apps::Event> &log) {
+            QJsonArray events;
+            for (const Apps::Event &e : log)
+                events << eventJson(e);
+            return s.call("rebuild", QJsonArray{QJsonValue(events)})->toObject();
+        };
+        QJsonObject state = rebuild({});
+
+        // Niveau 1, joué par l'interface : un clic pour marcher, une caisse voisine cliquée, les flèches, une annulation
+        QJsonObject view = s.call("start", {state})->toObject(), answer;
+        QCOMPARE(view.value("current").toInt(), 1);
+        auto send = [&](const QJsonObject &event) {
+            answer = s.call("input", {state, view, event})->toObject();
+            view = answer.value("view").toObject();
+        };
+        auto moves = [&] { return view.value("games").toObject().value("1").toObject().value("moves").toString(); };
+        const QJsonArray pages = s.call("page", {state, view})->toObject().value("sidebar").toObject().value("items").toArray();
+        QCOMPARE(pages.size(), 33);
+        // Un clic loin du joueur : il y marche, un pas maintenant puis un par {tick}, la partie gardée à l'arrivée
+        send({{"click", "c:25"}});        // (1, 3) : deux pas vers le bas
+        QCOMPARE(moves(), QString("d"));
+        QCOMPARE(view.value("walking").toString(), QString("d"));
+        QVERIFY(!answer.contains("save"));
+        QCOMPARE(s.call("page", {state, view})->toObject().value("tick").toInt(), 70);
+        send({{"tick", true}});
+        QCOMPARE(moves(), QString("dd"));
+        QCOMPARE(view.value("walking").toString(), QString());
+        QVERIFY(answer.contains("save"));
+        QCOMPARE(s.call("page", {state, view})->toObject().value("tick").toInt(), 1000); // le chrono, seulement
+        // Un enregistrement arrivé ne l'arrête pas ; un autre clic, si (le joueur part de là où il est)
+        send({{"click", "restart"}});
+        send({{"click", "c:26"}});        // (2, 3) : trois pas
+        QCOMPARE(view.value("walking").toString().size(), 2);
+        send({{"changed", true}});
+        QCOMPARE(view.value("walking").toString().size(), 2);
+        send({{"click", "c:9"}});         // retour au départ : un pas
+        QCOMPARE(moves().size(), 2);
+        QCOMPARE(view.value("walking").toString(), QString());
+        send({{"tick", true}});
+        QCOMPARE(moves().size(), 2);
+        send({{"click", "restart"}});
+        QCOMPARE(moves(), QString());
+        send({{"click", "c:10"}});        // (2, 1) : un pas à droite
+        QCOMPARE(moves(), QString("r"));
+        send({{"click", "c:11"}});        // la caisse voisine : poussée
+        QCOMPARE(moves(), QString("rR"));
+        send({{"key", "ArrowDown"}});
+        send({{"key", "Backspace"}});
+        QCOMPARE(moves(), QString("rR"));
+        send({{"click", "c:1"}});         // un mur : rien
+        QCOMPARE(moves(), QString("rR"));
+        QJsonObject request;
+        for (const char *key : {"ArrowRight", "ArrowRight", "ArrowDown", "ArrowLeft", "ArrowLeft", "ArrowLeft",
+                                "ArrowDown", "ArrowRight", "ArrowRight"}) {
+            setContext(5000);
+            send({{"key", key}});
+        }
+        QVERIFY(!answer.contains("act"));
+        // Gardée sur ce poste : rouverte telle quelle
+        setContext(6000, answer.value("save").toString());
+        QCOMPARE(s.call("start", {state})->toObject().value("games"), view.value("games"));
+        send({{"key", "ArrowRight"}});
+        request = answer.value("act").toObject();
+        QCOMPARE(request.value("moves").toString(), QString("rRRRdllldRRR"));
+        QCOMPARE(request.value("ms").toDouble(), 5000.0); // du premier pas (1000) à la fin (6000)
+        const QJsonObject record = s.call("action", {state, request})->toObject();
+        QCOMPARE(record.value("payload").toString(), QString("1;5000;r3Rd3ld3R"));
+
+        // Valable une fois, du poste qui a créé la manche ; coups impossibles, mal notés ou pas résolus refusés
+        auto other = [](const char *nonce) { return Apps::roundId("a-device", nonce); };
+        const QList<Apps::Event> log{
+            {"w", round, "result", "1;5000;r3Rd3ld3R", "a-device", "A", 10},
+            {"again", round, "result", "1;4000;r3Rd3ld3R", "a-device", "A", 11},
+            {"thief", round, "result", "1;3000;r3Rd3ld3R", "b-device", "B", 12},
+            {"lower", other("00000002"), "result", "1;10;rrRRdllldRRR", "a-device", "A", 13},
+            {"short", other("00000003"), "result", "1;10;r3R", "a-device", "A", 14},
+            {"wall", other("00000004"), "result", "1;10;u", "a-device", "A", 15},
+            {"zero", other("00000005"), "result", "1;10;0r", "a-device", "A", 16},
+            {"level", other("00000006"), "result", "34;10;r3Rd3ld3R", "a-device", "A", 17},
+            {"slower", other("00000007"), "result", "1;9000;rRRRdllldRRRlr", "a-device", "A", 18},
+        };
+        state = rebuild(log);
+        const QJsonArray results = state.value("results").toArray();
+        QCOMPARE(results.size(), 2);
+        QCOMPARE(results[0].toObject().value("id").toString(), QString("w"));
+        QCOMPARE(results[0].toObject().value("pushes").toInt(), 6);
+        QCOMPARE(results[0].toObject().value("moves").toInt(), 12);
+        QCOMPARE(results[1].toObject().value("id").toString(), QString("slower"));
+        QVERIFY(s.call("action", {state, request})->isNull()); // déjà publié
+
+        // Annoncé ; classé : la meilleure partie de chaque joueur, le moins de poussées puis de coups
+        s.setContext({{"me", "B"}, {"lang", "fr"}, {"names", QJsonObject{{"A", "Alice"}}}}, package.assets);
+        QCOMPARE(s.call("announce", {state, eventJson(log[0])})->toArray()[0].toObject().value("text").toString(),
+                 QString("📦 Alice a résolu le niveau 1 de Cocoban en 6 poussées et 12 coups : record de la conversation !"));
+        QCOMPARE(s.call("announce", {state, eventJson(log[8])})->toArray()[0].toObject().value("text").toString(),
+                 QString("📦 Alice a résolu le niveau 1 de Cocoban en 6 poussées et 14 coups"));
+        setContext(9000);
+        send({{"click", "ranking"}});
+        const QJsonArray rows = s.call("page", {state, view})->toObject().value("main").toArray()[1].toObject()
+                                    .value("table").toObject().value("rows").toArray();
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows[0].toArray()[2].toString(), QString("6"));
+        QCOMPARE(rows[0].toArray()[3].toString(), QString("12"));
+        QCOMPARE(rows[0].toArray()[5].toString(), QString("2"));
+    }
+
+    // ---- Fichiers .p2papp : un paquet signé par son auteur, vérifié avant d'être chargé
+
+    void packageArchive()
+    {
+        const QByteArray seed = Ed25519::generateSeed();
+        QMap<QString, QByteArray> files = Package::filesOf(":/apps/cocoban");
+        QCOMPARE(QStringList(files.keys()),
+                 QStringList({"app.js", "assets/levels.txt", "assets/sprites.png", "manifest.json"}));
+        QString error;
+        const QByteArray archive = Package::pack(files, seed, &error);
+        QVERIFY2(!archive.isEmpty(), qPrintable(error));
+        const std::optional<Package> p = Package::fromArchive(archive, &error);
+        QVERIFY2(p, qPrintable(error));
+        QCOMPARE(p->id, QString("cocoban"));
+        QCOMPARE(p->author, Ed25519::publicKey(seed));
+        QCOMPARE(p->fingerprint, Package::fingerprintOf(files));
+        QCOMPARE(p->fingerprint.size(), 64);
+        QCOMPARE(p->assets.value("sprites.png"), files.value("assets/sprites.png"));
+        QCOMPARE(p->source, Package::builtIn("cocoban")->source);
+        QVERIFY(Package::builtIn("cocoban")->fingerprint.isEmpty()); // intégré : pas d'empreinte
+
+        // L'empreinte ne dépend que du contenu : un autre auteur, une autre mise en forme, même empreinte
+        QJsonObject o = QJsonDocument::fromJson(archive).object();
+        const QByteArray other = Package::pack(files, Ed25519::generateSeed());
+        QCOMPARE(Package::fromArchive(other)->fingerprint, p->fingerprint);
+        QCOMPARE(Package::fromArchive(QJsonDocument(o).toJson(QJsonDocument::Compact))->fingerprint, p->fingerprint);
+
+        // Modifié après la signature, signé par un autre, ou mal formé : refusé
+        auto altered = [&](const std::function<void(QJsonObject &)> &change) {
+            QJsonObject copy = o;
+            change(copy);
+            QString why;
+            return Package::fromArchive(QJsonDocument(copy).toJson(), &why) ? QString() : why;
+        };
+        auto setFile = [](QJsonObject &a, const QString &path, const QByteArray &content) {
+            QJsonObject f = a.value("files").toObject();
+            f.insert(path, QString::fromLatin1(content.toBase64()));
+            a.insert("files", f);
+        };
+        QVERIFY(altered([&](QJsonObject &a) { setFile(a, "app.js", "const app = {};"); }).contains("signature"));
+        QVERIFY(altered([&](QJsonObject &a) { setFile(a, "assets/extra.txt", "x"); }).contains("signature"));
+        QVERIFY(altered([&](QJsonObject &a) {
+                    a.insert("author", QString::fromLatin1(Ed25519::publicKey(Ed25519::generateSeed()).toBase64()));
+                }).contains("signature"));
+        QVERIFY(altered([](QJsonObject &a) { a.insert("signature", "pas du base64 !"); }).contains("signature"));
+        QVERIFY(altered([](QJsonObject &a) { a.insert("format", 2); }).contains("format"));
+        QVERIFY(altered([](QJsonObject &a) { a.remove("author"); }).contains("auteur"));
+        QVERIFY(!Package::fromArchive("pas du JSON", &error));
+        QVERIFY(!Package::fromArchive(QByteArray(4 * 1024 * 1024, ' '), &error));
+        QVERIFY(error.contains("trop gros"));
+
+        // Ce qu'on ne peut pas empaqueter (ni donc signer) : chemins hors du paquet, contenu trop gros, manifeste
+        // invalide, contrat trop récent
+        auto refused = [&](const QMap<QString, QByteArray> &f) {
+            QString why;
+            return Package::pack(f, seed, &why).isEmpty() ? why : QString();
+        };
+        QMap<QString, QByteArray> bad = files;
+        bad.insert("../evil.js", "x");
+        QVERIFY(refused(bad).contains("non permis"));
+        bad = files;
+        bad.insert("assets/sub/dir.png", "x");
+        QVERIFY(refused(bad).contains("non permis"));
+        bad = files;
+        bad.insert("assets/big.bin", QByteArray(Package::MaxBytes, 'x'));
+        QVERIFY(refused(bad).contains("trop gros"));
+        bad = files;
+        bad.remove("app.js");
+        QVERIFY(refused(bad).contains("app.js"));
+        bad = files;
+        bad.insert("manifest.json", R"({"id": "Cocoban!", "name": "x", "version": 1, "api": 1})");
+        QVERIFY(refused(bad).contains("identifiant"));
+        bad.insert("manifest.json", R"({"id": "x", "name": "x", "version": 1, "api": 99})");
+        QVERIFY(refused(bad).contains("plus récente"));
+        QVERIFY(Package::pack(files, QByteArray()).isEmpty()); // pas de clé
+    }
+
+    // Les jeux installés : vérifiés à l'installation et à chaque chargement, une version par jeu, identifiants des
+    // jeux intégrés réservés
+    void libraryInstallsAndUninstalls()
+    {
+        QTemporaryDir dir;
+        const QByteArray seed = Ed25519::generateSeed();
+        QMap<QString, QByteArray> files = Package::filesOf(":/apps/mines");
+        auto manifest = [&](const QString &id, int version) {
+            QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+            m.insert("id", id);
+            m.insert("name", "Démineur bis");
+            m.insert("version", version);
+            files.insert("manifest.json", QJsonDocument(m).toJson());
+            return Package::pack(files, seed);
+        };
+        const QByteArray v1 = manifest("mines-bis", 1), v2 = manifest("mines-bis", 2);
+        Library library(dir.path() + "/apps"); // dossier pas encore créé
+        QSignalSpy changed(&library, &Library::changed);
+        QVERIFY(library.installed().isEmpty());
+
+        QString error;
+        std::optional<Package> replaced;
+        QVERIFY(library.check(v1, &error, &replaced));
+        QVERIFY(!replaced);
+        QVERIFY2(library.install(v1, &error), qPrintable(error));
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(library.installed().size(), 1);
+        QCOMPARE(library.find("mines-bis")->version, 1);
+        QCOMPARE(library.archive("mines-bis"), v1);
+        QVERIFY(library.check(v2, &error, &replaced));
+        QCOMPARE(replaced->version, 1);
+        QVERIFY(library.install(v2));
+        QCOMPARE(library.installed().size(), 1);
+        QCOMPARE(library.find("mines-bis")->version, 2);
+
+        // Retrouvés au lancement suivant, vérifiés : un fichier modifié ou renommé sur le disque est ignoré
+        QVERIFY(Library(library.dir()).find("mines-bis"));
+        QVERIFY(QFile::copy(library.dir() + "/mines-bis.p2papp", library.dir() + "/renamed.p2papp"));
+        QFile f(library.dir() + "/other.p2papp");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        QByteArray tampered = manifest("other", 1);
+        const int at = tampered.indexOf("\"signature\": \"") + 14; // un caractère de la signature, changé
+        tampered[at] = tampered[at] == 'A' ? 'B' : 'A';
+        f.write(tampered);
+        f.close();
+        QCOMPARE(Library(library.dir()).installed().size(), 1);
+
+        // Un jeu intégré ne se remplace pas ; une archive illisible ne s'installe pas
+        QVERIFY(!library.install(manifest("mines", 9), &error));
+        QVERIFY(error.contains("intégré"));
+        QVERIFY(!library.install("{}", &error));
+        QVERIFY(!QFile::exists(library.dir() + "/mines.p2papp"));
+
+        QVERIFY(library.uninstall("mines-bis"));
+        QVERIFY(!library.uninstall("mines-bis"));
+        QVERIFY(library.installed().isEmpty());
+        QVERIFY(library.archive("mines-bis").isEmpty());
+        QCOMPARE(changed.size(), 3);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestScript)
+#include "tst_script.moc"

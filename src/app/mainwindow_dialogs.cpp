@@ -5,10 +5,10 @@
 #include "chatview.h"
 #include "composer.h"
 #include "crypto.h"
-#include "godialog.h"
-#include "hazedialog.h"
-#include "hazerules.h"
-#include "lettrodialog.h"
+#include "package.h"
+#include "packagedialog.h"
+#include "packageapp.h"
+#include "scriptdailydialog.h"
 #include "invitation.h"
 #include "language.h"
 #include "mentioncompleter.h"
@@ -379,19 +379,20 @@ void MainWindow::openDaily(const QString &game)
 {
     if (!m_shown || !m_shown->daily(game))
         return;
-    std::unique_ptr<DailyDialog> dialog;
-    if (game == QLatin1String(Haze::GameName))
-        dialog = std::make_unique<HazeDialog>(*m_shown, this);
-    else
-        dialog = std::make_unique<LettroDialog>(*m_shown, this);
-    dialog->exec();
+    ScriptDailyDialog dialog(*m_shown, game, this);
+    dialog.exec();
 }
 
-void MainWindow::openGo()
+void MainWindow::openPackage(const QString &game)
 {
-    if (!m_shown || m_shown->node().groupId().isEmpty())
+    PackageApp *host = m_shown && !m_shown->node().groupId().isEmpty() ? m_shown->packageApp(game) : nullptr;
+    if (!host)
         return;
-    GoDialog dialog(*m_shown, QString(), this);
+    if (!host->loaded()) {
+        QMessageBox::warning(this, host->package().name, tr("Ce jeu ne peut pas démarrer."));
+        return;
+    }
+    PackageDialog dialog(*host, host->package(), this);
     dialog.exec();
 }
 

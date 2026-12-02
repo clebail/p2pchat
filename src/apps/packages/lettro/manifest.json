@@ -1,0 +1,10 @@
+{
+    "id": "lettro",
+    "name": "Lettro",
+    "version": 1,
+    "api": 1,
+    "icon": "🔤",
+    "kind": "daily",
+    "description": "Le mot du jour",
+    "dictionary": "fr"
+}

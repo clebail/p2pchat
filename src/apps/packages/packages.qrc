@@ -1,0 +1,18 @@
+<RCC>
+    <!-- Jeux intégrés (cf. src/apps/package.h) : ":/apps/<id>/…" -->
+    <qresource prefix="/apps">
+        <file>cocoban/manifest.json</file>
+        <file>cocoban/app.js</file>
+        <file>cocoban/assets/levels.txt</file>
+        <file>cocoban/assets/sprites.png</file>
+        <file>go/manifest.json</file>
+        <file>go/app.js</file>
+        <file>haze/manifest.json</file>
+        <file>haze/app.js</file>
+        <file>lettro/manifest.json</file>
+        <file>lettro/app.js</file>
+        <file>lettro/assets/words.txt</file>
+        <file>mines/manifest.json</file>
+        <file>mines/app.js</file>
+    </qresource>
+</RCC>

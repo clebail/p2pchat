@@ -1,0 +1,9 @@
+{
+    "id": "cocoban",
+    "name": "Cocoban",
+    "version": 1,
+    "api": 1,
+    "icon": "📦",
+    "kind": "free",
+    "description": "Des caisses à pousser, niveau par niveau"
+}

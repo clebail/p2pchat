@@ -3,6 +3,7 @@
 
 #include <QColor>
 #include <QFont>
+#include <QIcon>
 #include <QPainterPath>
 
 class QTextLayout;
@@ -49,6 +50,8 @@ QFont reactionFont();
 // (Symbola). Jamais pour du texte ordinaire : elle a aussi des chiffres et des espaces, très larges.
 QFont emojiFont(const QFont &base, qreal scale = 1.0);
 QFont pillEmojiFont();
+// Émoji en icône (menu des jeux, fenêtre d'un jeu) : grand et net à toutes les tailles d'icône
+QIcon emojiIcon(const QString &emoji);
 
 // Pastille de réaction : l'émoji (police en couleur) puis le nombre (police ordinaire)
 QString reactionCount(const ChatEntry::Reaction &r);

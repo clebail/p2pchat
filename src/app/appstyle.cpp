@@ -15,6 +15,9 @@ QLabel#subtitle { color: #5f6368; font-size: 12px; }
 QToolButton#menuButton { border: none; border-radius: 20px; background: transparent; }
 QToolButton#menuButton:hover { background: #e9eef6; }
 QToolButton#menuButton::menu-indicator { image: none; }
+QPushButton#gameItem { border: none; border-radius: 0; background: transparent; color: #1f1f1f; text-align: left;
+                       padding: 6px 20px 6px 10px; }
+QPushButton#gameItem:hover, QPushButton#gameItem:focus { background: #e9eef6; }
 QWidget#composerBar { background: #ffffff; }
 QWidget#replyBar { background: #f0f4f9; border-left: 3px solid #0b57d0; border-radius: 6px; }
 QLabel#replyLabel { color: #444746; font-size: 13px; }
@@ -116,5 +119,31 @@ QIcon AppStyle::moreIcon()
     p.setBrush(QColor("#444746"));
     for (int i = 0; i < 3; ++i)
         p.drawEllipse(QPointF(24, 12 + i * 12), 4, 4);
+    return QIcon(pm);
+}
+
+// Icône « ☰ » : trois traits arrondis, de la couleur du « ⋮ »
+QIcon AppStyle::sidebarIcon()
+{
+    QPixmap pm(48, 48);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor("#444746"), 4, Qt::SolidLine, Qt::RoundCap));
+    for (int i = 0; i < 3; ++i)
+        p.drawLine(QPointF(10, 13 + i * 11), QPointF(38, 13 + i * 11));
+    return QIcon(pm);
+}
+
+// Icône « + » : deux traits arrondis, de la couleur du « ⋮ » (le « ＋ » des polices est minuscule sous macOS)
+QIcon AppStyle::addIcon()
+{
+    QPixmap pm(48, 48);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor("#444746"), 4, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(QPointF(24, 11), QPointF(24, 37));
+    p.drawLine(QPointF(11, 24), QPointF(37, 24));
     return QIcon(pm);
 }

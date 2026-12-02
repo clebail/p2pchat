@@ -2,6 +2,8 @@
 #include "keystore.h"
 #include "language.h"
 #include "mainwindow.h"
+#include "markup.h"
+#include "package.h"
 #include "singleinstance.h"
 #include "terminalclient.h"
 #include "vault.h"
@@ -10,6 +12,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
+#include <QFontInfo>
 #include <QIcon>
 #include <QInputDialog>
 #include <QLocale>
@@ -17,6 +21,8 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
+
+#include <QTextStream>
 
 #include <cstring>
 
@@ -59,6 +65,57 @@ bool openVault(QSettings &settings)
     }
 }
 
+// p2pchat --check-app <fichier.p2papp> : vérifie un paquet d'application et le décrit (cf. Apps::Package)
+int checkApp(const char *path)
+{
+    QTextStream out(stdout), err(stderr);
+    QFile f(QString::fromLocal8Bit(path));
+    QString error;
+    const std::optional<Apps::Package> p =
+        f.open(QIODevice::ReadOnly) ? Apps::Package::fromArchive(f.read(Apps::Package::MaxBytes * 2), &error)
+                                    : std::nullopt;
+    if (!p) {
+        err << QObject::tr("Paquet refusé : %1").arg(error.isEmpty() ? f.errorString() : error) << Qt::endl;
+        return 1;
+    }
+    out << p->icon << ' ' << p->name << " (" << p->id << ", version " << p->version << ", " << p->kind << ")\n"
+        << p->description << "\n"
+        << QObject::tr("Empreinte : %1").arg(p->fingerprint) << "\n"
+        << QObject::tr("Auteur : %1").arg(QString::fromLatin1(p->author.toHex())) << "\n"
+        << QObject::tr("Taille : %1 octets").arg(p->size) << Qt::endl;
+    return 0;
+}
+
+// p2pchat --pack-app <dossier> <fichier.p2papp> : empaquette une application (manifest.json, app.js, assets/), signé par
+// notre clé de personne (celle de nos postes liés) : l'identité du profil, coffre ouvert
+int packApp(QSettings &settings, const char *dir, const char *path)
+{
+    QTextStream out(stdout), err(stderr);
+    if (!openVault(settings))
+        return 1;
+    GroupStore group(settings);
+    if (group.personSeed().size() != 32) {
+        err << QObject::tr("Pas d'identité à signer : lancez d'abord P2P Chat une fois (ou ce poste a été délié).")
+            << Qt::endl;
+        return 1;
+    }
+    QString error;
+    const QMap<QString, QByteArray> files = Apps::Package::filesOf(QString::fromLocal8Bit(dir), &error);
+    const QByteArray archive = files.isEmpty() ? QByteArray() : Apps::Package::pack(files, group.personSeed(), &error);
+    if (archive.isEmpty()) {
+        err << QObject::tr("Paquet impossible : %1").arg(error) << Qt::endl;
+        return 1;
+    }
+    QFile f(QString::fromLocal8Bit(path));
+    if (!f.open(QIODevice::WriteOnly) || f.write(archive) != archive.size()) {
+        err << QObject::tr("Écriture impossible : %1").arg(f.errorString()) << Qt::endl;
+        return 1;
+    }
+    out << QObject::tr("Paquet écrit : %1").arg(f.fileName()) << "\n"
+        << QObject::tr("Empreinte : %1").arg(Apps::Package::fingerprintOf(files)) << Qt::endl;
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -72,8 +129,31 @@ int main(int argc, char *argv[])
     QApplication::setApplicationDisplayName("P2P Chat");
     QGuiApplication::setDesktopFileName("p2pchat"); // Linux : associe la fenêtre au .desktop (icône)
     QApplication::setWindowIcon(QIcon(":/icons/p2pchat.png"));
+#if (defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)) && QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    // Émojis dans les libellés, menus et jeux : Qt 5 ne se rabat pas toujours de lui-même sur une police d'émojis en
+    // couleur (carrés vides). Substitution plutôt que QFont::setFamilies, que les feuilles de style de Qt 5 oublient.
+    // La police réelle d'abord : la famille de l'application est souvent un alias (« Sans Serif ») que Qt 6 tient pour
+    // introuvable, et la police d'émojis seule passerait devant (espaces de 13 pixels au lieu de 3, tout s'élargit).
+    // Qt 6 n'en a pas besoin : il trouve la police d'émojis tout seul.
+    if (!Markup::emojiFontFamily().isEmpty())
+        QFont::insertSubstitutions(QApplication::font().family(),
+                                   {QFontInfo(QApplication::font()).family(), Markup::emojiFontFamily()});
+#endif
     QSettings::setDefaultFormat(QSettings::IniFormat); // même format sur Linux, macOS et Windows
     QSettings settings;
+    // Paquets d'application en ligne de commande (dans la langue de l'application ; sans créer de profil)
+    const bool checking = argc >= 3 && std::strcmp(argv[1], "--check-app") == 0;
+    const bool packing = argc >= 4 && std::strcmp(argv[1], "--pack-app") == 0;
+    if (checking || packing) {
+        Language::apply(Language::resolve(Language::setting(settings), QLocale::system().uiLanguages()));
+        if (checking)
+            return checkApp(argv[2]);
+        if (!QFileInfo::exists(settings.fileName())) {
+            QTextStream(stderr) << QObject::tr("Pas de profil : lancez d'abord P2P Chat une fois.") << Qt::endl;
+            return 1;
+        }
+        return packApp(settings, argv[2], argv[3]);
+    }
     // Premier lancement : le fichier est créé ici, lisible par nous seuls, avant d'y écrire quoi que ce soit (les
     // écritures suivantes gardent ses droits)
     if (!QFileInfo::exists(settings.fileName())) {

@@ -9,5 +9,7 @@ QString styleSheet();
 QIcon attachIcon(); // trombone
 QIcon sendIcon();   // avion en papier, en blanc
 QIcon moreIcon();   // « ⋮ »
+QIcon sidebarIcon(); // « ☰ »
+QIcon addIcon();     // « + »
 
 } // namespace AppStyle

@@ -8,8 +8,9 @@ What P2P Chat does and how to use it is covered in the [README](README.md).
 
 ## Building
 
-Dependencies: Qt 6 (Widgets, Network, and `lrelease` to compile the translations) and OpenSSL 3 (libcrypto).
-Qt 5.15 works too (`qtbase5-dev qttools5-dev-tools`, then `qmake` instead of `qmake6`).
+Dependencies: Qt 6 (Widgets, Network, Qml for the games' JavaScript engine, and `lrelease` to compile the
+translations) and OpenSSL 3 (libcrypto). Qt 5.15 works too (`qtbase5-dev qtdeclarative5-dev qttools5-dev-tools`,
+then `qmake` instead of `qmake6`).
 
 On Linux, optional: libsecret, so that secrets are encrypted with a key kept in the Secret Service (GNOME Keyring,
 KWallet…). Without it, the application builds, and the configuration stays unencrypted. macOS (Keychain) and
@@ -22,7 +23,7 @@ Windows).
 ### Linux
 
 ```bash
-sudo apt install qt6-base-dev qt6-l10n-tools libssl-dev libsecret-1-dev libhunspell-dev hunspell-fr hunspell-en-us tor
+sudo apt install qt6-base-dev qt6-declarative-dev qt6-l10n-tools libssl-dev libsecret-1-dev libhunspell-dev hunspell-fr hunspell-en-us tor
 mkdir build && cd build && qmake6 ../p2pchat.pro && make -j
 ./p2pchat
 make install   # optional: installs into ~/.local (application menu + notification icon)
@@ -105,7 +106,26 @@ They cover:
 - the single instance, the message list model, what a conversation shows (`tst_conversation`: name, preview,
   notifications, status line; off-screen rendering) and the main window (`tst_mainwindow`: unavailable actions
   greyed out, submenus, search, column collapsed when the window is narrow);
+- the games: the JavaScript engine and the built-in packages (`tst_script`: sandbox, stable sort, watchdog; Haze and
+  Lettro pinned to what their former C++ rules gave: word list, words and grids of hundreds of days, verdicts on
+  hundreds of published results; the go pinned likewise on 300 logs written by its former C++ generator
+  (`tests/tst_script/go-logs.bin`: moves legal or not, branches, counting, timeouts, tournaments, forged records),
+  with two long games for speed; the minesweeper and Cocoban, which have no C++ rules: pinned grid and levels,
+  results replayed, forged ones refused, their windows), and both played through their window between two members
+  (`tst_conversation`);
 - the language, spell checking and avatars.
+
+### Game packages
+
+A game (an app, in general) is a folder with `manifest.json`, `app.js` and optional `assets/`: how to write one is
+in [APP_GUIDE.md](APP_GUIDE.md), with the built-in games in `src/apps/packages/` as examples. Its example app is run by
+`tst_conversation` (`guideExampleRuns`): keep both in step. To turn a folder into a signed file that others can
+install:
+
+```
+p2pchat --pack-app path/to/my-game my-game.p2papp     # signed with your identity (start P2P Chat once first)
+p2pchat --check-app my-game.p2papp                    # checks the signature, prints name, fingerprint, author
+```
 
 ### Continuous integration
 
@@ -162,12 +182,14 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 
 | File | Role |
 |---|---|
-| `conversation.*` | A displayable conversation: its group and view, what the window shows of it (name, preview, status, unread, notifications), its daily games (data computed off the UI thread, chrono and pending result kept, results announced); `conversation_go.cpp`: its go matches and tournaments (rebuilt once and cached until a game record arrives or devices are linked, actions published, announcements) |
+| `conversation.*` | A displayable conversation: its group and view, what the window shows of it (name, preview, status, unread, notifications), its daily games (data computed off the UI thread, chrono and pending result kept, results announced); its packaged games on the generic host (`PackageApp`: the minesweeper, Cocoban, the go, installed games); one `Apps::Table` per game |
 | `chatview.*`, `hoverbar.h` | Message list: scrolling, separator, ↓ button, hover bar, GIFs, full-size images |
 | `dailydialog.*` | Dialog shared by daily games: chrono, results, group streak, publishing (or waiting for the network) |
-| `hazeview.*`, `hazedialog.*` | Haze: the grid drawn with the mouse or the keyboard, and its dialog |
-| `lettroview.*`, `lettrodialog.*` | Lettro: the tries grid and the on-screen AZERTY keyboard, and its dialog (tries checked against the French Hunspell dictionary when installed, accents ignored) |
-| `goview.*`, `godialog.*` | Go: the board (coordinates, star points, last move, ghost stone on legal points, keyboard cursor) and the window listing the conversation's matches and tournaments (challenge, accept/decline/withdraw, pass, resign, counting, timeout claims; sign-up, start, standings), following `Conversation::goChanged` |
+| `scriptdailydialog.*` | The dialog of every daily game, with nothing of its own: the package of the conversation's rules (built-in or installed) draws (`AppView`), answers the inputs (`input`), writes its rules, its buttons beside the chrono (`buttons`, Haze's Restart), its score (`score`, Lettro's `4/6 · 1:42`) and what is shown at the end (`ended`, Lettro's word); the Hunspell dictionary its manifest asks for (`"dictionary": "fr"`, `ctx.isWord`, accents ignored); the view and the unfinished game are kept, the result is published |
+| `packagedialog.*` | The dialog of a multiplayer packaged game: the package describes a page (a sidebar of items with groups and buttons; a main panel of text, scene, buttons, table and list blocks), the app renders it with its own widgets and sends back the events (selection, clicks, keys, forms shown as modal dialogs, a minute tick or a faster one asked by the page, the result of an action, text kept on this device); only the scene is redrawn when nothing else changed; actions go through a `PackageHost` (the conversation, or a fake in tests); a remark of the host under the page (`PackageHost::notice`); the go dialog of the app (`Conversation::goHost`) |
+| `packageapp.*` | A game written entirely as a package, played whenever you want or between members (`"kind": "free"`: the minesweeper, Cocoban; `"match"`: the go): its host in a conversation (`Conversation::packageGame`), state rebuilt once per change of its table, actions checked by the package then published, announcements, `ctx.round` (a new round bound to this device) and the game in progress kept on this device (`ctx.progress`, `save`); one entry each in the 🎲 menu (written by the package if it has `menu`: “Go: 2 games are waiting for you”), opened in a `PackageDialog`; also the installed games (`Conversation::setInstalledGames`, `free` and `match` kinds), whose records cite the first 16 digits of their fingerprint (records of another version set aside and counted: `ctx.otherVersions`, `notice`) |
+| `appinstall.*` | Installing a received game (`AppInstallDialog`: what it is, its author if they are a member of the conversation (`Conversation::personName`) or a warning, its fingerprint, its size, the version it replaces, the sandbox; plain text only) and the installed games (`InstalledAppsDialog`: install from a file, share in the conversation, uninstall), from 🎲 → *Installed games…* |
+| `appview.*` | The drawing of a packaged game: a JSON scene (rectangles, circles with an optional radial gradient, lines, polylines, texts at their real pixel size, PNG images from the package's assets or parts of them for sprite sheets, size-capped and decoded once; named colours from the app's palette; opacity, dashes, items drawn only under the pointer) scaled without distortion, clickable items, items crossed with the button held, right clicks, keys; plain text only, oversized scenes refused |
 | `chatmodel.*` | Conversation content: messages, system and presence lines, quotes, reactions, search |
 | `chatdelegate.*` | Drawing the bubbles (quote, image, text, reactions) and their clickable parts |
 | `chatstyle.*` | Colours, sizes, fonts and text layout of the bubbles |
@@ -234,18 +256,24 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 |---|---|
 | `filestore.*` | Attached files: splitting into pieces, hashes, storage (sealed piece by piece when the vault is open; older plain files sealed in the background), resuming, 30-day cleanup |
 
-**`src/games/`**: games (cf. `GAME_PLATFORM.md`)
+**`src/apps/`**: the app platform, games first (cf. `GAME_PLATFORM.md`); not to be confused with `src/app/`, the
+application itself (start-up, main window)
 
 | File | Role |
 |---|---|
 | `gamerecord.*` | Game records (`"t":"game"`, protocol 19): signed by their author, bound to the conversation, synchronized and relayed like reactions; the rules belong to each game |
-| `haze.*` | Haze, the daily puzzle: grid drawn from the UTC date and the conversation (own pseudo-random generator, identical on every platform), unique solution, path check |
-| `dailyboard.*` | Daily games (Haze…): rules interface (day data computed off the UI thread, result check), board of published results (best per person, linked devices counting once), group streak |
-| `hazerules.*` | Haze as a daily game: the day's grid, results checked against it |
-| `lettro.*`, `lettrowords.cpp` | Lettro, the daily word: frozen list of 804 common words, the day's word (each conversation goes through the whole list in its own order), letter marks, results checked against the word |
-| `go.*` | Go rules, no UI or network yet: captures, suicide refused, positional superko, two passes end the game, area scoring in half points with komi and dead stones, coordinates (`C7`, `pass`); deterministic so every device replays a game to the same board |
-| `gomatch.*` | Go matches rebuilt from signed `game` records (`challenge`, `accept`, `decline`, `move`, `resign`): each move cites the previous one, the longest legal line wins (ties: smallest id), so a player cannot rewrite a move the opponent answered; match and tournament ids are bound to the device that created them (`roundId`: nonce + hash of its address), so nobody else can take one over; counting after two passes (`dead` proposals, the opponent's `agree`, or `resume` to play on); `timeout` claims past the time per move chosen in the challenge (a move answered in time, or a claimant who played since, voids it; an unanswered count proposal counts as agreed); the earliest end (resignation, timeout, agreed count) wins; same result for every member whatever the arrival order |
-| `gotournament.*` | Go tournaments: `tournament`, `join`/`leave`, `start` (the organizer's frozen player list, 3 to 10, each one having joined), `cancel`; round robin, each pair's game `<tournament>:<i>:<j>` created without a challenge (colours from the indices), standings at one point per win |
+| `appevent.*` | What a game sees of its records (`Apps::Event`: id, round, kind, payload, author, player); round ids bound to the device that creates them (`roundId`, `createdBy`) |
+| `apptable.*` | The table of a game in a conversation (`Apps::Table`): its events (rebuilt once per change: new record, history cleared, devices linked), round ids for this device, publishing, local state kept on this device |
+| `script.*` | The games' JavaScript engine (`Apps::Script`): a bare `QJSEngine` with no capability, made deterministic (no `Date`, no `Math.random` nor platform-dependent `Math`, no locale functions, a stable merge sort identical in Qt 5 and 6), each call interrupted past its time budget by a watchdog thread, JSON in and out, a frozen `ctx` (`hash`, `asset`, `isWord` for input only) |
+| `package.*` | Game packages (`manifest.json`, `app.js`, `assets/`, 64 files and 2 MB at most); built-in ones in the resources (`packages/`, `":/apps/<id>"`); `.p2papp` files (JSON, files in base64): fingerprint of the content (SHA-256, sorted, length-prefixed), signed by the author's person key, checked before reading (`pack`, `fromArchive`) |
+| `library.*` | The games installed on this device (`Apps::Library`): one `.p2papp` per app in `<data>/apps`, named after its identifier, checked again when loaded (damaged, modified or renamed files ignored), one version per game, built-in identifiers refused; install (atomic write), uninstall, the archive to share again |
+| `scriptrules.*` | A daily game written as a package (`day`, `check`), behind the `Daily::Rules` interface: day data computed in a worker's own engine; the daily games' rules in the app; `day` has a longer time budget (Haze's grid); other functions of the package for the conversation (`call`: `announce`, the line of a result) |
+| `packages/go/` | Go as a package: rules, record payloads, matches (challenge, accept, decline, moves citing the previous one: the longest legal line wins, ties broken by smallest id; resign, counting with dead stones, time per move and claims) and tournaments (round robin) rebuilt from the events as the former C++ did (pinned by `tst_script` on 300 logs; superko on whole positions); `action` checks and writes what a player asks for, `announce` writes the conversation's lines (French and English, names given by the app), `menu` its 🎲 entry when games are waiting; its dialog (`start`, `page`, `input`): matches and tournaments on the left, the board as a scene (ghost stone on legal points, keyboard cursor, dead stones marked at counting, areas), status and buttons, the tournament standings and games, the challenge and tournament forms |
+| `packages/mines/` | Minesweeper, a package only (no C++ version): mines from xoshiro128** seeded with SHA-256(round, level, first cell), results replayed to be checked (`<level>;<ms>;<cells>`), rankings per level, announcements; its dialog: levels to play and rankings on the left, the grid as a scene (flags on right click, chording, keyboard cursor, chrono ticking every second) |
+| `packages/cocoban/` | Cocoban, the box-pushing puzzle, a package only (no C++ version): the levels of sokojs in `assets/levels.txt` (fingerprint pinned), drawn with the sokojs sprites (`assets/sprites.png`), results in LURD notation with runs shortened, replayed to be checked, ranking by pushes then moves then time, announcements; its dialog: levels on the left, the board as a scene (small levels centred), arrows, walking to a clicked cell (breadth-first search), pushing a clicked box, undo, restart, ranking |
+| `packages/haze/` | Haze, the daily puzzle, a package only: grid drawn from the UTC date and the conversation (SplitMix64 without `BigInt`), unique solution (solver on typed arrays), path check; its interface (path drawn with the mouse, dragged, or with the arrows; Restart), rules and announcements in French and English |
+| `packages/lettro/` | Lettro, the daily word, a package only: frozen list of 804 common words (`assets/words.txt`), the day's word (each conversation goes through the whole list in its own order, 64-bit SplitMix64 emulated without `BigInt`), results checked against it; its interface (`start`, `played`, `render`, `input`, `result`): the grid and the AZERTY keyboard, the French dictionary, rules, score, announcements and the word at the end, in French and English (`ctx.lang`) |
+| `dailyboard.*` | Daily games (Haze, Lettro, installed ones): rules interface (day data computed off the UI thread, result check), board of published results (best per person, linked devices counting once), group streak |
 
 **`src/notifications/`**: notifications
 

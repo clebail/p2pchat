@@ -2,8 +2,11 @@
 // enregistrés à la réception (cf. filestore.h)
 #include "composer.h"
 #include "filestore.h"
+#include "appinstall.h"
 #include "groupnode.h"
+#include "library.h"
 #include "mainwindow.h"
+#include "conversation.h"
 
 #include <QDesktopServices>
 #include <QDir>
@@ -205,6 +208,14 @@ void MainWindow::openFile(const QString &fileId)
     const auto info = m_node->files().info(fileId);
     if (!info || !m_node->files().has(fileId))
         return;
+    // Une application reçue : proposée à l'installation (vérifié, montré), jamais confié au système
+    if (QFileInfo(info->name).suffix().compare(QLatin1String("p2papp"), Qt::CaseInsensitive) == 0) {
+        QByteArray archive;
+        for (int i = 0; i < info->chunkCount() && archive.size() <= Apps::Package::MaxBytes * 2; ++i)
+            archive += m_node->files().readChunk(fileId, i);
+        installApp(archive);
+        return;
+    }
     if (Files::isRisky(info->name)
         && QMessageBox::warning(this, tr("Ouvrir le fichier"),
                                 tr("<p><b>%1</b> n'est pas une image, un document ou un média courant : ce peut "
@@ -236,6 +247,77 @@ void MainWindow::openFile(const QString &fileId)
         markFromInternet(named);
     }
     QDesktopServices::openUrl(QUrl::fromLocalFile(named));
+}
+
+void MainWindow::installApp(const QByteArray &archive)
+{
+    QString error;
+    std::optional<Apps::Package> replaced;
+    const std::optional<Apps::Package> p = m_library->check(archive, &error, &replaced);
+    if (!p) {
+        QMessageBox::warning(this, tr("Installer une application"), tr("Cette application ne peut pas être installée : %1.").arg(error));
+        return;
+    }
+    if (!Conversation::canHost(*p)) { // une sorte que cette version ne connaît pas
+        QMessageBox::warning(this, tr("Installer une application"),
+                             tr("Cette application ne peut pas être installée : cette version de P2P Chat ne connaît pas "
+                                "sa sorte (« %1 »).").arg(p->kind.left(20)));
+        return;
+    }
+    AppInstallDialog dialog(*p, m_shown ? m_shown->personName(p->author) : QString(), replaced, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    if (!m_library->install(archive, &error))
+        QMessageBox::warning(this, tr("Installer une application"), tr("Cette application ne peut pas être installée : %1.").arg(error));
+}
+
+void MainWindow::installAppFromFile()
+{
+    const QString path = QFileDialog::getOpenFileName(this, tr("Installer une application"),
+                                                      QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+                                                      tr("Applications P2P Chat (*.p2papp)"));
+    if (path.isEmpty())
+        return;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(this, tr("Installer une application"), tr("Impossible de lire %1.").arg(path));
+        return;
+    }
+    installApp(f.read(Apps::Package::MaxBytes * 2));
+}
+
+void MainWindow::shareApp(const QString &id)
+{
+    // Joint comme n'importe quel fichier (transfert vérifié par morceaux, depuis plusieurs membres), depuis une copie
+    // dans notre dossier privé
+    const QByteArray archive = m_library->archive(id);
+    const QString dir = openedFilesDir() + QStringLiteral("/shared-apps");
+    if (archive.isEmpty() || !makePrivateDir(openedFilesDir()) || !makePrivateDir(dir)) {
+        QMessageBox::warning(this, tr("Partager une application"), tr("Impossible de préparer le fichier de l'application."));
+        return;
+    }
+    QFile f(dir + QLatin1Char('/') + id + QStringLiteral(".p2papp"));
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(archive) != archive.size()) {
+        QMessageBox::warning(this, tr("Partager une application"), tr("Impossible de préparer le fichier de l'application."));
+        return;
+    }
+    f.close();
+    attachPath(f.fileName());
+}
+
+void MainWindow::showInstalledApps()
+{
+    InstalledAppsDialog dialog(
+        *m_library, [this] { installAppFromFile(); },
+        [this](const QString &id) {
+            if (m_input->isEnabled())
+                shareApp(id);
+            else
+                QMessageBox::information(this, tr("Partager une application"),
+                                         tr("Ouvrez d'abord la conversation où le partager."));
+        },
+        this);
+    dialog.exec();
 }
 
 void MainWindow::saveFileAs(const QString &fileId)

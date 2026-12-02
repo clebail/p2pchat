@@ -1,0 +1,9 @@
+{
+    "id": "mines",
+    "name": "Démineur",
+    "version": 1,
+    "api": 1,
+    "icon": "💣",
+    "kind": "free",
+    "description": "Une grille quand vous voulez"
+}

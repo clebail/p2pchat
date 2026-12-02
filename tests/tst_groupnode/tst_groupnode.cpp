@@ -5,6 +5,7 @@
 #include "groupnode.h"
 #include "edits.h"
 #include "gamerecord.h"
+#include "apptable.h"
 #include "governance.h"
 #include "invitation.h"
 #include "keystore.h"
@@ -496,6 +497,50 @@ private slots:
 
     // ---------------------------------------------------------------- Jeux
 
+    // La table d'un jeu : ses seuls événements, auteur ramené au joueur, refaits quand quelque chose change (et
+    // seulement alors), manches liées à ce poste, état local gardé sous le nom du jeu
+    void gameTableFollowsItsGame()
+    {
+        mesh();
+        Peer &a = peer('a'), &b = peer('b');
+        QTRY_COMPARE(b.node->groupId(), a.node->groupId());
+        Apps::Table ta(*a.node, *a.store, "go"), tb(*b.node, *b.store, "go");
+        QSignalSpy added(&tb, &Apps::Table::eventAdded);
+        QVERIFY(tb.events().isEmpty());
+        const quint64 empty = tb.revision();
+        QCOMPARE(tb.revision(), empty); // rien de neuf : pas refaite
+
+        const QString round = ta.newRound();
+        QVERIFY(Apps::createdBy(round, a.onion));
+        QVERIFY(!Apps::createdBy(round, b.onion));
+        QVERIFY(ta.publish(round, "challenge", "9;b;3;x"));
+        QVERIFY(!a.node->sendGameRecord("haze", "2026-12-01", "result", "1;0").isEmpty()); // un autre jeu
+        QTRY_COMPARE(tb.events().size(), 1);
+        QTRY_COMPARE(added.size(), 1);
+        const Apps::Event e = tb.events().first();
+        QCOMPARE(e.round, round);
+        QCOMPARE(e.kind, QString("challenge"));
+        QCOMPARE(e.payload, QString("9;b;3;x"));
+        QCOMPARE(e.author, a.onion);
+        QCOMPARE(e.player, b.node->playerOf(a.onion));
+        QCOMPARE(added.first().at(0).value<Apps::Event>().id, e.id);
+        QVERIFY(!added.first().at(1).toBool()); // pas le nôtre
+        QVERIFY(tb.revision() != empty);
+        QCOMPARE(tb.me(), b.node->ownPlayer());
+
+        // État local : sous le nom du jeu, jamais publié
+        tb.setLocalState("Progress", "2026-12-01;E5");
+        QCOMPARE(tb.localState("Progress"), QByteArray("2026-12-01;E5"));
+        QCOMPARE(b.store->gameState("goProgress"), QByteArray("2026-12-01;E5"));
+        QVERIFY(ta.localState("Progress").isEmpty());
+
+        // Historique effacé : la table suit
+        const quint64 before = tb.revision();
+        b.node->clearHistory();
+        QVERIFY(tb.events().isEmpty());
+        QVERIFY(tb.revision() != before);
+    }
+
     // Enregistrements de jeu : relayés, synchronisés avec un absent, relus au redémarrage ; jamais affichés comme
     // messages ; ni envoyés à une version qui ne les comprend pas, ni acceptés falsifiés
     void gameRecordsTravelLikeReactions()
@@ -508,12 +553,12 @@ private slots:
         const QString id = Protocol::Message::id(r);
         QTRY_COMPARE(b.node->gameRecords("haze").size(), 1);
         QTRY_COMPARE(c.node->gameRecords("haze").size(), 1);
-        QCOMPARE(Games::payload(c.node->gameRecords("haze").first()), QString("1234;0,1,2"));
+        QCOMPARE(Apps::payload(c.node->gameRecords("haze").first()), QString("1234;0,1,2"));
         QVERIFY(c.node->gameRecords("autre").isEmpty());
         QCOMPARE(countId(b.added, id), 0); // pas un message
         QVERIFY(!a.node->canEdit(id));
         QVERIFY(a.node->sendGameRecord("haze", "", "result", "x").isEmpty()); // manche vide : refusé
-        QVERIFY(a.node->sendGameRecord("haze", "r", "result", QString(Games::MaxPayloadLength + 1, 'x')).isEmpty());
+        QVERIFY(a.node->sendGameRecord("haze", "r", "result", QString(Apps::MaxPayloadLength + 1, 'x')).isEmpty());
 
         // Un nouveau membre le reçoit par synchronisation ; une version 18 ne le reçoit pas
         Peer &d = peer('d'), &e = peer('e');
@@ -528,7 +573,7 @@ private slots:
         QVERIFY(e.node->gameRecords("haze").isEmpty());
 
         // Signé par un autre que son auteur annoncé : refusé
-        QJsonObject forged = Games::create(c.store->identitySeed(), b.onion, "haze", "2026-12-01", "result", "1;0",
+        QJsonObject forged = Apps::create(c.store->identitySeed(), b.onion, "haze", "2026-12-01", "result", "1;0",
                                            QDateTime::currentMSecsSinceEpoch());
         Protocol::Message::bindToGroup(forged, c.store->identitySeed(), c.node->groupId());
         c.node->sendTo(a.onion, forged);

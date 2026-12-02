@@ -4,6 +4,8 @@
 #include <QFontDatabase>
 #include <QFontMetricsF>
 #include <QLocale>
+#include <QPainter>
+#include <QPixmap>
 #include <QTextLayout>
 
 #include <cmath>
@@ -25,6 +27,18 @@ QFont emojiFont(const QFont &base, qreal scale)
     if (scale != 1.0)
         f.setPointSizeF(f.pointSizeF() * scale);
     return f;
+}
+
+QIcon emojiIcon(const QString &emoji)
+{
+    QPixmap pm(64, 64);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    QFont f = emojiFont(QApplication::font());
+    f.setPixelSize(52);
+    p.setFont(f);
+    p.drawText(pm.rect(), Qt::AlignCenter, emoji);
+    return QIcon(pm);
 }
 
 QFont pillEmojiFont()

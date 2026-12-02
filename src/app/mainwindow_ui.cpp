@@ -1,12 +1,14 @@
 #include "mainwindow.h"
 
 #include "appstyle.h"
+#include "chatstyle.h"
 #include "chatview.h"
 #include "composer.h"
 #include "conversation.h"
-#include "hazerules.h"
-#include "lettro.h"
+#include "library.h"
 #include "mentioncompleter.h"
+#include "package.h"
+#include "packageapp.h"
 #include "spellchecker.h"
 #include "terminalsession.h"
 #include "terminalsharing.h"
@@ -25,6 +27,9 @@
 #include <QStackedWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QWidgetAction>
+
+#include <utility>
 
 // Construction de la fenêtre : colonne des conversations, barre du haut et menu ⋮, recherche, page d'accueil,
 // bandeaux au-dessus de la saisie, zone de saisie (le comportement est dans mainwindow.cpp)
@@ -90,7 +95,8 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
     top->setContentsMargins(8, 10, 8, 10);
     m_sidebarButton = new QToolButton(topBar);
     m_sidebarButton->setObjectName("menuButton");
-    m_sidebarButton->setText(QStringLiteral("☰"));
+    m_sidebarButton->setIcon(AppStyle::sidebarIcon()); // dessiné : « ☰ » manque à certaines polices (macOS)
+    m_sidebarButton->setIconSize(QSize(24, 24));
     m_sidebarButton->setFixedSize(40, 40);
     m_sidebarButton->setCursor(Qt::PointingHandCursor);
     m_sidebarButton->setToolTip(tr("Afficher ou masquer les conversations"));
@@ -120,36 +126,88 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
     // Jeux du jour : ✔ devant ceux déjà joués aujourd'hui
     m_gamesButton = new QToolButton(topBar);
     m_gamesButton->setObjectName("menuButton");
-    m_gamesButton->setText(QStringLiteral("🎲"));
+    m_gamesButton->setIcon(ChatStyle::emojiIcon(QStringLiteral("🎲")));
+    m_gamesButton->setIconSize(QSize(26, 26));
     m_gamesButton->setFixedSize(40, 40);
     m_gamesButton->setCursor(Qt::PointingHandCursor);
     m_gamesButton->setToolTip(tr("Jeux"));
     m_gamesButton->setPopupMode(QToolButton::InstantPopup);
     auto *games = new QMenu(m_gamesButton);
-    QAction *hazeAct = games->addAction(QString(), this, [this] { openDaily(QString::fromLatin1(Haze::GameName)); });
-    QAction *lettroAct =
-        games->addAction(QString(), this, [this] { openDaily(QString::fromLatin1(Lettro::GameName)); });
+    // Une ligne par jeu : bouton plat à grande icône (les styles, Breeze en tête, imposent aux icônes d'un menu leur
+    // petite taille). Clic ou Entrée : l'action, menu refermé.
+    auto addGame = [games](const QString &emoji, auto &&open, QAction *before = nullptr) {
+        auto *action = new QWidgetAction(games);
+        auto *row = new QPushButton(games);
+        row->setObjectName("gameItem");
+        row->setIcon(ChatStyle::emojiIcon(emoji));
+        row->setIconSize(QSize(28, 28));
+        row->setFlat(true);
+        row->setCursor(Qt::PointingHandCursor);
+        action->setDefaultWidget(row);
+        connect(action, &QAction::triggered, games, open);
+        connect(row, &QPushButton::clicked, games, [games, action] {
+            games->close();
+            action->trigger();
+        });
+        games->insertAction(before, action); // nullptr : à la fin
+        return row;
+    };
+    auto gameText = [](const Apps::Package &p) {
+        QString description = p.description;
+        if (!description.isEmpty())
+            description[0] = description[0].toLower();
+        return description.isEmpty() ? p.name : tr("%1, %2").arg(p.name, description);
+    };
+    // Jeux du jour (cf. scriptdailydialog.h) : nom et icône de leur manifeste, ✔ devant ceux déjà joués aujourd'hui
+    QList<QPair<QString, QPushButton *>> dailyRows;
+    for (const QString &id : Conversation::builtInDailyGames()) {
+        const std::optional<Apps::Package> p = Apps::Package::builtIn(id);
+        dailyRows.append({id, addGame(p->icon, [this, id] { openDaily(id); })});
+    }
     games->addSeparator();
-    QAction *goAct = games->addAction(QString(), this, &MainWindow::openGo);
-    connect(games, &QMenu::aboutToShow, this, [this, hazeAct, lettroAct, goAct] {
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
-        auto played = [&](const char *game) {
-            QString payload;
-            return m_shown && m_shown->dailyResult(QString::fromLatin1(game), today, &payload);
-        };
-        hazeAct->setText((played(Haze::GameName) ? QStringLiteral("✔ ") : QString())
-                         + tr("🧩 Haze, le puzzle du jour"));
-        lettroAct->setText((played(Lettro::GameName) ? QStringLiteral("✔ ") : QString())
-                           + tr("🔤 Lettro, le mot du jour"));
-        // Go : les parties où c'est à nous (coup à jouer, défi reçu)
-        int waiting = 0;
-        if (m_shown) {
-            const QString me = m_shown->dailyPlayer();
-            for (const Go::Match &m : m_shown->goMatches())
-                waiting += m.toMove() == me || (m.status == Go::Match::Status::Proposed && m.opponent == me);
+    // Jeux servis par l'hôte générique (cf. packageapp.h) : à jouer quand on veut, puis parties entre membres (le
+    // go) ; l'entrée est celle que le paquet écrit (menu : « Go : 2 parties vous attendent »), sinon nom et description
+    auto hostedText = [this, gameText](const Apps::Package &p) {
+        PackageApp *host = m_shown ? m_shown->packageApp(p.id) : nullptr;
+        const QString text = host ? host->menuText() : QString();
+        return text.isEmpty() ? gameText(p) : text;
+    };
+    QList<QPair<QString, QPushButton *>> hostedRows;
+    for (const QString &id : Conversation::hostedApps()) {
+        const std::optional<Apps::Package> p = Apps::Package::builtIn(id);
+        hostedRows.append({id, addGame(p->icon, [this, id] { openPackage(id); })});
+    }
+    // Puis les jeux installés (cf. Apps::Library), refaits à chaque ouverture du menu
+    QAction *afterInstalled = games->addSeparator();
+    addGame(QStringLiteral("🧰"), [this] { showInstalledApps(); })->setText(tr("Applications installées…"));
+    connect(games, &QMenu::aboutToShow, this, [this, games, addGame, gameText, hostedText, afterInstalled] {
+        for (QAction *a : std::exchange(m_installedAppActions, {})) {
+            games->removeAction(a);
+            a->deleteLater();
         }
-        goAct->setText(waiting > 0 ? tr("⚫ Go : %n partie(s) vous attend(ent)", nullptr, waiting)
-                                   : tr("⚫ Go, défier un membre"));
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        for (const Apps::Package &p : m_library->installed()) {
+            if (!Conversation::canHost(p))
+                continue;
+            const bool daily = p.kind == QLatin1String("daily");
+            QPushButton *row = addGame(p.icon.isEmpty() ? QStringLiteral("🎮") : p.icon,
+                                       [this, id = p.id, daily] { daily ? openDaily(id) : openPackage(id); },
+                                       afterInstalled);
+            QString payload;
+            const bool played = daily && m_shown && m_shown->dailyResult(p.id, today, &payload);
+            row->setText(daily ? (played ? QStringLiteral("✔ ") : QString()) + gameText(p) : hostedText(p));
+            m_installedAppActions << games->actions().at(games->actions().indexOf(afterInstalled) - 1);
+        }
+    });
+    connect(games, &QMenu::aboutToShow, this, [this, dailyRows, hostedRows, gameText, hostedText] {
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        for (const auto &[id, row] : dailyRows) {
+            QString payload;
+            const bool played = m_shown && m_shown->dailyResult(id, today, &payload);
+            row->setText((played ? QStringLiteral("✔ ") : QString()) + gameText(*Apps::Package::builtIn(id)));
+        }
+        for (const auto &[id, row] : hostedRows)
+            row->setText(hostedText(*Apps::Package::builtIn(id)));
     });
     m_gamesButton->setMenu(games);
     top->addWidget(m_gamesButton, 0, Qt::AlignTop);
@@ -425,7 +483,8 @@ QWidget *MainWindow::buildSidebar(QWidget *parent)
     head->addWidget(title, 1);
     auto *add = new QToolButton(side);
     add->setObjectName("menuButton");
-    add->setText(QStringLiteral("＋"));
+    add->setIcon(AppStyle::addIcon()); // dessiné, comme « ☰ » : la taille ne dépend pas de la police
+    add->setIconSize(QSize(22, 22));
     add->setFixedSize(36, 36);
     add->setCursor(Qt::PointingHandCursor);
     add->setToolTip(tr("Nouvelle conversation, ou rejoindre avec un code"));
