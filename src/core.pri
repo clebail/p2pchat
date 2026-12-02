@@ -25,6 +25,9 @@ SOURCES += \
     $$PWD/files/filestore.cpp \
     $$PWD/games/dailyboard.cpp \
     $$PWD/games/gamerecord.cpp \
+    $$PWD/games/go.cpp \
+    $$PWD/games/gomatch.cpp \
+    $$PWD/games/gotournament.cpp \
     $$PWD/games/haze.cpp \
     $$PWD/games/hazerules.cpp \
     $$PWD/games/lettro.cpp \
@@ -63,6 +66,9 @@ HEADERS += \
     $$PWD/files/filestore.h \
     $$PWD/games/dailyboard.h \
     $$PWD/games/gamerecord.h \
+    $$PWD/games/go.h \
+    $$PWD/games/gomatch.h \
+    $$PWD/games/gotournament.h \
     $$PWD/games/haze.h \
     $$PWD/games/hazerules.h \
     $$PWD/games/lettro.h \

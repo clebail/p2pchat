@@ -5,6 +5,7 @@
 #include "chatview.h"
 #include "composer.h"
 #include "crypto.h"
+#include "godialog.h"
 #include "hazedialog.h"
 #include "hazerules.h"
 #include "lettrodialog.h"
@@ -384,6 +385,14 @@ void MainWindow::openDaily(const QString &game)
     else
         dialog = std::make_unique<LettroDialog>(*m_shown, this);
     dialog->exec();
+}
+
+void MainWindow::openGo()
+{
+    if (!m_shown || m_shown->node().groupId().isEmpty())
+        return;
+    GoDialog dialog(*m_shown, QString(), this);
+    dialog.exec();
 }
 
 void MainWindow::showMembers()

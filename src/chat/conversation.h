@@ -1,6 +1,7 @@
 #pragma once
 #include "chatview.h"
 #include "dailyboard.h"
+#include "gotournament.h"
 #include "groupnode.h"
 #include "groupstore.h"
 #include "invitation.h"
@@ -94,6 +95,36 @@ public:
     bool submitDaily(const QString &game, const QString &payload);
     bool dailyPending(const QString &game) const; // un résultat attend le réseau
     static QString formatDuration(qint64 ms);              // « 1:42 », « 1:02:05 »
+
+    // ---- Go (cf. gomatch.h) : parties entre deux membres, coup par coup ; les autres les suivent. Chaque action
+    // publie un enregistrement : impossible sans réseau (false, ou identifiant vide).
+    QList<Go::Match> goMatches() const; // les plus récemment actives d'abord
+    Go::Match goMatch(const QString &id) const;
+    QString goPlayerName(const Go::Match &match, const QString &player) const; // « vous », pseudo
+    QString goPlayerName(const Go::Tournament &tournament, const QString &player) const;
+    // Qui défier : les autres personnes de la conversation (joueur, pseudo), une fois chacune
+    QList<QPair<QString, QString>> goOpponents() const;
+    QString challengeGo(const QString &opponentPlayer, int size, Go::Stone ourColor,
+                        int moveDays = Go::DefaultMoveDays); // id de la partie
+    bool answerGo(const QString &id, bool accept); // défi reçu : accepté ou décliné ; le nôtre : retiré (false)
+    bool playGo(const QString &id, int point);     // Go::Pass pour passer
+    bool resignGo(const QString &id);
+    // Décompte (deux passes de suite) : proposer les pierres mortes, accepter la dernière proposition de
+    // l'adversaire, ou reprendre la partie
+    bool proposeGoCount(const QString &id, const QSet<int> &dead);
+    bool agreeGoCount(const QString &id, const QString &proposalId);
+    bool resumeGo(const QString &id);
+    // Délai dépassé (cf. Go::Match::timeoutClaim) : victoire, ou notre décompte resté sans réponse
+    bool claimGoTimeout(const QString &id);
+    // Tournois (cf. gotournament.h) : on en organise un, les membres s'inscrivent, l'organisateur le lance (toutes
+    // les parties commencent) ou l'annule
+    QList<Go::Tournament> goTournaments() const; // les plus récents d'abord
+    Go::Tournament goTournament(const QString &id) const;
+    QString createGoTournament(const QString &name, int size, int moveDays); // id du tournoi
+    bool joinGoTournament(const QString &id, bool join);
+    bool startGoTournament(const QString &id); // les MaxPlayers premiers inscrits
+    bool cancelGoTournament(const QString &id);
+    static QString formatPoints(int halves); // « 3,5 », « 12 »
     void setAuthorVerified(const QString &onion, bool verified) { m_view->setAuthorVerified(onion, verified); }
     // Notifications de cette conversation (cf. notifications.h, réglage « ne pas déranger » à part)
     bool notificationsAllowed(bool forMe, qint64 pausedUntil, qint64 nowMs) const;
@@ -117,6 +148,7 @@ signals:
     void openFileRequested(const QString &fileId);
     void saveFileRequested(const QString &fileId);
     void dailyChanged(const QString &game); // données prêtes, nouveau résultat
+    void goChanged(const QString &id);       // partie de go : défi, réponse, coup, abandon
 
 private:
     void connectNode();
@@ -135,6 +167,12 @@ private:
     void announceDaily(const QString &game); // résultats valables, données prêtes : une ligne chacun, à leur date
     void publishPendingDaily();
     QString dailyAnnouncement(const QString &game, const Daily::Result &r) const;
+    QList<Go::Record> goRecords() const;
+    void announceGo(); // enregistrements arrivés (cf. m_goPending) : une ligne pour ceux qui comptent
+    QString goAnnouncement(const Go::Match &match, const Go::Record &record) const;
+    QString goTournamentAnnouncement(const Go::Tournament &tournament, const Go::Record &record) const;
+    QString goTournamentEnd(const Go::Tournament &tournament) const;
+    QString goName(const QHash<QString, QString> &authorOf, const QString &player) const;
 
     QString m_id;
     std::unique_ptr<GroupStore> m_store;
@@ -155,4 +193,6 @@ private:
         QSet<QString> announced;       // déjà annoncés
     };
     std::map<QString, DailyGame> m_daily; // jeu -> état
+    QList<Go::Record> m_goPending;         // à annoncer (regroupés : au chargement, une partie est rejouée une fois)
+    QSet<QString> m_goAnnounced;
 };

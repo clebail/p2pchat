@@ -191,6 +191,34 @@ exchanged to play.
   devices count as one player.
 - Requires every member to run this version (protocol 19); older versions simply don't see the results.
 
+### ⚫ Go
+
+Correspondence go between members of a conversation, one game or a whole tournament, from the 🎲 button (“⚫ Go: 2 games are waiting for you”
+when it's your move or a challenge is waiting for your answer).
+
+- **New challenge…**: pick a member, the board (9×9, 13×13 or 19×19), your stones (black, white or random) and the
+  time per move (1, 3 or 7 days).
+  They accept or decline; you can withdraw your challenge until then. The conversation shows the challenge, the
+  start and the end of the game, not every move.
+- **Playing**: on your move, the stone follows the mouse where the move is legal and a click plays it (or arrow keys
+  and Enter); *Pass* and *Resign* below the board. Chinese rules: captures, no suicide, positional superko, 7.5
+  points of komi for white. Every member can follow every game of the conversation; your linked devices play as
+  you.
+- **No server, same game for everyone**: each move is a signed record citing the previous one, and every device
+  replays them. If a player publishes two different moves (two devices, or cheating), the line the opponent answered
+  wins; nobody can take back a move once it was answered.
+- **Counting**: two passes in a row end the game. Click the dead groups to mark them (territories show as small
+  squares, the score follows) and propose this count; your opponent sees it, accepts it or proposes another one. Or
+  either of you resumes the game, the player who did not pass last plays next. Area scoring: stones on the board plus
+  surrounded territory.
+- **Time per move**: the deadline shows under the board. Past it, the player waiting can *Claim the win*, as long as
+  they have not played since (a late move does not prevent it). During counting, a proposal left unanswered for the
+  same delay can be closed as agreed. Times are declared by each device and cannot be checked.
+- **🏆 Tournaments**: *New tournament…* (a name, the board, the time per move); members sign up, then the organizer
+  starts it with 3 to 10 players. Everyone plays everyone, all games at once, colours set by the pairing; a win is
+  worth one point. The window shows the standings and the tournament's games, the conversation its start and winner.
+- **Limit**: records are synced over 30 days: a device that missed older moves cannot catch up on them.
+
 ### Notifications and presence
 
 - **Notifications** (⋮ → *Notifications*, per conversation): all messages, mentions and replies only, or none;

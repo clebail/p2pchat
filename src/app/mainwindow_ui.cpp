@@ -123,13 +123,15 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
     m_gamesButton->setText(QStringLiteral("🎲"));
     m_gamesButton->setFixedSize(40, 40);
     m_gamesButton->setCursor(Qt::PointingHandCursor);
-    m_gamesButton->setToolTip(tr("Jeux du jour"));
+    m_gamesButton->setToolTip(tr("Jeux"));
     m_gamesButton->setPopupMode(QToolButton::InstantPopup);
     auto *games = new QMenu(m_gamesButton);
     QAction *hazeAct = games->addAction(QString(), this, [this] { openDaily(QString::fromLatin1(Haze::GameName)); });
     QAction *lettroAct =
         games->addAction(QString(), this, [this] { openDaily(QString::fromLatin1(Lettro::GameName)); });
-    connect(games, &QMenu::aboutToShow, this, [this, hazeAct, lettroAct] {
+    games->addSeparator();
+    QAction *goAct = games->addAction(QString(), this, &MainWindow::openGo);
+    connect(games, &QMenu::aboutToShow, this, [this, hazeAct, lettroAct, goAct] {
         const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
         auto played = [&](const char *game) {
             QString payload;
@@ -139,6 +141,15 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
                          + tr("🧩 Haze, le puzzle du jour"));
         lettroAct->setText((played(Lettro::GameName) ? QStringLiteral("✔ ") : QString())
                            + tr("🔤 Lettro, le mot du jour"));
+        // Go : les parties où c'est à nous (coup à jouer, défi reçu)
+        int waiting = 0;
+        if (m_shown) {
+            const QString me = m_shown->dailyPlayer();
+            for (const Go::Match &m : m_shown->goMatches())
+                waiting += m.toMove() == me || (m.status == Go::Match::Status::Proposed && m.opponent == me);
+        }
+        goAct->setText(waiting > 0 ? tr("⚫ Go : %n partie(s) vous attend(ent)", nullptr, waiting)
+                                   : tr("⚫ Go, défier un membre"));
     });
     m_gamesButton->setMenu(games);
     top->addWidget(m_gamesButton, 0, Qt::AlignTop);

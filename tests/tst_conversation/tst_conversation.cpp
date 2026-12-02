@@ -2,6 +2,8 @@
 #include "conversation.h"
 #include "crypto.h"
 #include "filestore.h"
+#include "godialog.h"
+#include "goview.h"
 #include "hazerules.h"
 #include "hazeview.h"
 #include "lettrodialog.h"
@@ -14,7 +16,9 @@
 #include <QFile>
 #include <QKeyEvent>
 #include <QNetworkProxy>
+#include <QPushButton>
 #include <QSettings>
+#include <QTableWidget>
 #include <QSignalSpy>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -628,6 +632,277 @@ private slots:
         // Partie d'hier en cours : ignorée aujourd'hui
         b.conv->setDailyProgress(game, today.addDays(-1), other);
         QVERIFY(b.conv->dailyProgress(game, today).isEmpty());
+    }
+
+    // ---------------------------------------------------------------- Go
+
+    // A défie B, B accepte, chacun joue à son tour, A abandonne : annoncé des deux côtés, retrouvé au redémarrage
+    void goMatchBetweenTwoMembers()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        QSignalSpy changed(b.conv.get(), &Conversation::goChanged);
+        const QString bob = a.conv->node().playerOf(b.onion);
+        QVERIFY(a.conv->challengeGo(a.conv->dailyPlayer(), 9, Go::Stone::Black).isEmpty()); // soi-même
+        QVERIFY(a.conv->challengeGo(bob, 10, Go::Stone::Black).isEmpty());                  // 9, 13 ou 19
+        const QString id = a.conv->challengeGo(bob, 9, Go::Stone::Black);
+        QVERIFY(!id.isEmpty());
+        QTRY_VERIFY(hasSystemLine(*a.conv, "Vous défiez " + b.nick + " au go (9×9)"));
+        QTRY_VERIFY(hasSystemLine(*b.conv, a.nick + " vous défie au go (9×9)"));
+        QTRY_VERIFY(changed.count() > 0);
+        QCOMPARE(b.conv->goMatch(id).status, Go::Match::Status::Proposed);
+        QVERIFY(!b.conv->playGo(id, Go::pointFromText(9, "E5"))); // pas encore acceptée
+        QVERIFY(!a.conv->answerGo(id, true));                    // c'est à B d'accepter
+        QVERIFY(b.conv->answerGo(id, true));
+        QTRY_COMPARE(a.conv->goMatch(id).status, Go::Match::Status::Playing);
+        QTRY_VERIFY(hasSystemLine(*a.conv, "La partie de go commence : vous avec les noirs, " + b.nick));
+
+        QVERIFY(!b.conv->playGo(id, Go::pointFromText(9, "E5"))); // les noirs commencent
+        QVERIFY(a.conv->playGo(id, Go::pointFromText(9, "E5")));
+        QTRY_COMPARE(b.conv->goMatch(id).moveIds.size(), 1);
+        QVERIFY(!b.conv->playGo(id, Go::pointFromText(9, "E5"))); // occupé
+        QVERIFY(b.conv->playGo(id, Go::pointFromText(9, "D5")));
+        QTRY_COMPARE(a.conv->goMatch(id).moveIds.size(), 2);
+        const Go::Match seen = a.conv->goMatch(id);
+        QCOMPARE(seen.game.at(Go::pointFromText(9, "D5")), Go::Stone::White);
+        QCOMPARE(seen.toMove(), a.conv->dailyPlayer());
+        QCOMPARE(a.conv->goPlayerName(seen, bob), b.nick);
+        QCOMPARE(a.conv->goMatches().size(), 1);
+
+        QVERIFY(a.conv->resignGo(id));
+        QTRY_VERIFY(hasSystemLine(*b.conv, a.nick + " abandonne la partie de go : vous gagnez"));
+        QTRY_VERIFY(hasSystemLine(*a.conv, "Vous abandonnez la partie de go : " + b.nick + " gagne"));
+        QVERIFY(!a.conv->playGo(id, Go::pointFromText(9, "C3"))); // finie
+        QVERIFY(!b.conv->resignGo(id));
+
+        Conversation restarted(*b.settings, QString(16, '1'), m_dir->filePath("b.jsonl"));
+        restarted.loadHistory();
+        QTRY_VERIFY(hasSystemLine(restarted, a.nick + " abandonne la partie de go : vous gagnez"));
+        const Go::Match again = restarted.goMatch(id);
+        QCOMPARE(again.status, Go::Match::Status::Finished);
+        QCOMPARE(again.winner(), Go::Stone::White);
+        QCOMPARE(again.moveIds, seen.moveIds);
+    }
+
+    // La fenêtre suit la partie : accepter, jouer à la souris, passer, jouer au clavier
+    void goDialogFollowsTheMatch()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        const QString id = a.conv->challengeGo(a.conv->node().playerOf(b.onion), 9, Go::Stone::Black);
+        QVERIFY(!id.isEmpty());
+        QTRY_COMPARE(b.conv->goMatches().size(), 1);
+        auto button = [](GoDialog &d, const QString &text) {
+            for (QPushButton *p : d.findChildren<QPushButton *>())
+                if (p->text() == text)
+                    return p;
+            return static_cast<QPushButton *>(nullptr);
+        };
+        auto click = [](GoView *view, const QString &point) {
+            QTest::mouseClick(view, Qt::LeftButton, {}, view->pointCenter(Go::pointFromText(9, point)).toPoint());
+        };
+        GoDialog da(*a.conv), db(*b.conv);
+        da.show();
+        db.show();
+        QCOMPARE(db.currentId(), id);
+        QVERIFY(button(db, "Accepter") && button(db, "Accepter")->isVisible());
+        QVERIFY(!button(da, "Accepter")->isVisible());    // le défi est à B
+        QVERIFY(button(da, "Retirer le défi")->isVisible()); // A peut le retirer
+        QVERIFY(!da.view()->interactive());
+        QTest::mouseClick(button(db, "Accepter"), Qt::LeftButton);
+        QTRY_VERIFY(da.view()->interactive()); // A a les noirs
+        QVERIFY(!db.view()->interactive());
+
+        click(da.view(), "E5");
+        QTRY_COMPARE(db.view()->game().at(Go::pointFromText(9, "E5")), Go::Stone::Black);
+        QVERIFY(!da.view()->interactive());
+        QTRY_VERIFY(db.view()->interactive());
+        click(db.view(), "E5"); // occupé : rien
+        QCOMPARE(b.conv->goMatch(id).moveIds.size(), 1);
+        QTest::mouseClick(button(db, "Passer"), Qt::LeftButton);
+        QTRY_VERIFY(da.view()->interactive());
+        QCOMPARE(a.conv->goMatch(id).moveIds.size(), 2);
+
+        // Clavier : le curseur part du centre (occupé), une flèche, Entrée
+        da.view()->setFocus();
+        QTest::keyClick(da.view(), Qt::Key_Right);
+        QTest::keyClick(da.view(), Qt::Key_Return);
+        QTRY_COMPARE(b.conv->goMatch(id).game.at(Go::pointFromText(9, "F5")), Go::Stone::Black);
+        QTRY_VERIFY(button(db, "Abandonner")->isVisible());
+    }
+
+    // Deux passes : B reprend ; deux passes encore ; A marque la pierre blanche morte et le propose, B l'accepte
+    void goCountingBetweenTwoMembers()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        const QString id = a.conv->challengeGo(a.conv->node().playerOf(b.onion), 9, Go::Stone::Black);
+        QTRY_COMPARE(b.conv->goMatches().size(), 1);
+        QVERIFY(b.conv->answerGo(id, true));
+        QTRY_COMPARE(a.conv->goMatch(id).status, Go::Match::Status::Playing);
+        auto play = [&](Person &p, const QString &point) {
+            const int n = int(p.conv->goMatch(id).moveIds.size());
+            QVERIFY(p.conv->playGo(id, Go::pointFromText(9, point)));
+            QTRY_COMPARE(a.conv->goMatch(id).moveIds.size(), n + 1);
+            QTRY_COMPARE(b.conv->goMatch(id).moveIds.size(), n + 1);
+        };
+        play(a, "E5");
+        play(b, "C3");
+        play(a, "pass");
+        play(b, "pass");
+        QTRY_VERIFY(hasSystemLine(*a.conv, "deux passes de suite, place au décompte"));
+        QCOMPARE(a.conv->goMatch(id).status, Go::Match::Status::Counting);
+        QVERIFY(!a.conv->playGo(id, Go::pointFromText(9, "D4")));
+        QVERIFY(b.conv->resumeGo(id));
+        QTRY_COMPARE(a.conv->goMatch(id).status, Go::Match::Status::Playing);
+        QTRY_VERIFY(hasSystemLine(*a.conv, b.nick + " reprend la partie de go"));
+        QCOMPARE(a.conv->goMatch(id).toMove(), a.conv->dailyPlayer()); // B a passé en dernier
+        play(a, "pass");
+        play(b, "pass");
+        QTRY_COMPARE(b.conv->goMatch(id).status, Go::Match::Status::Counting);
+
+        auto button = [](GoDialog &d, const QString &text) {
+            for (QPushButton *p : d.findChildren<QPushButton *>())
+                if (p->text() == text)
+                    return p;
+            return static_cast<QPushButton *>(nullptr);
+        };
+        GoDialog da(*a.conv), db(*b.conv);
+        da.show();
+        db.show();
+        QVERIFY(button(da, "Reprendre la partie")->isVisible());
+        QVERIFY(button(da, "Proposer ce décompte")->isVisible());
+        QVERIFY(!button(da, "Passer")->isVisible());
+        const int c3 = Go::pointFromText(9, "C3");
+        QTest::mouseClick(da.view(), Qt::LeftButton, {}, da.view()->pointCenter(c3).toPoint());
+        QCOMPARE(da.view()->dead(), QSet<int>({c3}));
+        QTest::mouseClick(button(da, "Proposer ce décompte"), Qt::LeftButton);
+        QVERIFY(!button(da, "Proposer ce décompte")); // « Proposé : en attente de … »
+        QTRY_COMPARE(b.conv->goMatch(id).proposals.size(), 1);
+        QTRY_COMPARE(db.view()->dead(), QSet<int>({c3})); // la proposition de A, montrée d'office
+        QPushButton *agree = button(db, "Accepter ce décompte");
+        QVERIFY(agree && agree->isVisible());
+        QTest::mouseClick(agree, Qt::LeftButton);
+        QTRY_COMPARE(a.conv->goMatch(id).status, Go::Match::Status::Finished);
+        const Go::Match done = a.conv->goMatch(id);
+        QCOMPARE(done.end, Go::Match::End::Count);
+        QCOMPARE(done.score.black, 162); // tout le goban
+        QCOMPARE(done.score.white, Go::DefaultKomiHalves);
+        QTRY_VERIFY(hasSystemLine(*a.conv, "Partie de go finie : vous gagnez de"));
+        QTRY_VERIFY(hasSystemLine(*b.conv, "Partie de go finie : " + a.nick + " gagne de"));
+        QTRY_VERIFY(!button(db, "Accepter ce décompte") || !button(db, "Accepter ce décompte")->isVisible());
+    }
+
+    // B n'a pas joué depuis 4 jours (délai : 3) : A réclame la victoire depuis la fenêtre ; annoncé des deux côtés
+    void goTimeoutBetweenTwoMembers()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        QVERIFY(a.conv->challengeGo(a.conv->node().playerOf(b.onion), 9, Go::Stone::Black, 2).isEmpty()); // 1, 3, 7
+        const QString id = a.conv->challengeGo(a.conv->node().playerOf(b.onion), 9, Go::Stone::Black);
+        QTRY_COMPARE(b.conv->goMatches().size(), 1);
+        QVERIFY(b.conv->answerGo(id, true));
+        QTRY_COMPARE(a.conv->goMatch(id).status, Go::Match::Status::Playing);
+        QVERIFY(!a.conv->claimGoTimeout(id)); // c'est à A de jouer
+        // Le coup de A, joué il y a 4 jours (cf. GroupNode::sendGameRecord : l'heure du coup)
+        const qint64 fourDaysAgo = QDateTime::currentMSecsSinceEpoch() - 4 * Go::DayMs;
+        QVERIFY(!a.conv->node()
+                     .sendGameRecord(QString::fromLatin1(Go::GameName), id, QString::fromLatin1(Go::Kind::Move),
+                                     Go::encodeMove(1, QString(), 9, Go::pointFromText(9, "E5")), fourDaysAgo)
+                     .isEmpty());
+        QTRY_COMPARE(b.conv->goMatch(id).moveIds.size(), 1);
+        QVERIFY(!b.conv->claimGoTimeout(id)); // c'est B qui est en retard
+
+        GoDialog da(*a.conv);
+        da.show();
+        QPushButton *claim = nullptr;
+        for (QPushButton *p : da.findChildren<QPushButton *>())
+            if (p->text() == "Réclamer la victoire")
+                claim = p;
+        QVERIFY(claim && claim->isVisible());
+        QTest::mouseClick(claim, Qt::LeftButton);
+        QTRY_COMPARE(b.conv->goMatch(id).status, Go::Match::Status::Finished);
+        QCOMPARE(b.conv->goMatch(id).end, Go::Match::End::Timeout);
+        QTRY_VERIFY(hasSystemLine(*b.conv, "Délai dépassé : vous perdez la partie de go contre " + a.nick));
+        QTRY_VERIFY(hasSystemLine(*a.conv, b.nick + " n'a pas joué à temps, vous gagnez la partie de go"));
+        QVERIFY(!claim->isVisible());
+    }
+
+    // A organise, B s'inscrit depuis la fenêtre, C par la conversation ; A lance : trois parties, classement, vainqueur
+    void goTournamentBetweenThreeMembers()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b'), &c = person('c');
+        QCOMPARE(c.conv->node().join(invitation(a)), GroupNode::JoinResult::Joined);
+        c.conv->node().setOnline(c.onion);
+        QTRY_VERIFY(c.conv->node().isConnected(a.onion) && c.conv->node().isConnected(b.onion));
+
+        QVERIFY(a.conv->createGoTournament("  ", 9, 3).isEmpty()); // un nom
+        const QString id = a.conv->createGoTournament("Décembre", 9, 3);
+        QVERIFY(!id.isEmpty());
+        QTRY_VERIFY(hasSystemLine(*b.conv, a.nick + " organise le tournoi de go « Décembre » (9×9)"));
+        QTRY_VERIFY(!c.conv->goTournament(id).id.isEmpty());
+        QVERIFY(!a.conv->startGoTournament(id)); // seul inscrit
+
+        GoDialog db(*b.conv);
+        db.show();
+        QVERIFY(db.showsTournament());
+        auto button = [](GoDialog &d, const QString &text) {
+            for (QPushButton *p : d.findChildren<QPushButton *>())
+                if (p->text() == text && p->isVisible())
+                    return p;
+            return static_cast<QPushButton *>(nullptr);
+        };
+        QVERIFY(button(db, "S'inscrire"));
+        QVERIFY(!button(db, "Lancer le tournoi")); // pas l'organisateur
+        QTest::mouseClick(button(db, "S'inscrire"), Qt::LeftButton);
+        QTRY_VERIFY(button(db, "Se désinscrire"));
+        QVERIFY(c.conv->joinGoTournament(id, true));
+        QVERIFY(!c.conv->joinGoTournament(id, true)); // déjà inscrit
+        QTRY_COMPARE(a.conv->goTournament(id).entrants.size(), 3);
+        QVERIFY(!b.conv->startGoTournament(id)); // seul l'organisateur lance
+        QVERIFY(a.conv->startGoTournament(id));
+        QTRY_VERIFY(hasSystemLine(*c.conv, "Le tournoi de go « Décembre » commence : 3 joueurs, 3 parties"));
+        QTRY_COMPARE(b.conv->goTournament(id).status, Go::Tournament::Status::Running);
+        QVERIFY(!c.conv->joinGoTournament(id, false)); // lancé
+
+        const Go::Tournament t = a.conv->goTournament(id);
+        QCOMPARE(t.players.size(), 3);
+        QCOMPARE(t.players.first(), a.conv->dailyPlayer()); // l'organisateur d'abord
+        QTRY_COMPARE(c.conv->goMatches().size(), 3);
+        // Chacun abandonne ce qu'il faut : A bat B et C, B bat C
+        auto loserOf = [&](const QString &matchId, Person &loser) {
+            QTRY_VERIFY(loser.conv->goMatch(matchId).status == Go::Match::Status::Playing);
+            QVERIFY(loser.conv->resignGo(matchId));
+        };
+        const QString pa = a.conv->dailyPlayer(), pb = b.conv->dailyPlayer(), pc = c.conv->dailyPlayer();
+        auto matchOf = [&](const QString &x, const QString &y) {
+            for (const QString &mid : t.matchIds) {
+                const Go::Match m = a.conv->goMatch(mid);
+                if ((m.black == x && m.white == y) || (m.black == y && m.white == x))
+                    return mid;
+            }
+            return QString();
+        };
+        loserOf(matchOf(pa, pb), b);
+        loserOf(matchOf(pa, pc), c);
+        QTRY_COMPARE(a.conv->goTournament(id).standings.first().points, 2);
+        QCOMPARE(a.conv->goTournament(id).status, Go::Tournament::Status::Running);
+        loserOf(matchOf(pb, pc), c);
+        QTRY_COMPARE(b.conv->goTournament(id).status, Go::Tournament::Status::Finished);
+        QTRY_VERIFY(hasSystemLine(*b.conv, "Tournoi de go « Décembre » fini : " + a.nick + " le gagne"));
+        QTRY_VERIFY(hasSystemLine(*a.conv, "Tournoi de go « Décembre » fini : vous le gagnez"));
+        const Go::Tournament done = b.conv->goTournament(id);
+        QCOMPARE(done.winners, QStringList({pa}));
+        QCOMPARE(done.standings[1].player, pb);
+
+        db.select(id, true);
+        auto *table = db.findChild<QTableWidget *>();
+        QVERIFY(table);
+        QTRY_COMPARE(table->rowCount(), 3);
+        QCOMPARE(table->item(0, 1)->text(), a.nick);
+        QCOMPARE(table->item(0, 2)->text(), QString("2"));
+        QCOMPARE(table->item(1, 1)->text(), QString("Vous"));
     }
 
     // Saisie au clavier : accents ignorés, 5 lettres, mots inconnus refusés, partie finie au mot ou au 6e essai

@@ -420,6 +420,131 @@
             <numerusform>🔤 %1 found today&apos;s Lettro in %n tries.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>⚫ Vous défiez %1 au go (%2).</source>
+        <translation>⚫ You challenge %1 to a game of go (%2).</translation>
+    </message>
+    <message>
+        <source>⚫ %1 vous défie au go (%2).</source>
+        <translation>⚫ %1 challenges you to a game of go (%2).</translation>
+    </message>
+    <message>
+        <source>⚫ %1 défie %2 au go (%3).</source>
+        <translation>⚫ %1 challenges %2 to a game of go (%3).</translation>
+    </message>
+    <message>
+        <source>⚫ La partie de go commence : %1 avec les noirs, %2 avec les blancs.</source>
+        <translation>⚫ The go game begins: %1 (black) against %2 (white).</translation>
+    </message>
+    <message>
+        <source>⚫ Vous retirez votre défi de go.</source>
+        <translation>⚫ You withdraw your go challenge.</translation>
+    </message>
+    <message>
+        <source>⚫ %1 retire son défi de go.</source>
+        <translation>⚫ %1 withdraws their go challenge.</translation>
+    </message>
+    <message>
+        <source>⚫ Vous déclinez le défi de go de %1.</source>
+        <translation>⚫ You decline %1&apos;s go challenge.</translation>
+    </message>
+    <message>
+        <source>⚫ %1 décline votre défi de go.</source>
+        <translation>⚫ %1 declines your go challenge.</translation>
+    </message>
+    <message>
+        <source>⚫ %1 décline le défi de go de %2.</source>
+        <translation>⚫ %1 declines %2&apos;s go challenge.</translation>
+    </message>
+    <message>
+        <source>⚫ Vous abandonnez la partie de go : %1 gagne.</source>
+        <translation>⚫ You resign the go game: %1 wins.</translation>
+    </message>
+    <message>
+        <source>⚫ %1 abandonne la partie de go : vous gagnez.</source>
+        <translation>⚫ %1 resigns the go game: you win.</translation>
+    </message>
+    <message>
+        <source>⚫ %1 abandonne la partie de go : %2 gagne.</source>
+        <translation>⚫ %1 resigns the go game: %2 wins.</translation>
+    </message>
+    <message>
+        <source>⚫ Partie de go entre %1 et %2 : deux passes de suite, place au décompte.</source>
+        <translation>⚫ Go game between %1 and %2: two passes in a row, time to count.</translation>
+    </message>
+    <message>
+        <source>⚫ %1, ⚪ %2</source>
+        <translation>⚫ %1, ⚪ %2</translation>
+    </message>
+    <message>
+        <source>⚫ Partie de go finie : vous gagnez de %1 points (%2).</source>
+        <translation>⚫ Go game over: you win by %1 points (%2).</translation>
+    </message>
+    <message>
+        <source>⚫ Partie de go finie : %1 gagne de %2 points (%3).</source>
+        <translation>⚫ Go game over: %1 wins by %2 points (%3).</translation>
+    </message>
+    <message>
+        <source>⚫ Partie de go finie : %1 gagne contre %2 de %3 points (%4).</source>
+        <translation>⚫ Go game over: %1 beats %2 by %3 points (%4).</translation>
+    </message>
+    <message>
+        <source>⚫ Vous reprenez la partie de go : pas d&apos;accord sur le décompte.</source>
+        <translation>⚫ You resume the go game: no agreement on the count.</translation>
+    </message>
+    <message>
+        <source>⚫ %1 reprend la partie de go : pas d&apos;accord sur le décompte.</source>
+        <translation>⚫ %1 resumes the go game: no agreement on the count.</translation>
+    </message>
+    <message>
+        <source>⚫ Délai dépassé : vous perdez la partie de go contre %1.</source>
+        <translation>⚫ Time limit exceeded: you lose the go game against %1.</translation>
+    </message>
+    <message>
+        <source>⚫ Délai dépassé : %1 n&apos;a pas joué à temps, vous gagnez la partie de go.</source>
+        <translation>⚫ Time limit exceeded: %1 did not play in time, you win the go game.</translation>
+    </message>
+    <message>
+        <source>⚫ Délai dépassé : %1 n&apos;a pas joué à temps, %2 gagne la partie de go.</source>
+        <translation>⚫ Time limit exceeded: %1 did not play in time, %2 wins the go game.</translation>
+    </message>
+    <message>
+        <source>⚫ Vous organisez le tournoi de go « %1 » (%2) : les membres peuvent s&apos;inscrire depuis 🎲.</source>
+        <translation>⚫ You are organizing the go tournament “%1” (%2): members can sign up from 🎲.</translation>
+    </message>
+    <message>
+        <source>⚫ %1 organise le tournoi de go « %2 » (%3) : inscrivez-vous depuis 🎲.</source>
+        <translation>⚫ %1 is organizing the go tournament “%2” (%3): sign up from 🎲.</translation>
+    </message>
+    <message>
+        <source>⚫ Le tournoi de go « %1 » commence : %2 joueurs, %3 parties, toutes en même temps.</source>
+        <translation>⚫ The go tournament “%1” begins: %2 players, %3 games, all at the same time.</translation>
+    </message>
+    <message>
+        <source>⚫ Le tournoi de go « %1 » est annulé.</source>
+        <translation>⚫ The go tournament “%1” is cancelled.</translation>
+    </message>
+    <message numerus="yes">
+        <source>⚫ Tournoi de go « %1 » fini : vous le gagnez, avec %n victoire(s) !</source>
+        <translation>
+            <numerusform>⚫ Go tournament “%1” is over: you win it, with %n win!</numerusform>
+            <numerusform>⚫ Go tournament “%1” is over: you win it, with %n wins!</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>⚫ Tournoi de go « %1 » fini : %2 le gagne, avec %n victoire(s).</source>
+        <translation>
+            <numerusform>⚫ Go tournament “%1” is over: %2 wins it, with %n win.</numerusform>
+            <numerusform>⚫ Go tournament “%1” is over: %2 wins it, with %n wins.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>⚫ Tournoi de go « %1 » fini : ex æquo entre %2, avec %n victoire(s).</source>
+        <translation>
+            <numerusform>⚫ Go tournament “%1” is over: a tie between %2, with %n win each.</numerusform>
+            <numerusform>⚫ Go tournament “%1” is over: a tie between %2, with %n wins each.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>DailyDialog</name>
@@ -577,6 +702,386 @@
     <message>
         <source>fichier abîmé</source>
         <translation>damaged file</translation>
+    </message>
+</context>
+<context>
+    <name>GoDialog</name>
+    <message>
+        <source>Go</source>
+        <translation>Go</translation>
+    </message>
+    <message>
+        <source>Nouveau défi…</source>
+        <translation>New challenge…</translation>
+    </message>
+    <message>
+        <source>Accepter</source>
+        <translation>Accept</translation>
+    </message>
+    <message>
+        <source>Passer</source>
+        <translation>Pass</translation>
+    </message>
+    <message>
+        <source>Abandonner</source>
+        <translation>Resign</translation>
+    </message>
+    <message>
+        <source>Abandonner cette partie ? Votre adversaire gagne.</source>
+        <translation>Resign this game? Your opponent wins.</translation>
+    </message>
+    <message>
+        <source>défi reçu</source>
+        <translation>challenge received</translation>
+    </message>
+    <message>
+        <source>en attente de réponse</source>
+        <translation>waiting for an answer</translation>
+    </message>
+    <message>
+        <source>décliné</source>
+        <translation>declined</translation>
+    </message>
+    <message>
+        <source>à vous de jouer</source>
+        <translation>your move</translation>
+    </message>
+    <message>
+        <source>coup %1</source>
+        <translation>move %1</translation>
+    </message>
+    <message>
+        <source>décompte</source>
+        <translation>counting</translation>
+    </message>
+    <message>
+        <source>gagnée</source>
+        <translation>won</translation>
+    </message>
+    <message>
+        <source>perdue</source>
+        <translation>lost</translation>
+    </message>
+    <message>
+        <source>finie</source>
+        <translation>over</translation>
+    </message>
+    <message>
+        <source>%1 vous défie : vous auriez les %2.</source>
+        <translation>%1 challenges you: you would play %2.</translation>
+    </message>
+    <message>
+        <source>noirs (vous commencez)</source>
+        <translation>black (you start)</translation>
+    </message>
+    <message>
+        <source>blancs</source>
+        <translation>white</translation>
+    </message>
+    <message>
+        <source>En attente de la réponse de %1.</source>
+        <translation>Waiting for %1&apos;s answer.</translation>
+    </message>
+    <message>
+        <source>Défi décliné ou retiré.</source>
+        <translation>Challenge declined or withdrawn.</translation>
+    </message>
+    <message>
+        <source>À vous de jouer.</source>
+        <translation>Your move.</translation>
+    </message>
+    <message>
+        <source>Au tour de %1.</source>
+        <translation>%1&apos;s move.</translation>
+    </message>
+    <message>
+        <source>Vous abandonnez : %1 gagne.</source>
+        <translation>You resign: %1 wins.</translation>
+    </message>
+    <message>
+        <source>%1 abandonne : vous gagnez.</source>
+        <translation>%1 resigns: you win.</translation>
+    </message>
+    <message>
+        <source>%1 abandonne : %2 gagne.</source>
+        <translation>%1 resigns: %2 wins.</translation>
+    </message>
+    <message>
+        <source>Retirer le défi</source>
+        <translation>Withdraw the challenge</translation>
+    </message>
+    <message>
+        <source>Décliner</source>
+        <translation>Decline</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;⚫ %1&lt;/b&gt; contre &lt;b&gt;⚪ %2&lt;/b&gt; · %3×%3</source>
+        <translation>&lt;b&gt;⚫ %1&lt;/b&gt; against &lt;b&gt;⚪ %2&lt;/b&gt; · %3×%3</translation>
+    </message>
+    <message>
+        <source>Impossible pour l&apos;instant : réseau pas prêt, ou coup plus permis.</source>
+        <translation>Not possible right now: network not ready, or the move is no longer allowed.</translation>
+    </message>
+    <message>
+        <source>Nouveau défi</source>
+        <translation>New challenge</translation>
+    </message>
+    <message>
+        <source>Personne d&apos;autre dans cette conversation à défier.</source>
+        <translation>Nobody else in this conversation to challenge.</translation>
+    </message>
+    <message>
+        <source>9×9 (une partie courte)</source>
+        <translation>9×9 (a short game)</translation>
+    </message>
+    <message>
+        <source>13×13</source>
+        <translation>13×13</translation>
+    </message>
+    <message>
+        <source>19×19 (une longue partie)</source>
+        <translation>19×19 (a long game)</translation>
+    </message>
+    <message>
+        <source>Au hasard</source>
+        <translation>Random</translation>
+    </message>
+    <message>
+        <source>Noirs (vous commencez)</source>
+        <translation>Black (you start)</translation>
+    </message>
+    <message>
+        <source>Blancs (avec 7,5 points de komi)</source>
+        <translation>White (with 7.5 points of komi)</translation>
+    </message>
+    <message>
+        <source>Adversaire</source>
+        <translation>Opponent</translation>
+    </message>
+    <message>
+        <source>Goban</source>
+        <translation>Board</translation>
+    </message>
+    <message>
+        <source>Vos pierres</source>
+        <translation>Your stones</translation>
+    </message>
+    <message>
+        <source>Défier</source>
+        <translation>Challenge</translation>
+    </message>
+    <message>
+        <source>Proposer ce décompte</source>
+        <translation>Propose this count</translation>
+    </message>
+    <message>
+        <source>Accepter ce décompte</source>
+        <translation>Accept this count</translation>
+    </message>
+    <message>
+        <source>Reprendre la partie</source>
+        <translation>Resume the game</translation>
+    </message>
+    <message>
+        <source>Reprendre la partie plutôt que de s&apos;accorder sur le décompte ? Le joueur qui n&apos;a pas passé en dernier rejoue.</source>
+        <translation>Resume the game instead of agreeing on the count? The player who did not pass last plays next.</translation>
+    </message>
+    <message>
+        <source>⚫ %1, ⚪ %2 (komi compris)</source>
+        <translation>⚫ %1, ⚪ %2 (komi included)</translation>
+    </message>
+    <message>
+        <source>Décompte en cours. Dernière proposition : %1.</source>
+        <translation>Counting in progress. Latest proposal: %1.</translation>
+    </message>
+    <message>
+        <source>%1 propose ce décompte : acceptez-le, ou marquez autrement les groupes morts et proposez le vôtre. %2.</source>
+        <translation>%1 proposes this count: accept it, or mark the dead groups differently and propose yours. %2.</translation>
+    </message>
+    <message>
+        <source>Décompte : cliquez sur les groupes morts pour les marquer, puis proposez ce décompte à votre adversaire. %1.</source>
+        <translation>Counting: click the dead groups to mark them, then propose this count to your opponent. %1.</translation>
+    </message>
+    <message>
+        <source>⚫ %1, ⚪ %2</source>
+        <translation>⚫ %1, ⚪ %2</translation>
+    </message>
+    <message>
+        <source>Vous gagnez de %1 points (%2).</source>
+        <translation>You win by %1 points (%2).</translation>
+    </message>
+    <message>
+        <source>%1 gagne de %2 points (%3).</source>
+        <translation>%1 wins by %2 points (%3).</translation>
+    </message>
+    <message>
+        <source>Proposé : en attente de %1</source>
+        <translation>Proposed: waiting for %1</translation>
+    </message>
+    <message>
+        <source>Délai dépassé : %1 peut réclamer la victoire.</source>
+        <translation>Time limit exceeded: %1 can claim the win.</translation>
+    </message>
+    <message>
+        <source>À jouer avant le %1.</source>
+        <translation>To play before %1.</translation>
+    </message>
+    <message>
+        <source>%1 %2 Coup %3 · prisonniers : ⚫ %4, ⚪ %5</source>
+        <translation>%1 %2 Move %3 · prisoners: ⚫ %4, ⚪ %5</translation>
+    </message>
+    <message>
+        <source>Délai dépassé : vous perdez.</source>
+        <translation>Time limit exceeded: you lose.</translation>
+    </message>
+    <message>
+        <source>Délai dépassé : %1 n&apos;a pas joué à temps, vous gagnez.</source>
+        <translation>Time limit exceeded: %1 did not play in time, you win.</translation>
+    </message>
+    <message>
+        <source>Délai dépassé : %1 n&apos;a pas joué à temps, %2 gagne.</source>
+        <translation>Time limit exceeded: %1 did not play in time, %2 wins.</translation>
+    </message>
+    <message>
+        <source>Clore avec mon décompte</source>
+        <translation>Close with my count</translation>
+    </message>
+    <message>
+        <source>Réclamer la victoire</source>
+        <translation>Claim the win</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n jour(s)</source>
+        <translation>
+            <numerusform>%n day</numerusform>
+            <numerusform>%n days</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Passé ce délai sans jouer, l&apos;adversaire peut réclamer la victoire.</source>
+        <translation>Past this delay without a move, the opponent can claim the win.</translation>
+    </message>
+    <message>
+        <source>Délai par coup</source>
+        <translation>Time per move</translation>
+    </message>
+    <message>
+        <source>Nouveau tournoi…</source>
+        <translation>New tournament…</translation>
+    </message>
+    <message>
+        <source>Aucune partie pour l&apos;instant. Défiez un membre de la conversation, ou organisez un tournoi : chacun joue quand il veut, coup par coup, et les autres membres peuvent suivre les parties.</source>
+        <translation>No game yet. Challenge a member of the conversation, or organize a tournament: each of you plays whenever you like, move by move, and the other members can follow the games.</translation>
+    </message>
+    <message>
+        <source>Rang</source>
+        <translation>Rank</translation>
+    </message>
+    <message>
+        <source>Joueur</source>
+        <translation>Player</translation>
+    </message>
+    <message>
+        <source>Victoires</source>
+        <translation>Wins</translation>
+    </message>
+    <message>
+        <source>Parties jouées</source>
+        <translation>Games played</translation>
+    </message>
+    <message>
+        <source>Parties du tournoi (un clic pour l&apos;ouvrir) :</source>
+        <translation>Tournament games (click one to open it):</translation>
+    </message>
+    <message>
+        <source>S&apos;inscrire</source>
+        <translation>Sign up</translation>
+    </message>
+    <message>
+        <source>Se désinscrire</source>
+        <translation>Withdraw</translation>
+    </message>
+    <message>
+        <source>Lancer le tournoi</source>
+        <translation>Start the tournament</translation>
+    </message>
+    <message>
+        <source>Annuler le tournoi</source>
+        <translation>Cancel the tournament</translation>
+    </message>
+    <message>
+        <source>Lancer le tournoi avec les inscrits ? Toutes les parties commencent, plus personne ne peut s&apos;inscrire.</source>
+        <translation>Start the tournament with the players signed up? All games begin, nobody can sign up anymore.</translation>
+    </message>
+    <message>
+        <source>Annuler ce tournoi ?</source>
+        <translation>Cancel this tournament?</translation>
+    </message>
+    <message numerus="yes">
+        <source>inscriptions ouvertes (%n inscrit(s))</source>
+        <translation>
+            <numerusform>sign-ups open (%n player)</numerusform>
+            <numerusform>sign-ups open (%n players)</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>annulé</source>
+        <translation>cancelled</translation>
+    </message>
+    <message>
+        <source>en cours</source>
+        <translation>in progress</translation>
+    </message>
+    <message>
+        <source>fini</source>
+        <translation>over</translation>
+    </message>
+    <message numerus="yes">
+        <source>&lt;b&gt;🏆 %1&lt;/b&gt; · %2×%2 · %n jour(s) par coup</source>
+        <translation>
+            <numerusform>&lt;b&gt;🏆 %1&lt;/b&gt; · %2×%2 · %n day per move</numerusform>
+            <numerusform>&lt;b&gt;🏆 %1&lt;/b&gt; · %2×%2 · %n days per move</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Vous organisez ce tournoi. Lancez-le quand au moins %1 joueurs sont inscrits (%2 au plus) : chacun rencontre tous les autres.</source>
+        <translation>You are organizing this tournament. Start it once at least %1 players have signed up (%2 at most): everyone plays everyone.</translation>
+    </message>
+    <message>
+        <source>Organisé par %1. Inscrivez-vous : chaque joueur rencontre tous les autres, une victoire vaut un point.</source>
+        <translation>Organized by %1. Sign up: every player plays all the others, a win is worth one point.</translation>
+    </message>
+    <message>
+        <source>Tournoi annulé.</source>
+        <translation>Tournament cancelled.</translation>
+    </message>
+    <message>
+        <source>En cours : %1 parties, toutes en même temps.</source>
+        <translation>In progress: %1 games, all at the same time.</translation>
+    </message>
+    <message>
+        <source>Tournoi fini. Vainqueur : %1.</source>
+        <translation>Tournament over. Winner: %1.</translation>
+    </message>
+    <message>
+        <source>Nouveau tournoi</source>
+        <translation>New tournament</translation>
+    </message>
+    <message>
+        <source>Tournoi de %1</source>
+        <translation>%1 tournament</translation>
+    </message>
+    <message>
+        <source>Nom</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Les membres s&apos;inscrivent, puis vous lancez le tournoi : chacun rencontre tous les autres (%1 joueurs au plus), une victoire vaut un point.</source>
+        <translation>Members sign up, then you start the tournament: everyone plays everyone (%1 players at most), a win is worth one point.</translation>
+    </message>
+    <message>
+        <source>Organiser</source>
+        <translation>Organize</translation>
     </message>
 </context>
 <context>
@@ -1817,16 +2322,27 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <translation>&lt;p&gt;&lt;b&gt;%1&lt;/b&gt; is not a common image, document or media file: it may be a program, a script or a shortcut.&lt;/p&gt;&lt;p&gt;Opening it can run code on this computer, with your rights, or connect elsewhere without going through Tor. Only do it if you know where it comes from.&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>Jeux du jour</source>
-        <translation>Daily games</translation>
-    </message>
-    <message>
         <source>🧩 Haze, le puzzle du jour</source>
         <translation>🧩 Haze, the daily puzzle</translation>
     </message>
     <message>
         <source>🔤 Lettro, le mot du jour</source>
         <translation>🔤 Lettro, the daily word</translation>
+    </message>
+    <message>
+        <source>Jeux</source>
+        <translation>Games</translation>
+    </message>
+    <message numerus="yes">
+        <source>⚫ Go : %n partie(s) vous attend(ent)</source>
+        <translation>
+            <numerusform>⚫ Go: %n game is waiting for you</numerusform>
+            <numerusform>⚫ Go: %n games are waiting for you</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>⚫ Go, défier un membre</source>
+        <translation>⚫ Go, challenge a member</translation>
     </message>
 </context>
 <context>

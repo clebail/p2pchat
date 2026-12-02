@@ -16,6 +16,8 @@ SOURCES += \
     $$PWD/chat/dailydialog.cpp \
     $$PWD/chat/hazedialog.cpp \
     $$PWD/chat/hazeview.cpp \
+    $$PWD/chat/godialog.cpp \
+    $$PWD/chat/goview.cpp \
     $$PWD/chat/lettrodialog.cpp \
     $$PWD/chat/lettroview.cpp \
     $$PWD/chat/mentioncompleter.cpp
@@ -30,6 +32,8 @@ HEADERS += \
     $$PWD/chat/dailydialog.h \
     $$PWD/chat/hazedialog.h \
     $$PWD/chat/hazeview.h \
+    $$PWD/chat/godialog.h \
+    $$PWD/chat/goview.h \
     $$PWD/chat/lettrodialog.h \
     $$PWD/chat/lettroview.h \
     $$PWD/chat/hoverbar.h \

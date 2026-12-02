@@ -167,6 +167,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `dailydialog.*` | Dialog shared by daily games: chrono, results, group streak, publishing (or waiting for the network) |
 | `hazeview.*`, `hazedialog.*` | Haze: the grid drawn with the mouse or the keyboard, and its dialog |
 | `lettroview.*`, `lettrodialog.*` | Lettro: the tries grid and the on-screen AZERTY keyboard, and its dialog (tries checked against the French Hunspell dictionary when installed, accents ignored) |
+| `goview.*`, `godialog.*` | Go: the board (coordinates, star points, last move, ghost stone on legal points, keyboard cursor) and the window listing the conversation's matches and tournaments (challenge, accept/decline/withdraw, pass, resign, counting, timeout claims; sign-up, start, standings), following `Conversation::goChanged` |
 | `chatmodel.*` | Conversation content: messages, system and presence lines, quotes, reactions, search |
 | `chatdelegate.*` | Drawing the bubbles (quote, image, text, reactions) and their clickable parts |
 | `chatstyle.*` | Colours, sizes, fonts and text layout of the bubbles |
@@ -242,6 +243,9 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `dailyboard.*` | Daily games (Haze…): rules interface (day data computed off the UI thread, result check), board of published results (best per person, linked devices counting once), group streak |
 | `hazerules.*` | Haze as a daily game: the day's grid, results checked against it |
 | `lettro.*`, `lettrowords.cpp` | Lettro, the daily word: frozen list of 804 common words, the day's word (each conversation goes through the whole list in its own order), letter marks, results checked against the word |
+| `go.*` | Go rules, no UI or network yet: captures, suicide refused, positional superko, two passes end the game, area scoring in half points with komi and dead stones, coordinates (`C7`, `pass`); deterministic so every device replays a game to the same board |
+| `gomatch.*` | Go matches rebuilt from signed `game` records (`challenge`, `accept`, `decline`, `move`, `resign`): each move cites the previous one, the longest legal line wins (ties: smallest id), so a player cannot rewrite a move the opponent answered; counting after two passes (`dead` proposals, the opponent's `agree`, or `resume` to play on); `timeout` claims past the time per move chosen in the challenge (a move answered in time, or a claimant who played since, voids it; an unanswered count proposal counts as agreed); the earliest end (resignation, timeout, agreed count) wins; same result for every member whatever the arrival order |
+| `gotournament.*` | Go tournaments: `tournament`, `join`/`leave`, `start` (the organizer's frozen player list, 3 to 10), `cancel`; round robin, each pair's game `<tournament>:<i>:<j>` created without a challenge (colours from the indices), standings at one point per win |
 
 **`src/notifications/`**: notifications
 

@@ -214,6 +214,7 @@ private:
     // Membres (⋮ → Membres…) : rôles, présence, exclusion et renouvellement du secret (administrateurs)
     void showMembers();
     void openDaily(const QString &game); // un jeu du jour de la conversation affichée (cf. dailydialog.h)
+    void openGo();                       // ses parties de go (cf. godialog.h)
     void confirmExclude(const QString &onion);
     void confirmAdmin(const QString &onion); // nommer, ou retirer le rôle (à un autre ou à nous)
     void confirmRenewSecret();
@@ -257,7 +258,7 @@ private:
     QWidget *m_sidebar = nullptr;
     QListWidget *m_convList = nullptr;
     QToolButton *m_sidebarButton = nullptr;
-    QToolButton *m_gamesButton = nullptr; // 🎲 : les jeux du jour
+    QToolButton *m_gamesButton = nullptr; // 🎲 : les jeux du jour, le go
     bool m_sidebarWanted = true; // choix de l'utilisateur (la colonne se replie d'elle-même si c'est étroit)
     Composer *m_input = nullptr;
     std::unique_ptr<SpellChecker> m_spell;
