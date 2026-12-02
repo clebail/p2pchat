@@ -2,11 +2,12 @@
 #include "gomatch.h"
 
 // Tournois de go d'une conversation : tous contre tous entre les inscrits. Enregistrements (cf. gomatch.h), "rd" :
-// identifiant du tournoi (tiré par celui qui l'organise) :
+// identifiant du tournoi (tiré par celui qui l'organise, lié à son poste : cf. Go::roundId) :
 //   tournament  "<taille>;<délai par coup, en jours>;<nom>" (l'organisateur, inscrit d'office)
 //   join, leave ""  (avant le lancement : pour que l'organisateur sache qui veut jouer)
 //   start       "<joueur>,<joueur>,…" (l'organisateur : la liste fait foi, l'ordre d'arrivée des inscriptions
-//               n'étant pas le même pour tous ; de MinPlayers à MaxPlayers joueurs)
+//               n'étant pas le même pour tous ; de MinPlayers à MaxPlayers joueurs, chacun inscrit au moins une fois
+//               ou l'organisateur)
 //   cancel      "" (l'organisateur, tant qu'il n'est pas lancé ; un lancement l'emporte sur une annulation croisée)
 // Au lancement, chaque paire de joueurs a sa partie, "<tournoi>:<i>:<j>" (indices dans la liste, i < j) : noirs pour
 // le premier si i + j est pair, pour le second sinon ; elle commence aussitôt (pas de défi à accepter), avec les

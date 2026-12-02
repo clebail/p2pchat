@@ -167,7 +167,20 @@ private:
     void announceDaily(const QString &game); // résultats valables, données prêtes : une ligne chacun, à leur date
     void publishPendingDaily();
     QString dailyAnnouncement(const QString &game, const Daily::Result &r) const;
+    // Parties et tournois de go : conversation_go.cpp
+    bool sendGo(const QString &id, const char *kind, const QString &payload = {}); // faux : pas publié
     QList<Go::Record> goRecords() const;
+    // Parties et tournois reconstitués une fois, tant que rien ne change (enregistrements, postes liés)
+    struct GoState
+    {
+        quint64 revision = 0, players = 0;
+        bool valid = false;
+        QList<Go::Record> records;
+        QList<Go::Match> matches;
+        QList<Go::Tournament> tournaments;
+        QHash<QString, int> matchAt, tournamentAt; // id -> rang dans la liste
+    };
+    const GoState &goState() const;
     void announceGo(); // enregistrements arrivés (cf. m_goPending) : une ligne pour ceux qui comptent
     QString goAnnouncement(const Go::Match &match, const Go::Record &record) const;
     QString goTournamentAnnouncement(const Go::Tournament &tournament, const Go::Record &record) const;
@@ -195,4 +208,6 @@ private:
     std::map<QString, DailyGame> m_daily; // jeu -> état
     QList<Go::Record> m_goPending;         // à annoncer (regroupés : au chargement, une partie est rejouée une fois)
     QSet<QString> m_goAnnounced;
+    mutable GoState m_go;
+    quint64 m_playersRevision = 0; // postes liés ou déliés : les joueurs des enregistrements changent
 };

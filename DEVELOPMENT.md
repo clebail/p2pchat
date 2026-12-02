@@ -162,7 +162,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 
 | File | Role |
 |---|---|
-| `conversation.*` | A displayable conversation: its group and view, what the window shows of it (name, preview, status, unread, notifications), its daily games (data computed off the UI thread, chrono and pending result kept, results announced) |
+| `conversation.*` | A displayable conversation: its group and view, what the window shows of it (name, preview, status, unread, notifications), its daily games (data computed off the UI thread, chrono and pending result kept, results announced); `conversation_go.cpp`: its go matches and tournaments (rebuilt once and cached until a game record arrives or devices are linked, actions published, announcements) |
 | `chatview.*`, `hoverbar.h` | Message list: scrolling, separator, ↓ button, hover bar, GIFs, full-size images |
 | `dailydialog.*` | Dialog shared by daily games: chrono, results, group streak, publishing (or waiting for the network) |
 | `hazeview.*`, `hazedialog.*` | Haze: the grid drawn with the mouse or the keyboard, and its dialog |
@@ -244,8 +244,8 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `hazerules.*` | Haze as a daily game: the day's grid, results checked against it |
 | `lettro.*`, `lettrowords.cpp` | Lettro, the daily word: frozen list of 804 common words, the day's word (each conversation goes through the whole list in its own order), letter marks, results checked against the word |
 | `go.*` | Go rules, no UI or network yet: captures, suicide refused, positional superko, two passes end the game, area scoring in half points with komi and dead stones, coordinates (`C7`, `pass`); deterministic so every device replays a game to the same board |
-| `gomatch.*` | Go matches rebuilt from signed `game` records (`challenge`, `accept`, `decline`, `move`, `resign`): each move cites the previous one, the longest legal line wins (ties: smallest id), so a player cannot rewrite a move the opponent answered; counting after two passes (`dead` proposals, the opponent's `agree`, or `resume` to play on); `timeout` claims past the time per move chosen in the challenge (a move answered in time, or a claimant who played since, voids it; an unanswered count proposal counts as agreed); the earliest end (resignation, timeout, agreed count) wins; same result for every member whatever the arrival order |
-| `gotournament.*` | Go tournaments: `tournament`, `join`/`leave`, `start` (the organizer's frozen player list, 3 to 10), `cancel`; round robin, each pair's game `<tournament>:<i>:<j>` created without a challenge (colours from the indices), standings at one point per win |
+| `gomatch.*` | Go matches rebuilt from signed `game` records (`challenge`, `accept`, `decline`, `move`, `resign`): each move cites the previous one, the longest legal line wins (ties: smallest id), so a player cannot rewrite a move the opponent answered; match and tournament ids are bound to the device that created them (`roundId`: nonce + hash of its address), so nobody else can take one over; counting after two passes (`dead` proposals, the opponent's `agree`, or `resume` to play on); `timeout` claims past the time per move chosen in the challenge (a move answered in time, or a claimant who played since, voids it; an unanswered count proposal counts as agreed); the earliest end (resignation, timeout, agreed count) wins; same result for every member whatever the arrival order |
+| `gotournament.*` | Go tournaments: `tournament`, `join`/`leave`, `start` (the organizer's frozen player list, 3 to 10, each one having joined), `cancel`; round robin, each pair's game `<tournament>:<i>:<j>` created without a challenge (colours from the indices), standings at one point per win |
 
 **`src/notifications/`**: notifications
 

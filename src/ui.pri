@@ -13,6 +13,7 @@ SOURCES += \
     $$PWD/chat/chatview.cpp \
     $$PWD/chat/composer.cpp \
     $$PWD/chat/conversation.cpp \
+    $$PWD/chat/conversation_go.cpp \
     $$PWD/chat/dailydialog.cpp \
     $$PWD/chat/hazedialog.cpp \
     $$PWD/chat/hazeview.cpp \

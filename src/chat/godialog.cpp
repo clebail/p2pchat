@@ -73,6 +73,7 @@ GoDialog::GoDialog(Conversation &conversation, const QString &matchId, QWidget *
     auto *right = new QVBoxLayout(m_matchPanel);
     right->setContentsMargins(0, 0, 0, 0);
     m_title = new QLabel(this);
+    m_title->setTextFormat(Qt::RichText); // noms échappés
     m_title->setAlignment(Qt::AlignCenter);
     right->addWidget(m_title);
     m_view = new GoView(this);
@@ -82,10 +83,12 @@ GoDialog::GoDialog(Conversation &conversation, const QString &matchId, QWidget *
     });
     right->addWidget(m_view, 1);
     m_status = new QLabel(this);
+    m_status->setTextFormat(Qt::PlainText); // pseudos des membres : jamais interprétés
     m_status->setWordWrap(true);
     m_status->setAlignment(Qt::AlignCenter);
     right->addWidget(m_status);
     m_hint = new QLabel(this);
+    m_hint->setTextFormat(Qt::PlainText);
     m_hint->setAlignment(Qt::AlignCenter);
     m_hint->setStyleSheet(QStringLiteral("color: #b3261e;"));
     right->addWidget(m_hint);
@@ -114,9 +117,11 @@ GoDialog::GoDialog(Conversation &conversation, const QString &matchId, QWidget *
     auto *tl = new QVBoxLayout(m_tournamentPanel);
     tl->setContentsMargins(0, 0, 0, 0);
     m_tTitle = new QLabel(m_tournamentPanel);
+    m_tTitle->setTextFormat(Qt::RichText); // nom échappé
     m_tTitle->setAlignment(Qt::AlignCenter);
     tl->addWidget(m_tTitle);
     m_tStatus = new QLabel(m_tournamentPanel);
+    m_tStatus->setTextFormat(Qt::PlainText); // pseudos des membres
     m_tStatus->setWordWrap(true);
     m_tStatus->setAlignment(Qt::AlignCenter);
     tl->addWidget(m_tStatus);
@@ -251,7 +256,7 @@ QString GoDialog::tournamentSummary(const Go::Tournament &t) const
         state = tr("fini");
         break;
     }
-    return QStringLiteral("🏆 %1\n%2×%2 · %3").arg(t.name).arg(t.size).arg(state);
+    return QStringLiteral("🏆 %1\n%2×%2 · %3").arg(t.name, QString::number(t.size), state);
 }
 
 QString GoDialog::name(const Go::Match &m, const QString &player) const
@@ -286,9 +291,8 @@ QString GoDialog::summary(const Go::Match &m) const
         break;
     }
     return QStringLiteral("%1%2\n%3×%3 · %4")
-        .arg(m.tournamentId.isEmpty() ? QString() : QStringLiteral("🏆 "), players)
-        .arg(m.game.size())
-        .arg(state);
+        .arg(m.tournamentId.isEmpty() ? QString() : QStringLiteral("🏆 "), players, QString::number(m.game.size()),
+             state);
 }
 
 QString GoDialog::status(const Go::Match &m) const
@@ -313,10 +317,9 @@ QString GoDialog::status(const Go::Match &m) const
                 : tr("À jouer avant le %1.")
                       .arg(QLocale().toString(QDateTime::fromMSecsSinceEpoch(m.deadline()), QLocale::ShortFormat));
         return tr("%1 %2 Coup %3 · prisonniers : ⚫ %4, ⚪ %5")
-            .arg(turn, deadline)
-            .arg(m.moveIds.size() + 1)
-            .arg(m.game.prisoners(Go::Stone::Black))
-            .arg(m.game.prisoners(Go::Stone::White));
+            .arg(turn, deadline, QString::number(m.moveIds.size() + 1),
+                 QString::number(m.game.prisoners(Go::Stone::Black)),
+                 QString::number(m.game.prisoners(Go::Stone::White)));
     }
     case Go::Match::Status::Counting: {
         const Go::Game::Score s = m.game.score(m_view->dead());
@@ -412,8 +415,7 @@ void GoDialog::showTournament()
     m_stack->setCurrentWidget(m_tournamentPanel);
     const QString me = m_conversation->dailyPlayer();
     m_tTitle->setText(tr("<b>🏆 %1</b> · %2×%2 · %n jour(s) par coup", nullptr, t.moveDays)
-                          .arg(t.name.toHtmlEscaped())
-                          .arg(t.size));
+                          .arg(t.name.toHtmlEscaped(), QString::number(t.size)));
     const bool open = t.status == Go::Tournament::Status::Open;
     const bool organizer = t.organizer == me;
     switch (t.status) {

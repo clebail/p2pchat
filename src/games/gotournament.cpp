@@ -52,8 +52,8 @@ QMap<QString, Tournament> parse(const QList<Record> &records)
         for (const Record *r : list) {
             int size = 0, days = 0;
             QString name;
-            if (r->kind == QLatin1String(Kind::Tournament) && decodeTournament(r->payload, &size, &days, &name)
-                && (!created || r->id < created->id)) {
+            if (r->kind == QLatin1String(Kind::Tournament) && createdBy(it.key(), r->author)
+                && decodeTournament(r->payload, &size, &days, &name) && (!created || r->id < created->id)) {
                 created = r;
                 t.size = size;
                 t.moveDays = days;
@@ -68,7 +68,13 @@ QMap<QString, Tournament> parse(const QList<Record> &records)
         auto author = [&t](const Record *r) { t.authorOf.insert(r->player, r->author); };
         author(created);
 
-        // Lancement : la liste de l'organisateur (le plus petit identifiant)
+        // Lancement : la liste de l'organisateur (le plus petit identifiant), faite de joueurs qui se sont inscrits
+        // (une désinscription ultérieure n'y change rien : la liste est figée) ; sans cela, l'organisateur pourrait
+        // y mettre n'importe quoi, et faire créer des dizaines de parties fantômes
+        QSet<QString> joinedOnce{t.organizer};
+        for (const Record *r : list)
+            if (r->kind == QLatin1String(Kind::Join))
+                joinedOnce.insert(r->player);
         const Record *start = nullptr;
         QStringList players;
         bool cancelled = false;
@@ -82,7 +88,7 @@ QMap<QString, Tournament> parse(const QList<Record> &records)
             const QStringList names = r->payload.split(QLatin1Char(','));
             const QSet<QString> unique(names.cbegin(), names.cend());
             if (names.size() < MinPlayers || names.size() > MaxPlayers || unique.size() != names.size()
-                || unique.contains(QString()))
+                || !joinedOnce.contains(unique))
                 continue;
             start = r;
             players = names;
@@ -164,6 +170,8 @@ QList<Tournament> tournaments(const QList<Record> &records, const QList<Match> &
                 for (auto it = m->authorOf.cbegin(); it != m->authorOf.cend(); ++it)
                     t.authorOf.insert(it.key(), it.value());
                 const QString winner = m->playerOf(m->winner()), loser = m->playerOf(opponent(m->winner()));
+                if (winner.isEmpty() || loser.isEmpty())
+                    continue; // ne devrait pas arriver : une partie finie a un vainqueur
                 ++standings[winner].points;
                 ++standings[winner].played;
                 ++standings[loser].played;

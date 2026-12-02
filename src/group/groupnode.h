@@ -125,6 +125,7 @@ public:
     QJsonObject sendGameRecord(const QString &game, const QString &round, const QString &kind, const QString &payload,
                                qint64 timestampMs = 0);
     QList<QJsonObject> gameRecords(const QString &game) const; // authentiques, dans l'ordre d'arrivée
+    quint64 gamesRevision() const { return m_gamesRevision; }  // change avec gameRecords (cache des jeux)
     // Un joueur est une personne (postes liés, cf. person.h) : sa clé de personne, sinon l'adresse du poste
     QString playerOf(const QString &onion) const;
     QString ownPlayer() const; // nous, même avant que le réseau soit prêt (adresse du poste pas encore connue)
@@ -358,6 +359,7 @@ private:
     Reactions::State m_reactions;
     Edits::State m_edits;
     QList<QJsonObject> m_games; // enregistrements de jeu, dans l'ordre d'arrivée
+    quint64 m_gamesRevision = 0;
     QSet<QString> m_ownAuthors; // adresses de ce poste dans nos enregistrements (connues avant le réseau)
     QHash<QString, qint64> m_typing;              // onion -> fin de l'indication « écrit… »
     qint64 m_lastTypingSent = 0;

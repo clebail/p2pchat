@@ -19,13 +19,18 @@ private:
         Q_ASSERT(ok);
         return p;
     }
-    // Enregistrements d'une partie "g" entre Alice (« A », noirs : elle défie) et Bob (« B »)
+    // Identifiants de parties et de tournois, liés au poste qui les crée : "<joueur en minuscules>-device"
+    static inline const QString G = roundId("a-device", "00000001"); // partie d'Alice
+    static inline const QString H = roundId("c-device", "00000002"); // partie de Carole
+    static inline const QString T = roundId("a-device", "00000003"); // tournoi d'Alice
+
+    // Enregistrements d'une partie G entre Alice (« A », noirs : elle défie) et Bob (« B »)
     struct Log
     {
         QList<Record> records;
         int clock = 0;
         Record &add(const QString &id, const QString &kind, const QString &payload, const QString &player,
-                    const QString &round = "g")
+                    const QString &round = G)
         {
             records << Record{id, round, kind, payload, player.toLower() + "-device", player, ++clock * 1000LL};
             return records.last();
@@ -35,7 +40,7 @@ private:
             bool ok = false;
             add(id, Kind::Move, encodeMove(n, prev, 9, pointFromText(9, point, &ok)), player);
         }
-        Match match() const { return Go::match(records, "g"); }
+        Match match() const { return Go::match(records, G); }
     };
     static Log started()
     {
@@ -312,12 +317,12 @@ private slots:
         QCOMPARE(log.match().status, Match::Status::Finished);
 
         // Plusieurs parties : la plus récemment active d'abord
-        log.add("c2", Kind::Challenge, encodeChallenge(19, Stone::Black, "A"), "C", "h");
+        log.add("c2", Kind::Challenge, encodeChallenge(19, Stone::Black, "A"), "C", H);
         const QList<Match> all = matches(log.records);
         QCOMPARE(all.size(), 2);
-        QCOMPARE(all[0].id, QString("h"));
+        QCOMPARE(all[0].id, H);
         QCOMPARE(all[0].game.size(), 19);
-        QCOMPARE(all[1].id, QString("g"));
+        QCOMPARE(all[1].id, G);
     }
 
     // Deux murs (noir en E, blanc en F), une pierre blanche perdue en B5, deux passes : 22 coups, de m1 à m22
@@ -547,52 +552,53 @@ private slots:
     void tournamentRoundRobin()
     {
         Log log;
-        log.add("t0", Kind::Tournament, encodeTournament(9, 3, "Décembre"), "A", "T");
-        log.add("j1", Kind::Join, "", "B", "T");
-        log.add("j2", Kind::Join, "", "C", "T");
-        log.add("j3", Kind::Join, "", "D", "T");
-        log.add("l3", Kind::Leave, "", "D", "T");
-        Tournament t = tournament(log.records, "T");
+        log.add("t0", Kind::Tournament, encodeTournament(9, 3, "Décembre"), "A", T);
+        log.add("j1", Kind::Join, "", "B", T);
+        log.add("j2", Kind::Join, "", "C", T);
+        log.add("j3", Kind::Join, "", "D", T);
+        log.add("l3", Kind::Leave, "", "D", T);
+        Tournament t = tournament(log.records, T);
         QCOMPARE(t.status, Tournament::Status::Open);
         QCOMPARE(t.organizer, QString("A"));
         QCOMPARE(t.name, QString("Décembre"));
         QCOMPARE(t.entrants, QStringList({"A", "B", "C"}));
         QVERIFY(matches(log.records).isEmpty());
 
-        log.add("s-bad", Kind::Start, "A,B,C", "B", "T"); // pas l'organisateur
-        log.add("s-few", Kind::Start, "A,B", "A", "T");   // trop peu
-        log.add("s-dup", Kind::Start, "A,B,B", "A", "T"); // doublon
-        QCOMPARE(tournament(log.records, "T").status, Tournament::Status::Open);
-        log.add("s", Kind::Start, "A,B,C", "A", "T");
-        log.add("x", Kind::Cancel, "", "A", "T"); // lancé : l'annulation ne compte plus
-        t = tournament(log.records, "T");
+        log.add("s-bad", Kind::Start, "A,B,C", "B", T); // pas l'organisateur
+        log.add("s-few", Kind::Start, "A,B", "A", T);   // trop peu
+        log.add("s-dup", Kind::Start, "A,B,B", "A", T); // doublon
+        log.add("s-ghost", Kind::Start, "A,B,X", "A", T); // X ne s'est jamais inscrit
+        QCOMPARE(tournament(log.records, T).status, Tournament::Status::Open);
+        log.add("s", Kind::Start, "A,B,C", "A", T);
+        log.add("x", Kind::Cancel, "", "A", T); // lancé : l'annulation ne compte plus
+        t = tournament(log.records, T);
         QCOMPARE(t.status, Tournament::Status::Running);
         QCOMPARE(t.players, QStringList({"A", "B", "C"}));
-        QCOMPARE(t.matchIds, QStringList({"T:0:1", "T:0:2", "T:1:2"}));
+        QCOMPARE(t.matchIds, QStringList({tournamentMatchId(T, 0, 1), tournamentMatchId(T, 0, 2), tournamentMatchId(T, 1, 2)}));
         QCOMPARE(t.standings.size(), 3);
 
         // Les parties existent sans défi : couleurs fixées par les indices, délai depuis le lancement
         const qint64 started = t.started;
-        Match ab = match(log.records, "T:0:1");
+        Match ab = match(log.records, tournamentMatchId(T, 0, 1));
         QCOMPARE(ab.status, Match::Status::Playing);
-        QCOMPARE(ab.tournamentId, QString("T"));
+        QCOMPARE(ab.tournamentId, T);
         QCOMPARE(ab.white, QString("A")); // 0 + 1 impair : le second a les noirs
         QCOMPARE(ab.black, QString("B"));
         QCOMPARE(ab.waitingSince, started);
-        QCOMPARE(match(log.records, "T:0:2").black, QString("A"));
+        QCOMPARE(match(log.records, tournamentMatchId(T, 0, 2)).black, QString("A"));
         QCOMPARE(matches(log.records).size(), 3);
-        QVERIFY(match(log.records, "T:5:6").id.isEmpty());
+        QVERIFY(match(log.records, tournamentMatchId(T, 5, 6)).id.isEmpty());
         QVERIFY(match(log.records, "U:0:1").id.isEmpty());
 
         // A bat B et C ; B bat C : A premier
-        log.add("r1", Kind::Resign, "", "B", "T:0:1");
-        log.add("r2", Kind::Resign, "", "C", "T:0:2");
-        t = tournament(log.records, "T");
+        log.add("r1", Kind::Resign, "", "B", tournamentMatchId(T, 0, 1));
+        log.add("r2", Kind::Resign, "", "C", tournamentMatchId(T, 0, 2));
+        t = tournament(log.records, T);
         QCOMPARE(t.status, Tournament::Status::Running);
         QCOMPARE(t.standings[0].player, QString("A"));
         QCOMPARE(t.standings[0].points, 2);
-        log.add("r3", Kind::Resign, "", "C", "T:1:2");
-        t = tournament(log.records, "T");
+        log.add("r3", Kind::Resign, "", "C", tournamentMatchId(T, 1, 2));
+        t = tournament(log.records, T);
         QCOMPARE(t.status, Tournament::Status::Finished);
         QCOMPARE(t.winners, QStringList({"A"}));
         QCOMPARE(t.standings[1].player, QString("B"));
@@ -605,15 +611,87 @@ private slots:
         QCOMPARE(matches(log.records).size(), 3);
     }
 
+    // Un autre poste ne peut pas s'approprier une partie ni un tournoi en publiant un défi (ou un tournoi) au plus
+    // petit identifiant : l'identifiant est lié au poste qui l'a tiré
+    void roundsBelongToTheirCreator()
+    {
+        QCOMPARE(G.size(), RoundIdLength);
+        QVERIFY(createdBy(G, "a-device"));
+        QVERIFY(!createdBy(G, "c-device"));
+        QVERIFY(!createdBy(G, "a-phone")); // même joueur, autre poste : il n'a pas tiré cet identifiant
+        QVERIFY(!createdBy(G.left(8) + QString(16, '0'), "a-device"));
+        QVERIFY(!createdBy("g", "a-device"));
+        QVERIFY(!createdBy(G, ""));
+        const QString drawn = newRoundId("a-device");
+        QVERIFY(createdBy(drawn, "a-device"));
+        QVERIFY(drawn != newRoundId("a-device"));
+        QVERIFY(tournamentMatchId(drawn, 8, 9).size() <= 32); // tient dans "rd"
+
+        Log log = started();
+        log.add("0", Kind::Challenge, encodeChallenge(9, Stone::Black, "B"), "C"); // plus petit identifiant
+        Match m = log.match();
+        QCOMPARE(m.challengeId, QString("c"));
+        QCOMPARE(m.challenger, QString("A"));
+        QCOMPARE(m.black, QString("A"));
+        QCOMPARE(m.status, Match::Status::Playing);
+
+        Log foreign; // un défi publié sous l'identifiant d'un autre : pas de partie
+        foreign.add("c", Kind::Challenge, encodeChallenge(9, Stone::Black, "A"), "C");
+        QVERIFY(foreign.match().id.isEmpty());
+        QVERIFY(matches(foreign.records).isEmpty());
+
+        Log t;
+        t.add("t0", Kind::Tournament, encodeTournament(9, 3, "Décembre"), "A", T);
+        t.add("0", Kind::Tournament, encodeTournament(19, 1, "Volé"), "C", T);
+        t.add("x", Kind::Cancel, "", "C", T);
+        const Tournament stolen = tournament(t.records, T);
+        QCOMPARE(stolen.organizer, QString("A"));
+        QCOMPARE(stolen.name, QString("Décembre"));
+        QCOMPARE(stolen.status, Tournament::Status::Open);
+        Log orphan;
+        orphan.add("t0", Kind::Tournament, encodeTournament(9, 3, "Volé"), "C", T);
+        QVERIFY(tournaments(orphan.records).isEmpty());
+    }
+
+    // Des milliers de réclamations au temps (un adversaire malveillant) : la partie n'est rejouée qu'une fois, pas
+    // une fois par réclamation
+    void claimFloodStaysCheap()
+    {
+        Log log = started();
+        Game game;
+        QString previous;
+        int n = 0;
+        for (int k = 0; n < 120 && k < 5000; ++k) {
+            const int p = (k * 37) % 81;
+            if (game.check(p) != Game::Error::None)
+                continue;
+            game.play(p);
+            ++n;
+            const QString id = QString("m%1").arg(n);
+            log.add(id, Kind::Move, encodeMove(n, previous, 9, p), n % 2 ? "A" : "B");
+            previous = id;
+        }
+        QCOMPARE(n, 120);
+        QCOMPARE(log.match().moveIds.size(), 120);
+        for (int i = 0; i < 20000; ++i)
+            log.add(QString("t%1").arg(i), Kind::Timeout, QString("m%1").arg(1 + i % 120), i % 2 ? "A" : "B");
+        QElapsedTimer timer;
+        timer.start();
+        const Match m = log.match();
+        QCOMPARE(m.status, Match::Status::Playing); // toutes à temps : rien ne change
+        QCOMPARE(m.moveIds.size(), 120);
+        QVERIFY2(timer.elapsed() < 3000, qPrintable(QString("%1 ms").arg(timer.elapsed())));
+    }
+
     void cancelledTournament()
     {
         Log log;
-        log.add("t0", Kind::Tournament, encodeTournament(9, 1, "Vite"), "A", "T");
-        log.add("j", Kind::Join, "", "B", "T");
-        log.add("x-b", Kind::Cancel, "", "B", "T"); // pas l'organisateur
-        QCOMPARE(tournament(log.records, "T").status, Tournament::Status::Open);
-        log.add("x", Kind::Cancel, "", "A", "T");
-        QCOMPARE(tournament(log.records, "T").status, Tournament::Status::Cancelled);
+        log.add("t0", Kind::Tournament, encodeTournament(9, 1, "Vite"), "A", T);
+        log.add("j", Kind::Join, "", "B", T);
+        log.add("x-b", Kind::Cancel, "", "B", T); // pas l'organisateur
+        QCOMPARE(tournament(log.records, T).status, Tournament::Status::Open);
+        log.add("x", Kind::Cancel, "", "A", T);
+        QCOMPARE(tournament(log.records, T).status, Tournament::Status::Cancelled);
         QCOMPARE(tournaments(log.records).size(), 1);
     }
 

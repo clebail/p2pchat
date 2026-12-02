@@ -333,6 +333,7 @@ void GroupNode::clearHistory()
     m_reactions.clear();
     m_edits.clear();
     m_games.clear();
+    ++m_gamesRevision;
     m_files->clear(); // fichiers reçus et envoyés : effacés avec la conversation
     m_fileInfos.clear();
     m_downloads.clear();
@@ -1096,6 +1097,7 @@ bool GroupNode::acceptGameRecord(const QJsonObject &r, bool mine, bool save)
     m_store.insert(id, History::stored(r, mine)); // synchronisé comme les messages
     m_seenIds.insert(id);
     m_games << History::stored(r, mine);
+    ++m_gamesRevision;
     if (mine)
         m_ownAuthors.insert(r.value("a").toString());
     if (save)

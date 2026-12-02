@@ -2,11 +2,32 @@
 
 #include "gotournament.h"
 
+#include <QCryptographicHash>
 #include <QMap>
+#include <QRandomGenerator>
 
 #include <algorithm>
 
 namespace Go {
+
+QString roundId(const QString &creatorOnion, const QString &nonce)
+{
+    QByteArray bytes("p2pchat-go-round");
+    bytes += '\0' + creatorOnion.toUtf8() + '\0' + nonce.toUtf8();
+    const QByteArray digest = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+    return nonce + QString::fromLatin1(digest.left((RoundIdLength - 8) / 2).toHex());
+}
+
+QString newRoundId(const QString &creatorOnion)
+{
+    return roundId(creatorOnion,
+                   QStringLiteral("%1").arg(QRandomGenerator::system()->generate(), 8, 16, QLatin1Char('0')));
+}
+
+bool createdBy(const QString &round, const QString &creatorOnion)
+{
+    return round.size() == RoundIdLength && !creatorOnion.isEmpty() && roundId(creatorOnion, round.left(8)) == round;
+}
 
 bool allowedSize(int size)
 {
@@ -188,6 +209,24 @@ QList<const Move *> longest(const QHash<QString, QList<const Move *>> &children,
     }
 }
 
+// Les parties après les count premiers coups de chain, pour chaque count voulu : un seul rejeu, quel que soit le
+// nombre d'enregistrements qui citent ces positions (les copies partagent leurs données tant qu'elles ne changent pas)
+QHash<int, Game> positions(const QList<const Move *> &chain, int size, const QSet<int> &wanted)
+{
+    QHash<int, Game> out;
+    Game game(size);
+    if (wanted.contains(0))
+        out.insert(0, game);
+    for (int i = 0; i < chain.size() && out.size() < wanted.size(); ++i) {
+        if (game.over())
+            game.resume();
+        game.play(chain[i]->point);
+        if (wanted.contains(i + 1))
+            out.insert(i + 1, game);
+    }
+    return out;
+}
+
 Match build(const QString &id, const QList<const Record *> &records, const Setup *setup)
 {
     Match match;
@@ -202,7 +241,7 @@ Match build(const QString &id, const QList<const Record *> &records, const Setup
         Stone c = Stone::Black;
         QString o;
         if (r->kind == QLatin1String(Kind::Challenge) && decodeChallenge(r->payload, &s, &c, &o, &d)
-            && o != r->player && (!challenge || r->id < challenge->id)) {
+            && o != r->player && createdBy(id, r->author) && (!challenge || r->id < challenge->id)) {
             challenge = r;
             size = s;
             color = c;
@@ -323,6 +362,29 @@ Match build(const QString &id, const QList<const Record *> &records, const Setup
         return resume ? qMax(move->ts, resume->ts) : move->ts;
     };
 
+    // Positions citées par les accords et les réclamations au temps
+    QSet<int> wanted;
+    for (const auto &a : agreements)
+        wanted.insert(position.value(decoded.value(a.second->id).first, -1));
+    for (const Record *r : records) {
+        if (r->kind != QLatin1String(Kind::Timeout) || match.colorOf(r->player) == Stone::Empty)
+            continue;
+        if (proposals.contains(r->payload))
+            wanted.insert(position.value(decoded.value(r->payload).first, -1));
+        else
+            wanted.insert(r->payload.isEmpty() ? 0 : position.value(r->payload, -1));
+    }
+    wanted.remove(-1);
+    const QHash<int, Game> games = positions(chain, size, wanted);
+    // Pour chaque passe : la proposition la plus récente de chaque joueur (une proposition a-t-elle eu réponse ?)
+    QHash<QString, QHash<QString, qint64>> latestByPass;
+    for (auto it = proposals.cbegin(); it != proposals.cend(); ++it) {
+        QHash<QString, qint64> &latest = latestByPass[decoded.value(it.key()).first];
+        const Record *p = it.value();
+        if (!latest.contains(p->player) || latest.value(p->player) < p->ts)
+            latest.insert(p->player, p->ts);
+    }
+
     // Fin : la plus tôt dans la partie retenue (abandon, temps dépassé, ou décompte accepté)
     const Record *ending = nullptr;
     int endAt = 0;
@@ -348,7 +410,7 @@ Match build(const QString &id, const QList<const Record *> &records, const Setup
         const int at = position.value(d.first, -1);
         if (at < 0)
             continue;
-        const Game game = replay(at);
+        const Game game = games.value(at);
         if (game.over() && stones(game, d.second))
             consider(a.first, at, Match::End::Count, a.second);
     }
@@ -363,11 +425,10 @@ Match build(const QString &id, const QList<const Record *> &records, const Setup
             if (proposal->player != r->player || at < 0 || resumable.contains(d.first) || r->ts - proposal->ts <= limit)
                 continue;
             bool answered = false;
-            for (auto it = proposals.cbegin(); it != proposals.cend(); ++it)
-                answered = answered
-                           || (it.value()->player != r->player && it.value()->ts > proposal->ts
-                               && decoded.value(it.key()).first == d.first);
-            const Game game = replay(at);
+            const QHash<QString, qint64> latest = latestByPass.value(d.first);
+            for (auto it = latest.cbegin(); it != latest.cend(); ++it)
+                answered = answered || (it.key() != r->player && it.value() > proposal->ts);
+            const Game game = games.value(at);
             if (!answered && game.over() && stones(game, d.second))
                 consider(r, at, Match::End::Count, proposal);
             continue;
@@ -376,7 +437,7 @@ Match build(const QString &id, const QList<const Record *> &records, const Setup
         const int at = r->payload.isEmpty() ? 0 : position.value(r->payload, -1);
         if (at < 0)
             continue;
-        const Game game = replay(at);
+        const Game game = games.value(at);
         if ((game.over() && !resumable.contains(r->payload)) || game.toPlay() == claimant)
             continue;
         const qint64 since = waitingSince(at);
@@ -458,12 +519,12 @@ QList<Match> matches(const QList<Record> &records)
 
 Match match(const QList<Record> &records, const QString &id)
 {
+    if (id.isEmpty())
+        return {};
     QList<const Record *> mine;
     for (const Record &r : records)
         if (r.round == id && !r.player.isEmpty())
             mine << &r;
-    if (id.isEmpty())
-        return {};
     if (id.contains(QLatin1Char(':'))) { // partie de tournoi
         const QHash<QString, Setup> setups = tournamentSetups(records);
         const auto setup = setups.constFind(id);

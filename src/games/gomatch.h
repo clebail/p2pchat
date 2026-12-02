@@ -7,7 +7,7 @@
 #include <QStringList>
 
 // Parties de go d'une conversation, reconstituées à partir des enregistrements de jeu (cf. gamerecord.h) :
-// "gm":"go", "rd" : identifiant de la partie (tiré par celui qui défie), "k" et "d" :
+// "gm":"go", "rd" : identifiant de la partie (tiré par celui qui défie, lié à son poste : cf. roundId), "k" et "d" :
 //   challenge  "<taille>;<b|w : couleur de celui qui défie>;<délai par coup, en jours>;<joueur défié>"
 //   accept     "" (du joueur défié : la partie commence)
 //   decline    "" (du joueur défié, ou de celui qui défie pour retirer son défi, tant qu'il n'est pas accepté)
@@ -52,6 +52,14 @@ constexpr char Challenge[] = "challenge", Accept[] = "accept", Decline[] = "decl
 constexpr char Tournament[] = "tournament", Join[] = "join", Leave[] = "leave", Start[] = "start",
                Cancel[] = "cancel";
 }
+
+// Identifiant d'une partie ou d'un tournoi, lié au poste qui le crée : "<nonce, 8 hexa><16 hexa de SHA-256(onion,
+// nonce)>". Un défi (ou un tournoi) publié par un autre poste sous cet identifiant est ignoré : sans cela, n'importe
+// quel membre pourrait s'approprier la partie d'un autre en publiant un défi au plus petit identifiant.
+constexpr int RoundIdLength = 24;
+QString roundId(const QString &creatorOnion, const QString &nonce);
+QString newRoundId(const QString &creatorOnion); // nonce tiré au hasard
+bool createdBy(const QString &round, const QString &creatorOnion);
 
 bool allowedSize(int size);     // 9, 13 ou 19
 bool allowedMoveDays(int days); // 1, 3 ou 7

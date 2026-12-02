@@ -15,6 +15,8 @@
 #include <QApplication>
 #include <QFile>
 #include <QKeyEvent>
+#include <QLabel>
+#include <QListWidget>
 #include <QNetworkProxy>
 #include <QPushButton>
 #include <QSettings>
@@ -903,6 +905,111 @@ private slots:
         QCOMPARE(table->item(0, 1)->text(), a.nick);
         QCOMPARE(table->item(0, 2)->text(), QString("2"));
         QCOMPARE(table->item(1, 1)->text(), QString("Vous"));
+    }
+
+    // Un nom piégé (balises, %1) s'affiche tel qu'il a été tapé : jamais interprété, ni décalé par les arguments
+    void goNamesAreShownAsTyped()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        const QString name = "%1 <b>gras</b> %2";
+        const QString id = a.conv->createGoTournament(name, 9, 3);
+        QVERIFY(!id.isEmpty());
+        QTRY_VERIFY(hasSystemLine(*b.conv, a.nick + " organise le tournoi de go « " + name + " » (9×9)"));
+
+        GoDialog db(*b.conv);
+        db.show();
+        QVERIFY(db.showsTournament());
+        bool listed = false;
+        for (QListWidget *list : db.findChildren<QListWidget *>())
+            for (int i = 0; i < list->count(); ++i)
+                listed = listed || list->item(i)->text().startsWith("🏆 " + name + "\n9×9 · ");
+        QVERIFY(listed);
+        bool titled = false, organizer = false;
+        for (QLabel *label : db.findChildren<QLabel *>()) {
+            if (label->text().contains(name.toHtmlEscaped() + "</b> · 9×9")) {
+                QCOMPARE(label->textFormat(), Qt::RichText);
+                titled = true;
+            }
+            if (label->text().contains("Organisé par " + a.nick)) {
+                QCOMPARE(label->textFormat(), Qt::PlainText); // les pseudos ne sont jamais du HTML
+                organizer = true;
+            }
+        }
+        QVERIFY(titled);
+        QVERIFY(organizer);
+    }
+
+    // Goban seul : un clic joue là où c'est permis (et à notre tour), le clavier déplace le curseur dans les bords,
+    // le marquage prend tout le groupe
+    void goViewFollowsMouseAndKeyboard()
+    {
+        auto at = [](const char *text) {
+            bool ok = false;
+            const int p = Go::pointFromText(9, text, &ok);
+            Q_ASSERT(ok);
+            return p;
+        };
+        Go::Game game(9);
+        QVERIFY(game.play(at("E5")));
+        QVERIFY(game.play(at("A1")));
+        QVERIFY(game.play(at("E6"))); // groupe noir E5-E6 ; aux blancs
+        GoView view;
+        view.resize(400, 400);
+        view.setGame(game);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy clicked(&view, &GoView::pointClicked);
+        QSignalSpy deadChanged(&view, &GoView::deadChanged);
+        auto click = [&view](int point) {
+            QTest::mouseClick(&view, Qt::LeftButton, {}, view.pointCenter(point).toPoint());
+        };
+
+        click(at("F5")); // pas à nous
+        QCOMPARE(clicked.size(), 0);
+        view.setInteractive(true);
+        click(at("E5")); // occupé
+        QTest::mouseClick(&view, Qt::LeftButton, {}, QPoint(2, 2)); // hors du goban
+        QTest::mouseClick(&view, Qt::RightButton, {}, view.pointCenter(at("F5")).toPoint());
+        QCOMPARE(clicked.size(), 0);
+        click(at("F5"));
+        QCOMPARE(clicked.size(), 1);
+        QCOMPARE(clicked.takeFirst().at(0).toInt(), at("F5"));
+
+        // Clavier : le curseur part du centre (E5, occupé), reste dans le goban
+        view.setFocus();
+        QTest::keyClick(&view, Qt::Key_Return);
+        QCOMPARE(clicked.size(), 0);
+        QTest::keyClick(&view, Qt::Key_Right);
+        QTest::keyClick(&view, Qt::Key_Space);
+        QCOMPARE(clicked.takeFirst().at(0).toInt(), at("F5"));
+        QTest::keyClick(&view, Qt::Key_Up);
+        for (int i = 0; i < 20; ++i)
+            QTest::keyClick(&view, Qt::Key_Left);
+        QTest::keyClick(&view, Qt::Key_Enter);
+        QCOMPARE(clicked.takeFirst().at(0).toInt(), at("A6"));
+
+        // Marquage : tout le groupe, puis démarqué ; une intersection vide ne marque rien
+        view.setInteractive(false);
+        view.setCounting(true);
+        view.setMarking(true);
+        click(at("E6"));
+        QCOMPARE(view.dead(), QSet<int>({at("E5"), at("E6")}));
+        QCOMPARE(deadChanged.size(), 1);
+        click(at("C3"));
+        QCOMPARE(deadChanged.size(), 1);
+        click(at("E5"));
+        QVERIFY(view.dead().isEmpty());
+        QCOMPARE(clicked.size(), 0); // marquer n'est pas jouer
+        view.setMarking(false);
+        click(at("A1"));
+        QCOMPARE(deadChanged.size(), 2);
+
+        // Goban plus petit : le curseur hors du goban est oublié, pas de point au-delà
+        view.setGame(Go::Game(5));
+        view.setInteractive(true);
+        QTest::keyClick(&view, Qt::Key_Return); // repart du centre (C3), libre
+        QCOMPARE(clicked.takeFirst().at(0).toInt(), 12);
     }
 
     // Saisie au clavier : accents ignorés, 5 lettres, mots inconnus refusés, partie finie au mot ou au 6e essai
