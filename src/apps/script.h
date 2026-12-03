@@ -15,7 +15,7 @@ namespace Apps {
 
 class ScriptHost;
 
-// Le code JavaScript d'un jeu (cf. GAME_PLATFORM.md), dans un bac à sable :
+// Le code JavaScript d'un jeu (cf. APP_PLATFORM.md, « The sandbox »), dans un bac à sable :
 //   - rien que le langage : ni réseau, ni fichiers, ni minuteurs, ni rien de l'application (un QJSEngine nu) ;
 //   - déterministe : ni heure (Date), ni hasard (Math.random), ni fonctions de Math dont le résultat peut varier
 //     d'une plateforme à l'autre (sin, exp…), ni fonctions qui dépendent de la langue (localeCompare…) ; un tri

@@ -17,7 +17,7 @@ class Table;
 struct Event;
 }
 
-// Un jeu en paquet dans une conversation, tout entier décrit par son paquet (cf. GAME_PLATFORM.md) : le démineur,
+// Un jeu en paquet dans une conversation, tout entier décrit par son paquet (cf. APP_PLATFORM.md, APP_GUIDE.md) : le démineur,
 // Cocoban.
 // Ce qui ne dépend pas du jeu :
 //   - état : rebuild(événements, ctx), refait une fois par changement de la table (cf. Apps::Table::revision) ;
@@ -62,7 +62,7 @@ public:
     void setProgress(const QString &progress) override;
 
     int otherVersions() const; // manches d'une autre version, écartées
-    // L'entrée du menu 🎲, si le paquet en écrit une (menu(state, ctx) : « Go : 2 parties vous attendent ») ; vide sinon
+    // L'entrée du menu 🧩, si le paquet en écrit une (menu(state, ctx) : « Go : 2 parties vous attendent ») ; vide sinon
     QString menuText() const;
 
 private:

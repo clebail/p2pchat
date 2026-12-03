@@ -1,9 +1,15 @@
 {
     "id": "mines",
-    "name": "Démineur",
+    "name": {
+        "fr": "Démineur",
+        "en": "Minesweeper"
+    },
     "version": 1,
     "api": 1,
     "icon": "💣",
     "kind": "free",
-    "description": "Une grille quand vous voulez"
+    "description": {
+        "fr": "Une grille quand vous voulez",
+        "en": "A grid whenever you like"
+    }
 }

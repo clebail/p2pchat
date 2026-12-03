@@ -3,7 +3,10 @@
     "name": "Haze",
     "version": 1,
     "api": 1,
-    "icon": "🧩",
+    "icon": "🌀",
     "kind": "daily",
-    "description": "Le puzzle du jour"
+    "description": {
+        "fr": "Le puzzle du jour",
+        "en": "The daily puzzle"
+    }
 }

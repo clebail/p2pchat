@@ -109,7 +109,7 @@ PackageDialog::PackageDialog(PackageHost &host, const Apps::Package &package, QW
 
     m_loaded = m_script->load(package.source);
     if (!m_loaded) {
-        showHint(tr("Le jeu ne peut pas démarrer : %1").arg(m_script->error()));
+        showHint(tr("L'app ne peut pas démarrer : %1").arg(m_script->error()));
         return;
     }
     m_assets = package.assets;
@@ -141,7 +141,7 @@ bool PackageDialog::call(const QString &function, const QJsonArray &args, QJsonV
     const std::optional<QJsonValue> r = m_script->call(function, args);
     if (!r) {
         m_error = m_script->error();
-        showHint(tr("Le jeu ne répond pas : %1").arg(m_error));
+        showHint(tr("L'app ne répond pas : %1").arg(m_error));
         return false;
     }
     *result = *r;

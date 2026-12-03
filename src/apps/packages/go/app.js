@@ -1,4 +1,4 @@
-// Go entre membres d'une conversation (cf. GAME_PLATFORM.md) : défis, parties coup par coup, décompte, délai par coup,
+// Go entre membres d'une conversation (cf. APP_GUIDE.md) : défis, parties coup par coup, décompte, délai par coup,
 // tournois. Mêmes règles, à l'identique, que l'ancienne version écrite en C++ (go.cpp, gomatch.cpp, gotournament.cpp,
 // retirés depuis) : les deux reconstituaient les mêmes parties à partir des mêmes enregistrements, figés dans
 // tst_script, pour que toutes les versions de l'application s'accordent.
@@ -1029,8 +1029,8 @@ const Messages = {
         resumeMine: "⚫ Vous reprenez la partie de go : pas d'accord sur le décompte.",
         resume: "⚫ %1 reprend la partie de go : pas d'accord sur le décompte.",
         passes: "⚫ Partie de go entre %1 et %2 : deux passes de suite, place au décompte.",
-        organizeMine: "⚫ Vous organisez le tournoi de go « %1 » (%2) : les membres peuvent s'inscrire depuis 🎲.",
-        organize: "⚫ %1 organise le tournoi de go « %2 » (%3) : inscrivez-vous depuis 🎲.",
+        organizeMine: "⚫ Vous organisez le tournoi de go « %1 » (%2) : les membres peuvent s'inscrire depuis 🧩.",
+        organize: "⚫ %1 organise le tournoi de go « %2 » (%3) : inscrivez-vous depuis 🧩.",
         start: "⚫ Le tournoi de go « %1 » commence : %2 joueurs, %3 parties, toutes en même temps.",
         cancel: "⚫ Le tournoi de go « %1 » est annulé.",
         wonMine: ["⚫ Tournoi de go « %1 » fini : vous le gagnez, avec %n victoire(s) !"],
@@ -1061,8 +1061,8 @@ const Messages = {
         resumeMine: "⚫ You resume the go game: no agreement on the count.",
         resume: "⚫ %1 resumes the go game: no agreement on the count.",
         passes: "⚫ Go game between %1 and %2: two passes in a row, time to count.",
-        organizeMine: "⚫ You are organizing the go tournament “%1” (%2): members can sign up from 🎲.",
-        organize: "⚫ %1 is organizing the go tournament “%2” (%3): sign up from 🎲.",
+        organizeMine: "⚫ You are organizing the go tournament “%1” (%2): members can sign up from 🧩.",
+        organize: "⚫ %1 is organizing the go tournament “%2” (%3): sign up from 🧩.",
         start: "⚫ The go tournament “%1” begins: %2 players, %3 games, all at the same time.",
         cancel: "⚫ The go tournament “%1” is cancelled.",
         wonMine: ["⚫ Go tournament “%1” is over: you win it, with %n win!",
@@ -1205,7 +1205,7 @@ function announce(state, event, ctx) {
     return out;
 }
 
-// ---- Interface (cf. GAME_PLATFORM.md, « Pages ») : à gauche les tournois et les parties, à droite celle qu'on
+// ---- Interface (cf. APP_GUIDE.md, « free and match apps ») : à gauche les tournois et les parties, à droite celle qu'on
 // regarde (goban, état, boutons) ou le tournoi (classement, parties, inscriptions). Vue (locale à la fenêtre) :
 // {current: "m:<partie>" | "t:<tournoi>", marked: {signature, dead}, cursor, cursorShown}
 
@@ -1759,7 +1759,7 @@ const app = {
     },
     action: action,
     announce: announce,
-    // L'entrée du menu 🎲 : les parties où c'est à nous (coup à jouer, défi reçu) ; null : nom et description
+    // L'entrée du menu 🧩 : les parties où c'est à nous (coup à jouer, défi reçu) ; null : nom et description
     menu(state, ctx) {
         const waiting = state.matches.filter(function (m) {
             return m.toMove === ctx.me || (m.status === "proposed" && m.opponent === ctx.me);

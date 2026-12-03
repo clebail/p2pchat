@@ -2150,6 +2150,62 @@ private slots:
         QTRY_COMPARE(synced, 6);
     }
 
+    // Deux inventaires à partir de la version 20 (cf. History::SplitVersion) : « inv » pour les messages,
+    // « inv-game » pour les enregistrements des apps ; avec une version 19, l'inventaire unique d'avant
+    void appRecordsHaveTheirOwnInventory()
+    {
+        mesh();
+        Peer &a = peer('a');
+        const QString message = Protocol::Message::id(a.node->sendMessage("un message"));
+        const QString record = Protocol::Message::id(a.node->sendGameRecord("haze", "2026-12-01", "result", "1;0"));
+        QVERIFY(!message.isEmpty() && !record.isEmpty());
+
+        for (const int version : {Protocol::Version, History::SplitVersion - 1}) {
+            const bool split = version >= History::SplitVersion;
+            const QString xOnion = QString(56, split ? QLatin1Char('x') : QLatin1Char('y')) + ".onion";
+            auto *s = new QTcpSocket;
+            s->setProxy(QNetworkProxy::NoProxy);
+            s->connectToHost(QHostAddress::LocalHost, a.node->port());
+            PeerConnection x(s, true, a.store->secret(), "X", xOnion, Ed25519::generateSeed());
+            x.setAdvertisedVersion(version);
+            QHash<QString, QStringList> inventories; // type -> identifiants annoncés par A
+            QStringList synced;
+            connect(&x, &PeerConnection::received, this, [&](const QJsonObject &o) {
+                const QString t = o.value("t").toString();
+                if (t.startsWith("inv"))
+                    for (const QJsonValue &id : o.value("ids").toArray())
+                        inventories[t] << id.toString();
+                if (t == "sync")
+                    for (const QJsonValue &m : o.value("m").toArray())
+                        synced << Protocol::Message::id(m.toObject());
+            });
+            QTRY_VERIFY(x.isReady() && a.node->isConnected(xOnion));
+            QTRY_VERIFY(inventories.contains("inv"));
+            QTest::qWait(100);
+            if (split) {
+                QVERIFY(inventories.value("inv").contains(message));
+                QVERIFY(!inventories.value("inv").contains(record));
+                QCOMPARE(inventories.value("inv-game"), QStringList{record});
+            } else {
+                QVERIFY(inventories.value("inv").contains(message));
+                QVERIFY(inventories.value("inv").contains(record));
+                QVERIFY(!inventories.contains("inv-game"));
+            }
+
+            // Ce que X n'a pas : seulement la partie de l'inventaire reçu
+            x.send({{"t", "inv"}, {"ids", QJsonArray()}});
+            QTRY_VERIFY(synced.contains(message));
+            QTest::qWait(150);
+            QCOMPARE(synced.contains(record), !split);
+            if (split) {
+                x.send({{"t", "inv-game"}, {"ids", QJsonArray()}});
+                QTRY_VERIFY(synced.contains(record));
+                QTest::qWait(150);
+                QCOMPARE(synced.count(message), 1); // pas renvoyé
+            }
+        }
+    }
+
     void cannotSendWithoutNetworkOrGroup()
     {
         Peer &a = peer('a');

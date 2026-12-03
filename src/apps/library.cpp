@@ -28,7 +28,7 @@ void Library::load()
             continue;
         const std::optional<Package> p = Package::fromArchive(f.readAll());
         // Rangé sous son identifiant : un fichier renommé ou remplacé sur le disque n'est pas repris
-        if (p && name == p->id + QStringLiteral(".p2papp") && !Package::builtInIds().contains(p->id))
+        if (p && name == p->id + QStringLiteral(".p2papp") && !Package::reservedIds().contains(p->id))
             m_packages << *p;
     }
     std::sort(m_packages.begin(), m_packages.end(), [](const Package &a, const Package &b) {
@@ -50,7 +50,7 @@ std::optional<Package> Library::check(const QByteArray &archive, QString *error,
     std::optional<Package> p = Package::fromArchive(archive, error);
     if (!p)
         return std::nullopt;
-    if (Package::builtInIds().contains(p->id)) {
+    if (Package::reservedIds().contains(p->id)) {
         if (error)
             *error = tr("une application intégrée à P2P Chat porte déjà cet identifiant (« %1 »)").arg(p->id);
         return std::nullopt;

@@ -15,7 +15,7 @@ namespace Apps {
 class Script;
 }
 
-// La fenêtre d'un jeu du jour en paquet (cf. GAME_PLATFORM.md ; dailydialog.h pour le chrono, les résultats et la
+// La fenêtre d'un jeu du jour en paquet (cf. APP_GUIDE.md, « daily apps » ; dailydialog.h pour le chrono, les résultats et la
 // série) : le paquet dessine (AppView) et répond aux entrées ; cette fenêtre garde sa vue et la partie en cours, et
 // publie le résultat. Rien de propre à un jeu : tout vient du paquet (celui des règles de la conversation).
 // Contrat : start(données, partie gardée, ctx) -> vue ; played(données, contenu publié, ctx) -> vue ;

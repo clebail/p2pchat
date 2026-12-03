@@ -58,7 +58,7 @@ ScriptDailyDialog::ScriptDailyDialog(Conversation &conversation, const QString &
     resize(420, 700);
     m_loaded = package && m_script->load(package->source);
     if (!m_loaded) {
-        showHint(tr("Le jeu ne peut pas démarrer : %1").arg(package ? m_script->error() : tr("paquet introuvable")),
+        showHint(tr("L'app ne peut pas démarrer : %1").arg(package ? m_script->error() : tr("paquet introuvable")),
                  true);
         return;
     }
@@ -120,7 +120,7 @@ bool ScriptDailyDialog::call(const QString &function, const QJsonArray &args, QJ
         return false;
     const std::optional<QJsonValue> r = m_script->call(function, args);
     if (!r) {
-        const_cast<ScriptDailyDialog *>(this)->showHint(tr("Le jeu ne répond pas : %1").arg(m_script->error()), true);
+        const_cast<ScriptDailyDialog *>(this)->showHint(tr("L'app ne répond pas : %1").arg(m_script->error()), true);
         return false;
     }
     *result = *r;

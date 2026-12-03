@@ -3,6 +3,7 @@
 #include "composer.h"
 #include "filestore.h"
 #include "appinstall.h"
+#include "appsharing.h"
 #include "groupnode.h"
 #include "library.h"
 #include "mainwindow.h"
@@ -16,6 +17,7 @@
 #include <QFileDialog>
 #include <QFileIconProvider>
 #include <QFileInfo>
+#include <QPushButton>
 #include <QLabel>
 #include <QMessageBox>
 #include <QMimeData>
@@ -286,23 +288,125 @@ void MainWindow::installAppFromFile()
     installApp(f.read(Apps::Package::MaxBytes * 2));
 }
 
-void MainWindow::shareApp(const QString &id)
+QString MainWindow::appFile(const QString &id)
 {
     // Joint comme n'importe quel fichier (transfert vérifié par morceaux, depuis plusieurs membres), depuis une copie
     // dans notre dossier privé
     const QByteArray archive = m_library->archive(id);
     const QString dir = openedFilesDir() + QStringLiteral("/shared-apps");
-    if (archive.isEmpty() || !makePrivateDir(openedFilesDir()) || !makePrivateDir(dir)) {
-        QMessageBox::warning(this, tr("Partager une application"), tr("Impossible de préparer le fichier de l'application."));
-        return;
-    }
+    if (archive.isEmpty() || !makePrivateDir(openedFilesDir()) || !makePrivateDir(dir))
+        return {};
     QFile f(dir + QLatin1Char('/') + id + QStringLiteral(".p2papp"));
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(archive) != archive.size()) {
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(archive) != archive.size())
+        return {};
+    return f.fileName();
+}
+
+void MainWindow::shareApp(const QString &id)
+{
+    const QString path = appFile(id);
+    if (path.isEmpty()) {
         QMessageBox::warning(this, tr("Partager une application"), tr("Impossible de préparer le fichier de l'application."));
         return;
     }
-    f.close();
-    attachPath(f.fileName());
+    attachPath(path);
+}
+
+QByteArray MainWindow::receivedFile(GroupNode &node, const QString &fileId)
+{
+    const auto info = node.files().info(fileId);
+    if (!info || !node.files().has(fileId))
+        return {};
+    QByteArray bytes;
+    for (int i = 0; i < info->chunkCount() && bytes.size() <= Apps::Package::MaxBytes * 2; ++i)
+        bytes += node.files().readChunk(fileId, i);
+    return bytes;
+}
+
+// Une demande d'app à laquelle nous savons répondre (cf. appsharing.h) : son fichier, joint à la conversation sans
+// rien demander (elle y est déjà utilisée)
+AppSharing::File MainWindow::appToShare(const QString &app)
+{
+    const std::optional<Apps::Package> p = m_library->find(app);
+    if (!p)
+        return {};
+    return {appFile(app), tr("%1 %2, demandée dans la conversation").arg(p->icon, p->name).trimmed()};
+}
+
+// Le bandeau des apps que d'autres utilisent et que nous n'avons pas : la plus récente, et ce qu'on peut en faire
+void MainWindow::updateAppBar()
+{
+    const QList<AppSharing::Missing> missing = m_shown ? m_shown->appSharing().missing() : QList<AppSharing::Missing>();
+    m_appBar->setVisible(!missing.isEmpty());
+    if (missing.isEmpty())
+        return;
+    const AppSharing::Missing &m = missing.first();
+    QHash<QString, QString> names;
+    for (const auto &[player, nick] : m_shown->otherPlayers())
+        names.insert(player, nick);
+    const QString who = m.players.isEmpty() ? tr("Un membre") : names.value(m.players.first(), tr("Un membre"));
+    const int others = int(m.players.size()) - 1;
+    QString name = QStringLiteral("« %1 »").arg(m.app);
+    const QByteArray archive = m.fileId.isEmpty() ? QByteArray() : receivedFile(m_shown->node(), m.fileId);
+    if (!archive.isEmpty())
+        if (const std::optional<Apps::Package> p = Apps::Package::fromArchive(archive))
+            name = p->icon.isEmpty() ? p->name : p->icon + QLatin1Char(' ') + p->name;
+    m_appBar->setProperty("app", m.app);
+    m_appBar->setProperty("version", m.version);
+    m_appButton->setVisible(true);
+    m_appButton->setEnabled(true);
+    if (!archive.isEmpty()) {
+        m_appLabel->setText(tr("📦 %1 est arrivée : installez-la pour l'utiliser avec les autres membres.").arg(name));
+        m_appButton->setText(tr("Installer…"));
+    } else if (!m.fileId.isEmpty()) {
+        m_appLabel->setText(tr("📦 %1 arrive : un membre l'a jointe à la conversation.").arg(name));
+        m_appButton->setText(tr("Téléchargement…"));
+        m_appButton->setEnabled(false);
+    } else if (m.requested) {
+        m_appLabel->setText(tr("📦 %1 demandée : un membre qui l'a la joindra à la conversation dès qu'il sera en ligne.")
+                                .arg(name));
+        m_appButton->setVisible(false);
+    } else {
+        // Pas de %n : le français s'affiche tel qu'écrit ici, « (s) » compris
+        m_appLabel->setText(others > 1 ? tr("📦 %1 et %2 autres membres utilisent %3, une app que vous n'avez pas.")
+                                             .arg(who)
+                                             .arg(others)
+                                             .arg(name)
+                            : others == 1 ? tr("📦 %1 et un autre membre utilisent %2, une app que vous n'avez pas.")
+                                                .arg(who, name)
+                                          : tr("📦 %1 utilise %2, une app que vous n'avez pas.").arg(who, name));
+        m_appButton->setText(tr("Demander l'app"));
+    }
+}
+
+void MainWindow::appBarClicked()
+{
+    if (!m_shown)
+        return;
+    const QString app = m_appBar->property("app").toString(), version = m_appBar->property("version").toString();
+    const QString fileId = m_shown->appSharing().offeredFile(app, version);
+    const QByteArray archive = fileId.isEmpty() ? QByteArray() : receivedFile(m_shown->node(), fileId);
+    if (!archive.isEmpty())
+        installApp(archive); // fenêtre habituelle : auteur, empreinte, bac à sable
+    else if (!m_shown->appSharing().request(app, version))
+        QMessageBox::information(this, tr("Demander l'app"), tr("Pas de réseau pour l'instant : réessayez plus tard."));
+    updateAppBar();
+}
+
+void MainWindow::dismissApp()
+{
+    if (m_shown)
+        m_shown->appSharing().dismiss(m_appBar->property("app").toString(), m_appBar->property("version").toString());
+    updateAppBar();
+}
+
+// Une offre pour une app que nous avons demandée : son fichier téléchargé sans attendre (même au-delà de la taille
+// téléchargée d'office)
+void MainWindow::fetchOfferedApps(Conversation *c)
+{
+    for (const AppSharing::Missing &m : c->appSharing().missing())
+        if (m.requested && !m.fileId.isEmpty() && !c->node().files().has(m.fileId))
+            c->node().download(m.fileId); // rien tant que son message n'est pas arrivé ; déjà en cours : rien
 }
 
 void MainWindow::showInstalledApps()

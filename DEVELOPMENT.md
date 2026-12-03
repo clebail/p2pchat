@@ -80,7 +80,12 @@ linguist translations/p2pchat_en.ts                # translate the new strings
 
 ## 🧪 Tests
 
-Qt Test (the `testlib` module, part of `qtbase`): one executable per `tests/tst_*/` folder.
+Qt Test (the `testlib` module, part of `qtbase`): one executable per `tests/tst_*/` folder. The sources of
+`src/core.pri` and `src/ui.pri` are compiled once, into a static library (`tests/p2plib`), and every test links to it
+(`tests/tests.pri`; `P2P_USES = ui` for the UI components, `app` for the main window, compiled in the test). The
+application itself does not use that library. One consequence: a test must not build a global variable from a global
+of the library (`Mentions::Everyone`…), since the order in which globals of different files are initialized is not
+guaranteed; build it on first use instead.
 
 ```bash
 mkdir build-tests && cd build-tests && qmake ../tests/tests.pro && make -j && make check
@@ -187,8 +192,9 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `dailydialog.*` | Dialog shared by daily games: chrono, results, group streak, publishing (or waiting for the network) |
 | `scriptdailydialog.*` | The dialog of every daily game, with nothing of its own: the package of the conversation's rules (built-in or installed) draws (`AppView`), answers the inputs (`input`), writes its rules, its buttons beside the chrono (`buttons`, Haze's Restart), its score (`score`, Lettro's `4/6 · 1:42`) and what is shown at the end (`ended`, Lettro's word); the Hunspell dictionary its manifest asks for (`"dictionary": "fr"`, `ctx.isWord`, accents ignored); the view and the unfinished game are kept, the result is published |
 | `packagedialog.*` | The dialog of a multiplayer packaged game: the package describes a page (a sidebar of items with groups and buttons; a main panel of text, scene, buttons, table and list blocks), the app renders it with its own widgets and sends back the events (selection, clicks, keys, forms shown as modal dialogs, a minute tick or a faster one asked by the page, the result of an action, text kept on this device); only the scene is redrawn when nothing else changed; actions go through a `PackageHost` (the conversation, or a fake in tests); a remark of the host under the page (`PackageHost::notice`); the go dialog of the app (`Conversation::goHost`) |
-| `packageapp.*` | A game written entirely as a package, played whenever you want or between members (`"kind": "free"`: the minesweeper, Cocoban; `"match"`: the go): its host in a conversation (`Conversation::packageGame`), state rebuilt once per change of its table, actions checked by the package then published, announcements, `ctx.round` (a new round bound to this device) and the game in progress kept on this device (`ctx.progress`, `save`); one entry each in the 🎲 menu (written by the package if it has `menu`: “Go: 2 games are waiting for you”), opened in a `PackageDialog`; also the installed games (`Conversation::setInstalledGames`, `free` and `match` kinds), whose records cite the first 16 digits of their fingerprint (records of another version set aside and counted: `ctx.otherVersions`, `notice`) |
-| `appinstall.*` | Installing a received game (`AppInstallDialog`: what it is, its author if they are a member of the conversation (`Conversation::personName`) or a warning, its fingerprint, its size, the version it replaces, the sandbox; plain text only) and the installed games (`InstalledAppsDialog`: install from a file, share in the conversation, uninstall), from 🎲 → *Installed games…* |
+| `packageapp.*` | A game written entirely as a package, played whenever you want or between members (`"kind": "free"`: the minesweeper, Cocoban; `"match"`: the go): its host in a conversation (`Conversation::packageApp`), state rebuilt once per change of its table, actions checked by the package then published, announcements, `ctx.round` (a new round bound to this device) and the game in progress kept on this device (`ctx.progress`, `save`); one entry each in the 🧩 menu (written by the package if it has `menu`: “Go: 2 games are waiting for you”), opened in a `PackageDialog`; also the installed games (`Conversation::setInstalledApps`, `free` and `match` kinds), whose records cite the first 16 digits of their fingerprint (records of another version set aside and counted: `ctx.otherVersions`, `notice`) |
+| `appinstall.*` | Installing a received app (`AppInstallDialog`: what it is, its author if they are a member of the conversation (`Conversation::personName`) or a warning, its fingerprint, its size, the version it replaces, the sandbox; plain text only) and the installed apps (`InstalledAppsDialog`: install from a file, share in the conversation, uninstall), from 🧩 → *Installed apps…* |
+| `appsharing.*` | Getting an app others use (`AppSharing`): the apps whose records cite a version we do not have (`missing`, the most recent first, without those dismissed), requests and offers as records of the platform (reserved id `apps`), the automatic answer of a member who has that version (random delay, once: the file attached, then the offer citing its id); the bar above the input is in `MainWindow` |
 | `appview.*` | The drawing of a packaged game: a JSON scene (rectangles, circles with an optional radial gradient, lines, polylines, texts at their real pixel size, PNG images from the package's assets or parts of them for sprite sheets, size-capped and decoded once; named colours from the app's palette; opacity, dashes, items drawn only under the pointer) scaled without distortion, clickable items, items crossed with the button held, right clicks, keys; plain text only, oversized scenes refused |
 | `chatmodel.*` | Conversation content: messages, system and presence lines, quotes, reactions, search |
 | `chatdelegate.*` | Drawing the bubbles (quote, image, text, reactions) and their clickable parts |
@@ -210,7 +216,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `person.*` | Linked devices: device certificate, signed by the person and by the device; revocation |
 | `devicelink.*` | Linking a device: one-time code, handing over the person, profile and conversations |
 | `devicesync.*` | Sync between linked devices: profile, conversations joined and left, read messages, notification settings, drafts |
-| `history.*` | Local history, inventory and sync batches |
+| `history.*` | Local history, inventories (messages, app records) and sync batches |
 | `conversations.*` | Conversation list, their folders, migration from the old layout (single group) |
 
 **`src/network/`**: network
@@ -256,7 +262,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 |---|---|
 | `filestore.*` | Attached files: splitting into pieces, hashes, storage (sealed piece by piece when the vault is open; older plain files sealed in the background), resuming, 30-day cleanup |
 
-**`src/apps/`**: the app platform, games first (cf. `GAME_PLATFORM.md`); not to be confused with `src/app/`, the
+**`src/apps/`**: the app platform (cf. `APP_PLATFORM.md`); not to be confused with `src/app/`, the
 application itself (start-up, main window)
 
 | File | Role |
@@ -265,10 +271,10 @@ application itself (start-up, main window)
 | `appevent.*` | What a game sees of its records (`Apps::Event`: id, round, kind, payload, author, player); round ids bound to the device that creates them (`roundId`, `createdBy`) |
 | `apptable.*` | The table of a game in a conversation (`Apps::Table`): its events (rebuilt once per change: new record, history cleared, devices linked), round ids for this device, publishing, local state kept on this device |
 | `script.*` | The games' JavaScript engine (`Apps::Script`): a bare `QJSEngine` with no capability, made deterministic (no `Date`, no `Math.random` nor platform-dependent `Math`, no locale functions, a stable merge sort identical in Qt 5 and 6), each call interrupted past its time budget by a watchdog thread, JSON in and out, a frozen `ctx` (`hash`, `asset`, `isWord` for input only) |
-| `package.*` | Game packages (`manifest.json`, `app.js`, `assets/`, 64 files and 2 MB at most); built-in ones in the resources (`packages/`, `":/apps/<id>"`); `.p2papp` files (JSON, files in base64): fingerprint of the content (SHA-256, sorted, length-prefixed), signed by the author's person key, checked before reading (`pack`, `fromArchive`) |
+| `package.*` | App packages (`manifest.json`, `app.js`, `assets/`, 64 files and 2 MB at most; name and description as a text or a text per language, read in the interface's language: `localized`); built-in ones in the resources (`packages/`, `":/apps/<id>"`); `.p2papp` files (JSON, files in base64): fingerprint of the content (SHA-256, sorted, length-prefixed), signed by the author's person key, checked before reading (`pack`, `fromArchive`) |
 | `library.*` | The games installed on this device (`Apps::Library`): one `.p2papp` per app in `<data>/apps`, named after its identifier, checked again when loaded (damaged, modified or renamed files ignored), one version per game, built-in identifiers refused; install (atomic write), uninstall, the archive to share again |
 | `scriptrules.*` | A daily game written as a package (`day`, `check`), behind the `Daily::Rules` interface: day data computed in a worker's own engine; the daily games' rules in the app; `day` has a longer time budget (Haze's grid); other functions of the package for the conversation (`call`: `announce`, the line of a result) |
-| `packages/go/` | Go as a package: rules, record payloads, matches (challenge, accept, decline, moves citing the previous one: the longest legal line wins, ties broken by smallest id; resign, counting with dead stones, time per move and claims) and tournaments (round robin) rebuilt from the events as the former C++ did (pinned by `tst_script` on 300 logs; superko on whole positions); `action` checks and writes what a player asks for, `announce` writes the conversation's lines (French and English, names given by the app), `menu` its 🎲 entry when games are waiting; its dialog (`start`, `page`, `input`): matches and tournaments on the left, the board as a scene (ghost stone on legal points, keyboard cursor, dead stones marked at counting, areas), status and buttons, the tournament standings and games, the challenge and tournament forms |
+| `packages/go/` | Go as a package: rules, record payloads, matches (challenge, accept, decline, moves citing the previous one: the longest legal line wins, ties broken by smallest id; resign, counting with dead stones, time per move and claims) and tournaments (round robin) rebuilt from the events as the former C++ did (pinned by `tst_script` on 300 logs; superko on whole positions); `action` checks and writes what a player asks for, `announce` writes the conversation's lines (French and English, names given by the app), `menu` its 🧩 entry when games are waiting; its dialog (`start`, `page`, `input`): matches and tournaments on the left, the board as a scene (ghost stone on legal points, keyboard cursor, dead stones marked at counting, areas), status and buttons, the tournament standings and games, the challenge and tournament forms |
 | `packages/mines/` | Minesweeper, a package only (no C++ version): mines from xoshiro128** seeded with SHA-256(round, level, first cell), results replayed to be checked (`<level>;<ms>;<cells>`), rankings per level, announcements; its dialog: levels to play and rankings on the left, the grid as a scene (flags on right click, chording, keyboard cursor, chrono ticking every second) |
 | `packages/cocoban/` | Cocoban, the box-pushing puzzle, a package only (no C++ version): the levels of sokojs in `assets/levels.txt` (fingerprint pinned), drawn with the sokojs sprites (`assets/sprites.png`), results in LURD notation with runs shortened, replayed to be checked, ranking by pushes then moves then time, announcements; its dialog: levels on the left, the board as a scene (small levels centred), arrows, walking to a clicked cell (breadth-first search), pushing a clicked box, undo, restart, ranking |
 | `packages/haze/` | Haze, the daily puzzle, a package only: grid drawn from the UTC date and the conversation (SplitMix64 without `BigInt`), unique solution (solver on typed arrays), path check; its interface (path drawn with the mouse, dragged, or with the arrows; Restart), rules and announcements in French and English |
@@ -301,7 +307,7 @@ application itself (start-up, main window)
 | `src/ui.pri` | Conversation components, shared by the application and the UI tests |
 | `resources/` | Icon (`icons/`: `p2pchat.svg` source, `.icns` macOS, `.ico` Windows, `.png`), Linux menu entry (`p2pchat.desktop`), Qt resources |
 | `translations/` | English translation (see [Translations](#-translations)) |
-| `tests/` | Unit tests (Qt Test) |
+| `tests/` | Unit tests (Qt Test); `p2plib/`, the core and UI components compiled once for all of them |
 
 Where the configuration and data live at runtime is described in the
 [README](README.md#-where-your-data-lives).

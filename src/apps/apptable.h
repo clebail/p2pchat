@@ -10,7 +10,7 @@ class QJsonObject;
 
 namespace Apps {
 
-// La table d'un jeu dans une conversation (cf. GAME_PLATFORM.md, couche 2) : ce que le jeu voit de ses
+// La table d'un jeu dans une conversation (cf. APP_PLATFORM.md, « Three layers ») : ce que le jeu voit de ses
 // enregistrements, et tout ce qu'il ne doit pas refaire lui-même.
 //   - événements : ses enregistrements authentiques (cf. gamerecord.h), l'auteur ramené à son joueur ; la liste est
 //     refaite une fois par changement (nouvel enregistrement, historique effacé, postes liés ou déliés), pas à

@@ -62,6 +62,24 @@ void MainWindow::buildUi()
     m_pages->addWidget(m_home); // puis une vue par conversation (openConversation)
     layout->addWidget(m_pages, 1);
 
+    // Bandeau d'une app que d'autres membres utilisent et que nous n'avons pas (cf. appsharing.h) ; ✕ : l'ignorer
+    auto *appRow = new QWidget;
+    auto *appLayout = new QHBoxLayout(appRow);
+    appLayout->setContentsMargins(0, 0, 0, 0);
+    m_appLabel = new QLabel(appRow);
+    m_appLabel->setObjectName("replyLabel");
+    m_appLabel->setTextFormat(Qt::PlainText); // un identifiant, un nom : venus d'autres membres
+    m_appLabel->setWordWrap(true);
+    m_appButton = new QPushButton(appRow);
+    m_appButton->setObjectName("appButton");
+    m_appButton->setAutoDefault(false);
+    appLayout->addWidget(m_appLabel, 1);
+    appLayout->addWidget(m_appButton);
+    connect(m_appButton, &QPushButton::clicked, this, &MainWindow::appBarClicked);
+    m_appBar = buildClosableBar(central, {appRow}, tr("Ne plus la proposer"), &MainWindow::dismissApp);
+    m_appBar->setObjectName("appBar");
+    layout->addWidget(m_appBar);
+
     // Bandeau « Réponse à … » (réponse avec citation en cours d'écriture)
     m_replyLabel = new QLabel;
     m_replyLabel->setObjectName("replyLabel");
@@ -124,15 +142,15 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
     top->addLayout(titles, 1);
 
     // Jeux du jour : ✔ devant ceux déjà joués aujourd'hui
-    m_gamesButton = new QToolButton(topBar);
-    m_gamesButton->setObjectName("menuButton");
-    m_gamesButton->setIcon(ChatStyle::emojiIcon(QStringLiteral("🎲")));
-    m_gamesButton->setIconSize(QSize(26, 26));
-    m_gamesButton->setFixedSize(40, 40);
-    m_gamesButton->setCursor(Qt::PointingHandCursor);
-    m_gamesButton->setToolTip(tr("Jeux"));
-    m_gamesButton->setPopupMode(QToolButton::InstantPopup);
-    auto *games = new QMenu(m_gamesButton);
+    m_appsButton = new QToolButton(topBar);
+    m_appsButton->setObjectName("menuButton");
+    m_appsButton->setIcon(ChatStyle::emojiIcon(QStringLiteral("🧩")));
+    m_appsButton->setIconSize(QSize(26, 26));
+    m_appsButton->setFixedSize(40, 40);
+    m_appsButton->setCursor(Qt::PointingHandCursor);
+    m_appsButton->setToolTip(tr("Jeux et apps"));
+    m_appsButton->setPopupMode(QToolButton::InstantPopup);
+    auto *games = new QMenu(m_appsButton);
     // Une ligne par jeu : bouton plat à grande icône (les styles, Breeze en tête, imposent aux icônes d'un menu leur
     // petite taille). Clic ou Entrée : l'action, menu refermé.
     auto addGame = [games](const QString &emoji, auto &&open, QAction *before = nullptr) {
@@ -209,8 +227,8 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
         for (const auto &[id, row] : hostedRows)
             row->setText(hostedText(*Apps::Package::builtIn(id)));
     });
-    m_gamesButton->setMenu(games);
-    top->addWidget(m_gamesButton, 0, Qt::AlignTop);
+    m_appsButton->setMenu(games);
+    top->addWidget(m_appsButton, 0, Qt::AlignTop);
 
     auto *menuButton = new QToolButton(topBar);
     menuButton->setObjectName("menuButton");

@@ -1,6 +1,8 @@
 # Tests unitaires : qmake ../tests/tests.pro && make && make check
 TEMPLATE = subdirs
-SUBDIRS += \
+# p2plib : le cœur et l'interface, compilés une fois pour tous les tests (cf. tests.pri)
+SUBDIRS += p2plib
+TESTS = \
     tst_attachment \
     tst_avatar \
     tst_composer \
@@ -36,4 +38,6 @@ SUBDIRS += \
     tst_terminalsharing
 
 # Console partagée de bout en bout (vrai shell, faux terminal) : Linux
-linux: SUBDIRS += tst_terminalsession
+linux: TESTS += tst_terminalsession
+SUBDIRS += $$TESTS
+for(test, TESTS): $${test}.depends = p2plib

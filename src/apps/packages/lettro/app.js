@@ -1,4 +1,4 @@
-// Lettro, le mot du jour : un mot de 5 lettres à trouver en 6 essais au plus (cf. GAME_PLATFORM.md).
+// Lettro, le mot du jour : un mot de 5 lettres à trouver en 6 essais au plus (cf. APP_GUIDE.md).
 // Mêmes règles, à l'identique, que l'ancienne version écrite en C++ (lettro.cpp, retiré depuis) : les deux tiraient
 // le même mot et acceptaient les mêmes résultats, figés dans tst_script, pour que toutes les versions de
 // l'application s'accordent.
@@ -115,7 +115,7 @@ function parseMs(text) {
     return /^-?\d{1,18}$/.test(text) ? Number(text) : null;
 }
 
-// ---- Interface (cf. GAME_PLATFORM.md, « La scène ») : la grille des essais, et un clavier AZERTY dont les touches
+// ---- Interface (cf. APP_GUIDE.md, « Scenes ») : la grille des essais, et un clavier AZERTY dont les touches
 // prennent la couleur des lettres déjà essayées. Au clavier (accents ignorés) ou à la souris ; Entrée valide,
 // Retour arrière efface. Vue (locale, jamais publiée) : {guesses, current, readOnly}.
 

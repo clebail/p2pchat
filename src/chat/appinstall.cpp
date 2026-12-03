@@ -17,11 +17,11 @@ namespace {
 QString kindText(const QString &kind)
 {
     if (kind == QLatin1String("daily"))
-        return AppInstallDialog::tr("jeu du jour");
+        return AppInstallDialog::tr("une fois par jour");
     if (kind == QLatin1String("match"))
-        return AppInstallDialog::tr("parties entre membres");
+        return AppInstallDialog::tr("entre membres");
     if (kind == QLatin1String("free"))
-        return AppInstallDialog::tr("à jouer quand on veut");
+        return AppInstallDialog::tr("quand on veut");
     return kind;
 }
 
@@ -62,7 +62,7 @@ QString AppInstallDialog::describe(const Apps::Package &p, const QString &author
     lines << QString();
     lines << tr("Une application tourne dans un bac à sable : elle n'a accès ni au réseau, ni à vos fichiers, ni à vos "
                 "clés, et ne publie rien dans une conversation sans une action de votre part dans sa fenêtre. Elle est "
-                "installée pour toutes vos conversations, et se désinstalle depuis 🎲 → Applications installées.");
+                "installée pour toutes vos conversations, et se désinstalle depuis 🧩 → Applications installées.");
     return lines.join(QLatin1Char('\n'));
 }
 

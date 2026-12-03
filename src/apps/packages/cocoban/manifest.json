@@ -5,5 +5,8 @@
     "api": 1,
     "icon": "📦",
     "kind": "free",
-    "description": "Des caisses à pousser, niveau par niveau"
+    "description": {
+        "fr": "Des caisses à pousser, niveau par niveau",
+        "en": "Boxes to push, level by level"
+    }
 }

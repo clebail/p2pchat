@@ -125,6 +125,7 @@ public:
     QJsonObject sendGameRecord(const QString &game, const QString &round, const QString &kind, const QString &payload,
                                qint64 timestampMs = 0);
     QList<QJsonObject> gameRecords(const QString &game) const; // authentiques, dans l'ordre d'arrivée
+    const QList<QJsonObject> &gameRecords() const { return m_games; } // de tous les jeux
     quint64 gamesRevision() const { return m_gamesRevision; }  // change avec gameRecords (cache des jeux)
     // Un joueur est une personne (postes liés, cf. person.h) : sa clé de personne, sinon l'adresse du poste
     QString playerOf(const QString &onion) const;
@@ -273,7 +274,7 @@ private:
     void addMessage(const QJsonObject &msg, bool mine, Trust trust, bool save);
     void appendToHistoryFile(const QJsonObject &record, bool mine);
     qint64 syncCutoff() const;
-    QJsonObject inventoryMessage() const;
+    void sendInventories(const QList<PeerConnection *> &peers) const; // cf. History::SplitVersion
     // Envoie ceux qu'il n'a pas reçus de nous récemment sur cette connexion (cf. m_sentAt)
     void sendBatches(PeerConnection *c, const QList<QJsonObject> &messages);
     void receiveSync(PeerConnection *from, const QJsonArray &messages);

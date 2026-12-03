@@ -1,4 +1,4 @@
-// Démineur, à jouer quand on veut (cf. GAME_PLATFORM.md, paquets « free ») : découvrir toutes les cases sans mine.
+// Démineur, à jouer quand on veut (cf. APP_GUIDE.md, « free and match apps ») : découvrir toutes les cases sans mine.
 // Repris de github.com/clebail/mine ; n'existe qu'en paquet (pas de version C++).
 //
 // Une partie = une manche, tirée par ce poste (ctx.round, cf. Apps::roundId) quand on la commence. Les mines sont

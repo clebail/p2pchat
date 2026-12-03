@@ -34,8 +34,7 @@ GroupNode::GroupNode(GroupStore &group, const QString &historyPath, const Timing
     connect(&m_retryTimer, &QTimer::timeout, this, &GroupNode::connectToMembers);
     m_syncTimer.setInterval(m_timing.syncIntervalMs);
     connect(&m_syncTimer, &QTimer::timeout, this, [this] {
-        if (!m_active.isEmpty())
-            broadcast(inventoryMessage());
+        sendInventories(activePeers());
     });
     m_syncTimer.start();
 
@@ -663,7 +662,7 @@ void GroupNode::setActive(PeerConnection *c)
     promoteMyDevices();
     if (isNew)
         broadcast(membersMessage(), c);
-    c->send(inventoryMessage()); // après la liste des membres : les clés des auteurs sont connues
+    sendInventories({c}); // après la liste des membres : les clés des auteurs sont connues
     if (c->peerVersion() >= Protocol::FilesVersion) {
         QStringList ids = m_files->complete();
         ids += m_downloads.keys(); // en cours : il peut déjà profiter des morceaux reçus
@@ -762,9 +761,33 @@ qint64 GroupNode::syncCutoff() const
     return History::syncCutoff(now(), m_group.clearedBefore());
 }
 
-QJsonObject GroupNode::inventoryMessage() const
+namespace {
+
+bool isMessagePart(const QJsonObject &msg)
 {
-    return {{"t", "inv"}, {"ids", History::inventory(m_store, syncCutoff())}};
+    return !Apps::isGame(msg);
+}
+
+} // namespace
+
+void GroupNode::sendInventories(const QList<PeerConnection *> &peers) const
+{
+    const qint64 cutoff = syncCutoff();
+    std::optional<QJsonArray> all, messages, records; // calculés pour le premier qui en a besoin
+    for (PeerConnection *p : peers) {
+        if (p->peerVersion() < History::SplitVersion) {
+            if (!all)
+                all = History::inventory(m_store, cutoff);
+            p->send({{"t", "inv"}, {"ids", *all}});
+            continue;
+        }
+        if (!messages) {
+            messages = History::inventory(m_store, cutoff, History::MaxInventory, &isMessagePart);
+            records = History::inventory(m_store, cutoff, History::MaxInventory, &Apps::isGame);
+        }
+        p->send({{"t", "inv"}, {"ids", *messages}});
+        p->send({{"t", "inv-game"}, {"ids", *records}});
+    }
 }
 
 void GroupNode::sendBatches(PeerConnection *c, const QList<QJsonObject> &messages)
@@ -853,8 +876,11 @@ void GroupNode::onReceived(PeerConnection *c, const QJsonObject &o)
         onMembers(c, o);
     } else if (type == "presence") {
         onPresence(c, o);
-    } else if (type == "inv") {
-        sendBatches(c, History::missing(m_store, o.value("ids").toArray()));
+    } else if (type == "inv") { // seulement les messages, à partir de la version 20 (cf. History::SplitVersion)
+        const bool split = c->peerVersion() >= History::SplitVersion;
+        sendBatches(c, History::missing(m_store, o.value("ids").toArray(), split ? &isMessagePart : nullptr));
+    } else if (type == "inv-game") {
+        sendBatches(c, History::missing(m_store, o.value("ids").toArray(), &Apps::isGame));
     } else if (type == "sync") {
         receiveSync(c, o.value("m").toArray());
     } else if (type == "react") {

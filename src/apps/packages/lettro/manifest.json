@@ -5,6 +5,9 @@
     "api": 1,
     "icon": "🔤",
     "kind": "daily",
-    "description": "Le mot du jour",
+    "description": {
+        "fr": "Le mot du jour",
+        "en": "The word of the day"
+    },
     "dictionary": "fr"
 }

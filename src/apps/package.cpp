@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QRegularExpression>
 
 namespace Apps {
@@ -65,10 +66,11 @@ std::optional<Package> Package::fromFiles(const QMap<QString, QByteArray> &files
     const QJsonObject m = doc.object();
     Package p;
     p.id = m.value(QStringLiteral("id")).toString();
-    p.name = m.value(QStringLiteral("name")).toString().left(60);
+    const QString ui = QLocale().name().section(QLatin1Char('_'), 0, 0); // « fr », « en »…
+    p.name = localized(m.value(QStringLiteral("name")), ui).left(60);
     p.icon = m.value(QStringLiteral("icon")).toString().left(8);
     p.kind = m.value(QStringLiteral("kind")).toString();
-    p.description = m.value(QStringLiteral("description")).toString().left(300);
+    p.description = localized(m.value(QStringLiteral("description")), ui).left(300);
     p.version = m.value(QStringLiteral("version")).toInt();
     p.api = m.value(QStringLiteral("api")).toInt();
     static const QRegularExpression language(QStringLiteral("^[a-z]{2,3}$"));
@@ -90,6 +92,25 @@ std::optional<Package> Package::fromFiles(const QMap<QString, QByteArray> &files
         if (it.key().startsWith(QLatin1String("assets/")))
             p.assets.insert(it.key().mid(7), it.value());
     return p;
+}
+
+QString Package::localized(const QJsonValue &value, const QString &language)
+{
+    if (!value.isObject())
+        return value.toString();
+    static const QRegularExpression code(QStringLiteral("^[a-z]{2,3}$"));
+    const QJsonObject texts = value.toObject();
+    auto usable = [&texts](const QString &key) {
+        return code.match(key).hasMatch() && !texts.value(key).toString().trimmed().isEmpty();
+    };
+    if (usable(language))
+        return texts.value(language).toString();
+    if (usable(QStringLiteral("en")))
+        return texts.value(QStringLiteral("en")).toString();
+    for (auto it = texts.begin(); it != texts.end(); ++it) // dans l'ordre des codes
+        if (usable(it.key()))
+            return it.value().toString();
+    return {};
 }
 
 QMap<QString, QByteArray> Package::filesOf(const QString &dir, QString *error)
@@ -132,6 +153,11 @@ QStringList Package::builtInIds()
     return QDir(QStringLiteral(":/apps")).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
 }
 
+QStringList Package::reservedIds()
+{
+    return builtInIds() << QString::fromLatin1(PlatformId);
+}
+
 QString Package::fingerprintOf(const QMap<QString, QByteArray> &files)
 {
     QList<QByteArray> parts{QByteArray(SignatureContext)};
@@ -169,7 +195,7 @@ std::optional<Package> Package::fromArchive(const QByteArray &archive, QString *
     QJsonParseError parse;
     const QJsonDocument doc = QJsonDocument::fromJson(archive, &parse);
     if (parse.error != QJsonParseError::NoError || !doc.isObject())
-        return fail(error, QStringLiteral("ce n'est pas un paquet de jeu"));
+        return fail(error, QStringLiteral("ce n'est pas un paquet d'app"));
     const QJsonObject o = doc.object();
     if (o.value(QStringLiteral("format")).toInt() != ArchiveFormat)
         return fail(error, QStringLiteral("format de paquet inconnu (version plus récente de l'application ?)"));

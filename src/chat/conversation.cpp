@@ -1,5 +1,6 @@
 #include "conversation.h"
 
+#include "appsharing.h"
 #include "attachment.h"
 #include "avatar.h"
 #include "filestore.h"
@@ -116,6 +117,8 @@ void Conversation::connectNode()
     GroupNode *n = m_node.get();
     connect(n, &GroupNode::messageAdded, this, &Conversation::appendMessage);
     connect(n, &GroupNode::messagesReceived, this, &Conversation::onMessagesReceived);
+    // Apps que d'autres utilisent et que nous n'avons pas : demandes et offres (cf. appsharing.h)
+    m_appSharing = std::make_unique<AppSharing>(*n, *m_store);
     // Jeux : une table chacun (cf. apptable.h)
     for (const QString &game : builtInDailyGames()) {
         auto t = std::make_unique<Apps::Table>(*n, *m_store, game);
@@ -461,10 +464,11 @@ bool Conversation::canHost(const Apps::Package &package)
 
 void Conversation::setInstalledApps(const QList<Apps::Package> &packages)
 {
+    m_appSharing->setInstalled(packages);
     QSet<QString> hosted, daily; // ce qui reste installé, par sorte
     for (const Apps::Package &p : packages) {
         // Les identifiants des jeux intégrés restent les leurs (Apps::Library les refuse déjà)
-        if (!canHost(p) || p.fingerprint.isEmpty() || Apps::Package::builtInIds().contains(p.id))
+        if (!canHost(p) || p.fingerprint.isEmpty() || Apps::Package::reservedIds().contains(p.id))
             continue;
         if (!m_tables.count(p.id)) {
             auto t = std::make_unique<Apps::Table>(*m_node, *m_store, p.id);

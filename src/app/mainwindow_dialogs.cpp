@@ -389,7 +389,7 @@ void MainWindow::openPackage(const QString &game)
     if (!host)
         return;
     if (!host->loaded()) {
-        QMessageBox::warning(this, host->package().name, tr("Ce jeu ne peut pas démarrer."));
+        QMessageBox::warning(this, host->package().name, tr("Cette app ne peut pas démarrer."));
         return;
     }
     PackageDialog dialog(*host, host->package(), this);

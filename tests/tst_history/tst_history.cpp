@@ -141,6 +141,25 @@ private slots:
         QVERIFY(History::inventory(store, 100).isEmpty());
     }
 
+    // Un inventaire par partie de l'historique (cf. History::SplitVersion) : chacun ses limites, et ce qui manque à
+    // l'autre se cherche dans la même partie
+    void inventoryAndMissingByPart()
+    {
+        QJsonObject record = msg("r", 40);
+        record["gm"] = "go"; // « t » n'est pas gardé (cf. History::stored)
+        const History::Store store = storeOf({msg("a", 10), msg("b", 30), record});
+        const History::Part records = [](const QJsonObject &m) { return m.contains("gm"); };
+        const History::Part messages = [](const QJsonObject &m) { return !m.contains("gm"); };
+        QCOMPARE(idsOf(History::inventory(store, 0)), QStringList({"r", "b", "a"}));
+        QCOMPARE(idsOf(History::inventory(store, 0, History::MaxInventory, messages)), QStringList({"b", "a"}));
+        QCOMPARE(idsOf(History::inventory(store, 0, 1, messages)), QStringList({"b"})); // pas évincé par r
+        QCOMPARE(idsOf(History::inventory(store, 0, History::MaxInventory, records)), QStringList({"r"}));
+        QCOMPARE(History::missing(store, QJsonArray{"a"}, messages).size(), 1); // b, pas r
+        QCOMPARE(History::missing(store, QJsonArray{"a"}, messages).first().value("id").toString(), QString("b"));
+        QCOMPARE(History::missing(store, {}, records).size(), 1);
+        QCOMPARE(History::missing(store, QJsonArray{"a"}).size(), 2);
+    }
+
     void missingMessages()
     {
         const History::Store store = storeOf({msg("a", 1), msg("b", 2), msg("c", 3)});

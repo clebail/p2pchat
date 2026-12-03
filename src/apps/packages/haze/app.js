@@ -1,4 +1,4 @@
-// Haze (« Hamilton maze »), le puzzle du jour (cf. GAME_PLATFORM.md) : une grille carrée, quelques cases numérotées
+// Haze (« Hamilton maze »), le puzzle du jour (cf. APP_GUIDE.md) : une grille carrée, quelques cases numérotées
 // 1, 2, … K, parfois des murs entre deux cases voisines. Il faut tracer un seul chemin, de case en case voisine, qui
 // passe une fois par chaque case, part du 1, touche les numéros dans l'ordre et finit sur le K.
 // Mêmes règles, à l'identique, que l'ancienne version écrite en C++ (haze.cpp, retiré depuis) : les deux tiraient
@@ -336,7 +336,7 @@ function decodeResult(payload) {
     return { ms: ms, path: path };
 }
 
-// ---- Interface (cf. GAME_PLATFORM.md, « La scène ») : on trace le chemin à la souris (de case voisine en case
+// ---- Interface (cf. APP_GUIDE.md, « Scenes ») : on trace le chemin à la souris (de case voisine en case
 // voisine, bouton enfoncé ; un clic sur le chemin le raccourcit, sur le 1 le recommence) ou aux flèches (Retour
 // arrière recule). Vue (locale) : {path, solved, readOnly}. Entrée {action: "restart"} : on efface le chemin.
 
@@ -498,10 +498,10 @@ const app = {
     },
     announce(score, ctx) {
         if (ctx.lang === "fr")
-            return score.me ? "🧩 Vous avez résolu le Haze du jour en " + score.time + "."
-                            : "🧩 " + score.name + " a résolu le Haze du jour en " + score.time + ".";
-        return score.me ? "🧩 You solved today's Haze in " + score.time + "."
-                        : "🧩 " + score.name + " solved today's Haze in " + score.time + ".";
+            return score.me ? "🌀 Vous avez résolu le Haze du jour en " + score.time + "."
+                            : "🌀 " + score.name + " a résolu le Haze du jour en " + score.time + ".";
+        return score.me ? "🌀 You solved today's Haze in " + score.time + "."
+                        : "🌀 " + score.name + " solved today's Haze in " + score.time + ".";
     },
 
     // Interface

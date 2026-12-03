@@ -5,6 +5,7 @@
 #include "scriptdailydialog.h"
 #include "scriptrules.h"
 #include "appinstall.h"
+#include "appsharing.h"
 #include "gamerecord.h"
 #include "appview.h"
 #include "library.h"
@@ -881,7 +882,7 @@ private slots:
         QVERIFY(other->state().value("results").toArray().isEmpty());
         QCOMPARE(other->otherVersions(), 1);
         QCOMPARE(other->context().value("otherVersions").toInt(), 1);
-        QVERIFY2(other->notice().startsWith("1 partie") && other->notice().contains("avec une autre version"), qPrintable(other->notice()));
+        QCOMPARE(other->notice(), QString("Une manche d'une autre version de cette app ne s'affiche pas ici."));
         {
             PackageDialog d(*other, other->package());
             QVERIFY(!d.findChild<QLabel *>("notice")->text().isEmpty());
@@ -953,6 +954,91 @@ private slots:
         QVERIFY(!b.conv->daily("lettro-bis"));
         QVERIFY(!b.conv->dailyGames().contains("lettro-bis"));
         QVERIFY(b.conv->daily(LettroGame));
+    }
+
+    // Une app que B n'a pas : A l'utilise, B la voit, la demande ; A répond tout seul (son fichier joint, puis l'offre
+    // qui le cite), une seule fois ; B la reçoit et l'installe. Ignorée : plus proposée. « apps » est réservé
+    void missingAppIsRequestedAndOffered()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        QMap<QString, QByteArray> files = Apps::Package::filesOf(":/apps/mines");
+        QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+        m.insert("id", "mines-plus");
+        m.insert("name", "Démineur plus");
+        files.insert("manifest.json", QJsonDocument(m).toJson());
+        const QByteArray archive = Apps::Package::pack(files, a.conv->store().personSeed());
+        const Apps::Package p = *Apps::Package::fromArchive(archive);
+        QTemporaryDir dir;
+        const QString path = dir.filePath("mines-plus.p2papp");
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(archive);
+        }
+        a.conv->setInstalledApps({p});
+        a.conv->appSharing().setAnswerDelay(0, 0);
+        a.conv->appSharing().setFileSource([&path](const QString &app) {
+            return app == "mines-plus" ? AppSharing::File{path, "💣 Démineur plus"} : AppSharing::File{};
+        });
+        QVERIFY(b.conv->appSharing().missing().isEmpty());
+
+        // A joue une partie : B voit l'app qui lui manque, et qui l'utilise
+        PackageApp *host = a.conv->packageApp("mines-plus");
+        const QString round = host->context().value("round").toString();
+        QString published;
+        for (int c = 0; c < 81 && published.isEmpty(); ++c)
+            if (c != 40)
+                published = host->act({{"type", "result"}, {"level", "beginner"}, {"round", round}, {"ms", 1000},
+                                       {"moves", QJsonArray{40, c}}});
+        QCOMPARE(published, round);
+        QTRY_COMPARE(b.conv->appSharing().missing().size(), 1);
+        AppSharing::Missing missing = b.conv->appSharing().missing().first();
+        QCOMPARE(missing.app, QString("mines-plus"));
+        QCOMPARE(missing.version, p.fingerprint.left(AppSharing::TagLength));
+        QCOMPARE(missing.players, QStringList({a.conv->node().ownPlayer()}));
+        QVERIFY(missing.fileId.isEmpty() && !missing.requested);
+        QVERIFY(a.conv->appSharing().missing().isEmpty()); // il l'a
+
+        // B la demande ; A répond : le fichier, puis l'offre qui le cite ; petit, il arrive tout seul
+        QVERIFY(b.conv->appSharing().request(missing.app, missing.version));
+        QVERIFY(b.conv->appSharing().missing().first().requested);
+        const QString fileId = QString::fromLatin1(QCryptographicHash::hash(archive, QCryptographicHash::Sha256).toHex());
+        QTRY_COMPARE(b.conv->appSharing().missing().first().fileId, fileId);
+        QTRY_VERIFY(b.conv->node().files().has(fileId));
+        QByteArray received;
+        for (int i = 0; i < b.conv->node().files().info(fileId)->chunkCount(); ++i)
+            received += b.conv->node().files().readChunk(fileId, i);
+        QCOMPARE(received, archive);
+        QTRY_VERIFY(lastMessage(*b.conv) && lastMessage(*b.conv)->text.contains("Démineur plus"));
+
+        // Une seule réponse : une nouvelle demande n'en fait pas d'autre
+        QVERIFY(b.conv->appSharing().request(missing.app, missing.version));
+        QTest::qWait(300);
+        auto offers = [&a] {
+            int n = 0;
+            for (const QJsonObject &r : a.conv->node().gameRecords("apps"))
+                n += Apps::kind(r) == "offer";
+            return n;
+        };
+        QCOMPARE(offers(), 1);
+
+        // Installée : plus proposée ; désinstallée puis ignorée : plus proposée non plus
+        b.conv->setInstalledApps({*Apps::Package::fromArchive(received)});
+        QVERIFY(b.conv->appSharing().missing().isEmpty());
+        b.conv->setInstalledApps({});
+        QCOMPARE(b.conv->appSharing().missing().size(), 1);
+        b.conv->appSharing().dismiss(missing.app, missing.version);
+        QVERIFY(b.conv->appSharing().missing().isEmpty());
+
+        // L'identifiant des enregistrements de la plateforme ne peut pas être celui d'une app
+        m.insert("id", "apps");
+        files.insert("manifest.json", QJsonDocument(m).toJson());
+        QTemporaryDir libraryDir;
+        Apps::Library library(libraryDir.path());
+        QString error;
+        QVERIFY(!library.check(Apps::Package::pack(files, a.conv->store().personSeed()), &error));
+        QVERIFY2(error.contains("apps"), qPrintable(error));
     }
 
     // L'exemple du guide (APP_GUIDE.md), tel qu'il y est écrit : A pose une question depuis sa fenêtre, B y répond ;

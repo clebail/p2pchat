@@ -1,4 +1,4 @@
-// Cocoban, à jouer quand on veut (cf. GAME_PLATFORM.md, paquets « free ») : pousser chaque caisse sur une cible, une
+// Cocoban, à jouer quand on veut (cf. APP_GUIDE.md, « free and match apps ») : pousser chaque caisse sur une cible, une
 // à la fois, sans jamais tirer. Repris de github.com/clebail/sokojs ; n'existe qu'en paquet (pas de version C++).
 //
 // Niveaux : assets/levels.txt (ceux de sokojs, au format .xsb, chacun précédé de « ; <numéro> ») ; les mêmes pour

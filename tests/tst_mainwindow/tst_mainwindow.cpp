@@ -21,6 +21,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QWidgetAction>
+#include <QRegularExpression>
 #include <QtTest>
 
 #include <memory>
@@ -234,7 +235,7 @@ private slots:
         convs.remove(id);
     }
 
-    // Menu 🎲 : une ligne par jeu installé, après les jeux intégrés (le go compris), refaite à chaque ouverture (sans doublon)
+    // Menu 🧩 : une ligne par jeu installé, après les jeux intégrés (le go compris), refaite à chaque ouverture (sans doublon)
     void installedAppsInTheGamesMenu()
     {
         QMap<QString, QByteArray> files = Apps::Package::filesOf(":/apps/mines");
@@ -253,7 +254,7 @@ private slots:
 
         QMenu *games = nullptr;
         for (QToolButton *b : m_window->findChildren<QToolButton *>())
-            if (b->toolTip() == "Jeux")
+            if (b->toolTip() == "Jeux et apps")
                 games = b->menu();
         QVERIFY(games);
         auto rows = [games] {
@@ -267,11 +268,16 @@ private slots:
         emit games->aboutToShow();
         emit games->aboutToShow();
         const QStringList shown = rows();
-        QCOMPARE(shown.filter("Démineur bis").size(), 1);
-        const int bis = int(shown.indexOf(shown.filter("Démineur bis").first()));
-        QVERIFY(bis > int(shown.indexOf(shown.filter("Cocoban").first())));
-        QVERIFY(bis > int(shown.indexOf(shown.filter("Go, défier").first()))); // le go : un jeu intégré
-        QVERIFY(bis < int(shown.indexOf("Applications installées…")));
+        // La ligne qui commence par ce nom (description dans la langue de l'interface : cf. Package::localized)
+        auto row = [&shown](const QString &name) {
+            const QStringList found = shown.filter(QRegularExpression("^" + QRegularExpression::escape(name) + "(,|$)"));
+            return found.size() == 1 ? int(shown.indexOf(found.first())) : -1;
+        };
+        const int bis = row("Démineur bis");
+        QVERIFY2(bis >= 0, qPrintable(shown.join(" | ")));
+        QVERIFY(row("Cocoban") >= 0 && bis > row("Cocoban"));
+        QVERIFY(row("Go") >= 0 && bis > row("Go")); // le go : un jeu intégré
+        QVERIFY(row("Applications installées…") > bis);
         QFile::remove(f.fileName());
     }
 

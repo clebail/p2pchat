@@ -4,7 +4,7 @@ An app is a small JavaScript program that members of a conversation share and ru
 a poll, a shared list. Everything it knows comes from **records** signed by the members and synchronized by the
 conversation; every device runs the same code on the same records and reaches the same result.
 
-This guide is for authors. The design and its reasons are in [GAME_PLATFORM.md](GAME_PLATFORM.md). The five built-in
+This guide is for authors. The design and its reasons are in [APP_PLATFORM.md](APP_PLATFORM.md). The five built-in
 apps are the reference examples, in `src/apps/packages/`:
 
 | App | Kind | Read it for |
@@ -13,7 +13,7 @@ apps are the reference examples, in `src/apps/packages/`:
 | 📦 Cocoban (`cocoban`) | `free` | images from `assets/` (a sprite sheet), levels in a text file, a game in progress kept, a walk animated with `tick` |
 | ⚫ Go (`go`) | `match` | between members: challenges, forms, deadlines, tournaments, conflicts between devices |
 | 🔤 Lettro (`lettro`) | `daily` | the daily game: a word list, the dictionary (`ctx.isWord`), the keyboard |
-| 🧩 Haze (`haze`) | `daily` | a heavy computation (`day`), the mouse dragged across a grid, buttons |
+| 🌀 Haze (`haze`) | `daily` | a heavy computation (`day`), the mouse dragged across a grid, buttons |
 
 ## A package
 
@@ -26,21 +26,22 @@ A folder with:
 64 files and 2 MB at most, in all.
 
 ```json
-{ "id": "poll", "name": "Poll", "version": 1, "api": 1, "icon": "📊", "kind": "match",
-  "description": "Ask the conversation a question" }
+{ "id": "poll", "name": { "en": "Poll", "fr": "Sondage" }, "version": 1, "api": 1, "icon": "📊", "kind": "match",
+  "description": { "en": "Ask the conversation a question", "fr": "Poser une question à la conversation" } }
 ```
 
 | Field | |
 |---|---|
 | `id` | `a-z`, `0-9` and `-`, 32 characters at most. It names the app's records: never change it. The ids of the built-in apps are reserved |
-| `name`, `description`, `icon` | shown in the 🎲 menu and the install dialog (60, 300 and 8 characters at most) |
+| `name`, `description`, `icon` | shown in the 🧩 menu and the install dialog (60, 300 and 8 characters at most). `name` and `description` are a text, or a text per language: `{"en": "Poll", "fr": "Sondage"}` |
 | `version` | an integer from 1; a new version replaces the installed one |
 | `api` | the contract version, `1` today; an app asking for a newer one is refused |
 | `kind` | `free` (played whenever you want, alone), `match` (between members), `daily` (one puzzle a day, the same for everybody) |
 | `dictionary` | optional, a language (`"fr"`): the dictionary of `ctx.isWord` |
 
-`name` and `description` are not translated: write them in the conversation's language. Texts drawn by the code can
-be (`ctx.lang`, below).
+A text per language is shown in the interface's language, otherwise in English, otherwise in the first language
+code in alphabetical order; language codes are two or three lowercase letters. Texts drawn by the code are translated
+by the code (`ctx.lang`, below).
 
 ## The sandbox
 
@@ -127,7 +128,7 @@ The functions of `const app`:
 | `rebuild(events, ctx)` | the state: everything the records mean. Called once per new record |
 | `action(state, request, ctx)` | `{round, kind, payload}`, the record to publish for this request, or `null` to refuse it |
 | `announce(state, event, ctx)` | the conversation's lines for a new event: `[{key, text, ts}]`, each `key` shown once |
-| `menu(state, ctx)` | optional: the 🎲 menu's entry (« Go : 2 parties vous attendent »), or `null` for name and description |
+| `menu(state, ctx)` | optional: the 🧩 menu's entry (« Go : 2 parties vous attendent »), or `null` for name and description |
 | `start(state, ctx)` | the view: what this window shows (the round chosen…), never published |
 | `page(state, view, ctx)` | the page (below) |
 | `input(state, view, event, ctx)` | `{view, hint, form, act, save}`, all optional |
@@ -178,8 +179,8 @@ A member asks a question; every member answers; their latest answer counts.
 
 <!-- example: poll/manifest.json -->
 ```json
-{ "id": "poll", "name": "Poll", "version": 1, "api": 1, "icon": "📊", "kind": "match",
-  "description": "Ask the conversation a question" }
+{ "id": "poll", "name": { "en": "Poll", "fr": "Sondage" }, "version": 1, "api": 1, "icon": "📊", "kind": "match",
+  "description": { "en": "Ask the conversation a question", "fr": "Poser une question à la conversation" } }
 ```
 
 <!-- example: poll/app.js -->
@@ -368,9 +369,10 @@ p2pchat --check-app poll.p2papp               # checks the signature, prints nam
 ```
 
 A `.p2papp` is signed by its author's person key (the same on their linked devices) over its **fingerprint**, the
-SHA-256 of its files. To share it: 🎲 → *Installed apps…* → *Install from a file…*, then *Share in the
+SHA-256 of its files. To share it: 🧩 → *Installed apps…* → *Install from a file…*, then *Share in the
 conversation*; members who open it see what it is, who signed it (named if they are a member of the conversation)
-and its fingerprint, and install it for all their conversations.
+and its fingerprint, and install it for all their conversations. Members who see others use it without having it
+can also ask for it from the bar above the input: a member who has that version answers by themselves, attaching it.
 
 To try a version while writing it, pack it again with a higher `version` and install it: it replaces the previous
 one. Everybody who plays together needs the same version (the same fingerprint); rounds played with another one are

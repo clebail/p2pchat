@@ -40,7 +40,7 @@ signals:
     void changed(); // état reconstitué à nouveau (un enregistrement est arrivé)
 };
 
-// La fenêtre d'un jeu à plusieurs en paquet (cf. GAME_PLATFORM.md) : le paquet décrit une page, l'application la
+// La fenêtre d'un jeu à plusieurs en paquet (cf. APP_GUIDE.md, « free and match apps ») : le paquet décrit une page, l'application la
 // rend avec ses propres widgets et lui renvoie les événements.
 //   start(state, ctx)               -> vue (locale à cette fenêtre : la partie choisie, un marquage…)
 //   page(state, vue, ctx)           -> {sidebar: {items: [{id, title, subtitle, group}], selected, buttons},

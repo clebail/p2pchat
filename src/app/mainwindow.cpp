@@ -2,6 +2,7 @@
 
 #include "library.h"
 
+#include "appsharing.h"
 #include "appstyle.h"
 #include "attachment.h"
 #include "chatview.h"
@@ -226,6 +227,16 @@ Conversation *MainWindow::openConversation(const QString &id)
     connect(c, &Conversation::linkClicked, this, &MainWindow::openLink);
     connect(c, &Conversation::openFileRequested, this, &MainWindow::openFile);
     connect(c, &Conversation::saveFileRequested, this, &MainWindow::saveFileAs);
+    // Apps des autres (cf. appsharing.h) : répondre aux demandes, télécharger ce qu'on a demandé, le bandeau
+    c->appSharing().setFileSource([this](const QString &app) { return appToShare(app); });
+    auto appsChanged = [this, c] {
+        fetchOfferedApps(c);
+        if (c == m_shown)
+            updateAppBar();
+    };
+    connect(&c->appSharing(), &AppSharing::changed, this, appsChanged);
+    connect(&c->node(), &GroupNode::fileChanged, this, appsChanged);
+    connect(&c->node(), &GroupNode::messageAdded, this, [this, c] { fetchOfferedApps(c); }); // le fichier d'une offre
     connect(c->view(), &ChatView::searchResultChanged, this, [this](int current, int total) {
         m_searchCount->setText(m_searchEdit->text().trimmed().isEmpty() ? QString()
                                : total == 0                             ? tr("Aucun résultat")
@@ -277,6 +288,7 @@ void MainWindow::closeConversation(Conversation *c)
         m_node = nullptr;
         m_chat = nullptr;
         m_sharing = nullptr;
+        m_appBar->hide();
     }
     const QString id = c->id();
     m_board->remove(&c->node());
@@ -318,6 +330,7 @@ void MainWindow::showConversation(Conversation *c)
         c->markRead();
     updateUnread();
     updateStatus();
+    updateAppBar();
     if (changed && m_sidebar->isVisible() && isNarrow())
         setSidebarVisible(false); // étroit : la conversation prend toute la place
 }
@@ -539,8 +552,8 @@ void MainWindow::updateStatus()
     const bool online = m_node->hasConnections();
     const bool canWrite = m_node->canSend();
     // Haze : la grille dépend de l'identifiant de la conversation (gouvernance reçue)
-    m_gamesButton->setVisible(!m_shown->isBlank());
-    m_gamesButton->setEnabled(m_group->inGroup() && !m_node->groupId().isEmpty());
+    m_appsButton->setVisible(!m_shown->isBlank());
+    m_appsButton->setEnabled(m_group->inGroup() && !m_node->groupId().isEmpty());
     m_input->setEnabled(canWrite);
     m_sendButton->setEnabled(canWrite);
     m_attachButton->setEnabled(canWrite);

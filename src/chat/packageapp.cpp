@@ -78,8 +78,11 @@ QString PackageApp::menuText() const
 QString PackageApp::notice() const
 {
     const int n = otherVersions();
-    return n > 0 ? tr("%n partie(s) jouée(s) avec une autre version de ce jeu ne s'affiche(nt) pas ici.", nullptr, n)
-                 : QString();
+    // Deux phrases : en français, le texte source s'affiche tel quel (pas de « (s) »)
+    if (n <= 0)
+        return {};
+    return n == 1 ? tr("Une manche d'une autre version de cette app ne s'affiche pas ici.")
+                  : tr("%1 manches d'une autre version de cette app ne s'affichent pas ici.").arg(n);
 }
 
 QJsonObject PackageApp::baseContext() const

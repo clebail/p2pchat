@@ -250,6 +250,45 @@ private slots:
         QVERIFY(error.contains("manifest"));
     }
 
+    // Nom et description du manifeste : un texte, ou un texte par langue (celle de l'interface, sinon l'anglais,
+    // sinon le premier code dans l'ordre alphabétique)
+    void manifestTextsByLanguage()
+    {
+        const QJsonObject both{{"fr", "Démineur"}, {"en", "Minesweeper"}};
+        QCOMPARE(Package::localized(QJsonValue("Démineur"), "en"), QString("Démineur"));
+        QCOMPARE(Package::localized(both, "fr"), QString("Démineur"));
+        QCOMPARE(Package::localized(both, "en"), QString("Minesweeper"));
+        QCOMPARE(Package::localized(both, "de"), QString("Minesweeper"));
+        QCOMPARE(Package::localized(QJsonObject{{"it", "Campo minato"}, {"de", "Minensuche"}}, "fr"),
+                 QString("Minensuche"));
+        // Codes invalides, textes vides ou qui n'en sont pas : ignorés
+        QCOMPARE(Package::localized(QJsonObject{{"fr", "  "}, {"EN", "x"}, {"de", 3}, {"it", "Campo minato"}}, "fr"),
+                 QString("Campo minato"));
+        QVERIFY(Package::localized(QJsonObject{{"fr", ""}, {"english", "x"}}, "fr").isEmpty());
+        QVERIFY(Package::localized(QJsonValue(3), "fr").isEmpty());
+
+        // Lu dans la langue de l'interface au chargement du paquet
+        const QLocale previous;
+        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
+        QCOMPARE(Package::builtIn("mines")->name, QString("Minesweeper"));
+        QCOMPARE(Package::builtIn("lettro")->description, QString("The word of the day"));
+        QLocale::setDefault(QLocale(QLocale::French, QLocale::France));
+        QCOMPARE(Package::builtIn("mines")->name, QString("Démineur"));
+        QCOMPARE(Package::builtIn("lettro")->description, QString("Le mot du jour"));
+        QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany));
+        QCOMPARE(Package::builtIn("mines")->name, QString("Minesweeper"));
+        QLocale::setDefault(previous);
+
+        // Un nom sans aucun texte utilisable : manifeste incomplet
+        QMap<QString, QByteArray> files = Package::filesOf(":/apps/mines");
+        QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+        m.insert("name", QJsonObject{{"fr", " "}});
+        files.insert("manifest.json", QJsonDocument(m).toJson());
+        QString error;
+        QVERIFY(!Package::fromFiles(files, &error));
+        QVERIFY2(error.contains("incomplet"), qPrintable(error));
+    }
+
     // Les règles de Lettro, figées (elles ont été celles du C++ des premières versions, mot pour mot et verdict pour
     // verdict) : le mot de chaque jour dans chaque conversation (liste parcourue en entier, et au-delà), et le
     // jugement des résultats publiés, valables ou non

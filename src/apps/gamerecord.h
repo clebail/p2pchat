@@ -3,7 +3,7 @@
 #include <QJsonObject>
 #include <QString>
 
-// Enregistrements de jeu (cf. GAME_PLATFORM.md) : un coup, un résultat… signé par son auteur, lié à sa
+// Enregistrements de jeu (cf. APP_PLATFORM.md) : un coup, un résultat… signé par son auteur, lié à sa
 // conversation, synchronisé et relayé comme les réactions (protocole version 19) :
 //   {"t":"game", "id", "a" (onion de l'auteur), "gm" (jeu : "haze"…), "rd" (manche : la date du puzzle…),
 //    "k" (sorte : "result"…), "d" (contenu, texte propre au jeu), "ts" (ms), "s" (signature)}

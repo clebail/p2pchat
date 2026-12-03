@@ -18,6 +18,7 @@
 #include <memory>
 #include <optional>
 
+class AppSharing;
 class PackageApp;
 class PackageHost;
 class QSettings;
@@ -118,6 +119,8 @@ public:
     // empreinte comme ceux des autres jeux installés (cf. packageapp.h), ceux d'une autre version sont écartés
     void setInstalledApps(const QList<Apps::Package> &packages);
     static bool canHost(const Apps::Package &package); // les sortes qu'un jeu installé peut avoir
+    // Les apps que d'autres membres utilisent et que nous n'avons pas : les demander, répondre aux demandes
+    AppSharing &appSharing() const { return *m_appSharing; }
     void setAuthorVerified(const QString &onion, bool verified) { m_view->setAuthorVerified(onion, verified); }
     // Notifications de cette conversation (cf. notifications.h, réglage « ne pas déranger » à part)
     bool notificationsAllowed(bool forMe, qint64 pausedUntil, qint64 nowMs) const;
@@ -185,6 +188,7 @@ private:
     };
     std::map<QString, DailyGame> m_daily; // jeu -> état
     QHash<QString, Apps::Package> m_installedDaily; // jeux du jour installés
+    std::unique_ptr<AppSharing> m_appSharing;
     std::map<QString, std::unique_ptr<Apps::Table>> m_tables; // jeu -> sa table
     std::map<QString, std::unique_ptr<PackageApp>> m_packageApps; // jeu -> son hôte (après m_tables : détruits avant)
 };

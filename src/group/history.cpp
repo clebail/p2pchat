@@ -115,12 +115,12 @@ qint64 History::cutoffFor(qint64 syncCutoff, qint64 firstSeen)
     return qMax(syncCutoff, firstSeen - NewMemberMarginMs);
 }
 
-QJsonArray History::inventory(const Store &store, qint64 cutoff, int max)
+QJsonArray History::inventory(const Store &store, qint64 cutoff, int max, Part part)
 {
     QList<QPair<qint64, QString>> recent;
     for (auto it = store.cbegin(); it != store.cend(); ++it) {
         const qint64 ts = timestamp(it.value());
-        if (ts >= cutoff)
+        if (ts >= cutoff && (!part || part(it.value())))
             recent.append({ts, it.key()});
     }
     std::sort(recent.begin(), recent.end(), std::greater<>());
@@ -135,14 +135,14 @@ QJsonArray History::inventory(const Store &store, qint64 cutoff, int max)
     return ids;
 }
 
-QList<QJsonObject> History::missing(const Store &store, const QJsonArray &theirIds)
+QList<QJsonObject> History::missing(const Store &store, const QJsonArray &theirIds, Part part)
 {
     QSet<QString> theirs;
     for (const QJsonValue &v : theirIds)
         theirs.insert(v.toString());
     QList<QJsonObject> result;
     for (auto it = store.cbegin(); it != store.cend(); ++it)
-        if (!theirs.contains(it.key()))
+        if (!theirs.contains(it.key()) && (!part || part(it.value())))
             result.append(it.value());
     return result;
 }

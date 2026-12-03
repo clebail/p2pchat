@@ -70,6 +70,9 @@ place in the timeline.
   “Share the last 30 days of history with the invited person” in the invitation window (handy for adding one of
   your own devices). The permission applies to people who join within 7 days.
 - *Clear conversation* is purely local: this computer's history is erased and will not be downloaded again.
+- App records (games, polls…) have an inventory of their own, with its own limits: a long go match or a busy
+  tournament never pushes messages out of the exchange, nor the other way round (protocol 20; with an older
+  version, a single inventory as before).
   Others keep theirs, and you cannot erase a message on their side.
 - Recovered messages trigger a single notification (“n messages received while you were away”).
 
@@ -165,13 +168,13 @@ connections are reopened without waiting for the idle timeout.
   scripts, shortcuts…; the copy is marked as downloaded from the Internet on Windows and macOS); right-click: *Save as…*, *Cancel download*. Files are kept
   for 30 days and erased with the conversation.
 
-### 🎲 Daily games
+### 📅 Daily games
 
-Two games a day for the whole conversation, from the 🎲 button at the top (✔ in front of those already played
+Two games a day for the whole conversation, from the 🧩 button at the top (✔ in front of those already played
 today). Every member gets the **same game**, computed from the date (UTC) and the conversation: nothing is
 exchanged to play.
 
-- **🧩 Haze, the daily puzzle**: a 6×6 grid with a few numbered cells and sometimes walls. Draw a single path
+- **🌀 Haze, the daily puzzle**: a 6×6 grid with a few numbered cells and sometimes walls. Draw a single path
   through every cell, from neighbour to neighbour, touching the numbers in order from 1 to the last one. Drag with
   the mouse (going back over the previous cell erases it, clicking a cell of the path cuts it there), or use the
   arrow keys and Backspace. Each grid has exactly one solution.
@@ -179,7 +182,7 @@ exchanged to play.
   green (right place), yellow (in the word, elsewhere) or grey (not in the word); the on-screen AZERTY keyboard
   shows what you already know. Accents are ignored (“école” is typed ECOLE). Tries must be French words when a
   French dictionary is installed (cf. *Dictionaries* in DEVELOPMENT.md). The word is shown once your game is over.
-- **Results**: when you finish, your result is published to the conversation (“🧩 Alice solved today's Haze in
+- **Results**: when you finish, your result is published to the conversation (“🌀 Alice solved today's Haze in
   1:42”, “🔤 Bob found today's Lettro in 4 tries”, shown at the time it was played, also after a restart) and
   ranked with the others' (Lettro: fewest tries first, then time). Others only see your score, never your path or
   your words. Finished without network (Tor not ready yet), it waits and leaves as soon as the network is back,
@@ -193,7 +196,7 @@ exchanged to play.
 
 ### 💣 Minesweeper
 
-A game you play whenever you want, as often as you want, from the 🎲 button: reveal every cell without a mine.
+A game you play whenever you want, as often as you want, from the 🧩 button: reveal every cell without a mine.
 
 - **Three levels**: beginner (9×9, 10 mines), intermediate (16×16, 40 mines), expert (30×16, 99 mines). The first
   click is always safe, as are its neighbours.
@@ -210,7 +213,7 @@ A game you play whenever you want, as often as you want, from the 🎲 button: r
 
 ### 📦 Cocoban
 
-The box-pushing puzzle, from the 🎲 button, whenever you want: push every box onto a target, one at a time, never
+The box-pushing puzzle, from the 🧩 button, whenever you want: push every box onto a target, one at a time, never
 pulling.
 
 - **33 levels**, the same for everyone, from an easy first one to big puzzles; the list shows those you solved and
@@ -229,22 +232,26 @@ pulling.
 ### 🧰 Installed apps
 
 Games, and later other small apps, can also come as a `.p2papp` file, signed by its author, shared in a
-conversation like any file. To write one, see [APP_GUIDE.md](APP_GUIDE.md).
+conversation like any file. To write one, see [APP_GUIDE.md](APP_GUIDE.md); the design and its reasons are in
+[APP_PLATFORM.md](APP_PLATFORM.md).
 
-- **Installing**: open a received `.p2papp` (or 🎲 → *Installed apps…* → *Install from a file…*). The dialog shows
+- **Installing**: open a received `.p2papp` (or 🧩 → *Installed apps…* → *Install from a file…*). The dialog shows
   the app, its author (named if they are a member of the conversation, with a warning otherwise), its fingerprint,
   its size and the installed version it would replace. A modified file is refused: its signature no longer matches.
 - **Sandbox**: an app has no access to the network, your files or your keys, and publishes nothing without an action
   of yours in its window.
-- **For every conversation**: an installed app is kept on this device and appears in the 🎲 menu, after the
-  built-in games; 🎲 → *Installed apps…* lists them, shares one in the open conversation, or uninstalls it.
+- **For every conversation**: an installed app is kept on this device and appears in the 🧩 menu, after the
+  built-in games; 🧩 → *Installed apps…* lists them, shares one in the open conversation, or uninstalls it.
+- **Asking for one**: when other members use an app you do not have, a bar above the input says so. *Request the
+  app*: a member who has it attaches it to the conversation by themselves (as soon as they are online), then
+  *Install…* shows the usual install dialog. ✕ stops suggesting it.
 - **Versions**: everybody plays with the same version. Games played with another version of an installed game are
   not shown (the window says how many); installing that version shows them again. Daily games, games played
   whenever you want and matches between members can all be installed.
 
 ### ⚫ Go
 
-Correspondence go between members of a conversation, one game or a whole tournament, from the 🎲 button (“⚫ Go: 2 games are waiting for you”
+Correspondence go between members of a conversation, one game or a whole tournament, from the 🧩 button (“⚫ Go: 2 games are waiting for you”
 when it's your move or a challenge is waiting for your answer).
 
 - **New challenge…**: pick a member, the board (9×9, 13×13 or 19×19), your stones (black, white or random) and the

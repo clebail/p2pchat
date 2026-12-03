@@ -5,12 +5,18 @@
 using namespace Mentions;
 
 namespace {
-const QStringList Names{"Alice", "Bob", "Jean Paul", "Jean", Everyone};
+// Construite au premier appel : une variable globale ici pourrait l'être avant Mentions::Everyone, défini dans un
+// autre fichier (l'ordre d'initialisation entre fichiers n'est pas garanti, et change avec l'édition de liens)
+const QStringList &names()
+{
+    static const QStringList list{"Alice", "Bob", "Jean Paul", "Jean", Everyone};
+    return list;
+}
 
 QStringList found(const QString &text)
 {
     QStringList out;
-    for (const Span &s : find(text, Names))
+    for (const Span &s : find(text, names()))
         out << QStringLiteral("%1:%2:%3").arg(s.start).arg(s.length).arg(s.name);
     return out;
 }
@@ -54,11 +60,11 @@ private slots:
 
     void mentionsNick()
     {
-        QVERIFY(mentions(Mentions::find("@bob ici", Names), "Bob"));
-        QVERIFY(!mentions(Mentions::find("@Alice ici", Names), "Bob"));
-        QVERIFY(mentions(Mentions::find("@tous ici", Names), "Bob")); // tout le monde
+        QVERIFY(mentions(Mentions::find("@bob ici", names()), "Bob"));
+        QVERIFY(!mentions(Mentions::find("@Alice ici", names()), "Bob"));
+        QVERIFY(mentions(Mentions::find("@tous ici", names()), "Bob")); // tout le monde
         QVERIFY(!mentions({}, "Bob"));
-        QVERIFY(!mentions(Mentions::find("@Alice", Names), QString()));
+        QVERIFY(!mentions(Mentions::find("@Alice", names()), QString()));
     }
 
     void tokenAt_data()
@@ -94,10 +100,10 @@ private slots:
 
     void candidates()
     {
-        QCOMPARE(Mentions::candidates("j", Names), QStringList({"Jean", "Jean Paul"}));
+        QCOMPARE(Mentions::candidates("j", names()), QStringList({"Jean", "Jean Paul"}));
         QCOMPARE(Mentions::candidates("", {"bob", "Alice", "", "BOB"}), QStringList({"Alice", "bob"}));
-        QCOMPARE(Mentions::candidates("al", Names), QStringList({"Alice"}));
-        QVERIFY(Mentions::candidates("z", Names).isEmpty());
+        QCOMPARE(Mentions::candidates("al", names()), QStringList({"Alice"}));
+        QVERIFY(Mentions::candidates("z", names()).isEmpty());
     }
 
     void complete()

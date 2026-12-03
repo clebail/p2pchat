@@ -1,0 +1,176 @@
+# 🧩 App platform: design
+
+P2P Chat runs small **apps** inside a conversation: games, polls, shared lists. They are JavaScript packages, run in
+a sandbox, drawn by the app itself, and shared between members with no server. This document is the design and its
+reasons: how it is layered, what the sandbox guarantees, how packages are identified and shared, and what it cannot
+do.
+
+What P2P Chat does is in the [README](README.md); how the code is organised is in [DEVELOPMENT.md](DEVELOPMENT.md);
+how to write an app is in [APP_GUIDE.md](APP_GUIDE.md). The five built-in apps (🌀 Haze, 🔤 Lettro, ⚫ Go,
+💣 Minesweeper, 📦 Cocoban) are packages too, with no C++ of their own.
+
+---
+
+## 🎯 Positioning
+
+- **Asynchronous, serverless, end-to-end encrypted.** Turn-based games, simultaneous turns, daily challenges,
+  casual co-op, polls. Not real time: Tor adds seconds of latency, and members are often offline.
+- **Playing with your group while competing inside it** is the sweet spot: the daily games' collective streak and
+  their rankings, a go tournament.
+- **Small groups** (full mesh): a few to a few dozen members.
+
+Closest prior art: Pear/Holepunch (generic P2P app runtime, no app layer of this kind), Croquet (replicated
+deterministic computation, but with relay servers), Discord Activities and Telegram Mini Apps (apps inside a
+messenger, but centralised). Serverless, encrypted, asynchronous group apps is an unoccupied niche.
+
+---
+
+## 🧱 Three layers
+
+```
+ ┌──────────────────────────────────────────────┐
+ │ Package (JavaScript, sandboxed)              │  rules + drawing: no network, no disk, no keys
+ │   rebuild(events) → state, page / render → what to draw, input → action
+ ├──────────────────────────────────────────────┤
+ │ Table and hosts (C++)                        │  events, players, rounds, cache, announcements,
+ │   Apps::Table, PackageApp, ScriptDailyDialog │  deadlines, publishing on the player's behalf
+ ├──────────────────────────────────────────────┤
+ │ Transport (C++)                              │  signed records, sync, relay (GroupNode)
+ └──────────────────────────────────────────────┘
+```
+
+- **Transport**: records `{"t":"game", "gm":<app>, "rd":<round>, "k":<kind>, "d":<payload>, "ts"}` (protocol 19,
+  `gamerecord.h`), signed by their author, bound to the conversation, synchronized and relayed like messages, with an
+  inventory of their own (`inv-game`, protocol 20, `History::SplitVersion`). The envelope is the same for every app;
+  the rules belong to the package.
+- **Table** (`Apps::Table`, one per conversation and app): authentic records turned into events
+  `{id, round, kind, payload, author, player, ts}`, the player being a person (linked devices count as one); rounds
+  drawn with `newRound()` and bound to the device that created them (`createdBy`), checked before the package sees a
+  creation event; local state per app.
+- **Hosts**: `PackageApp` for `free` and `match` apps (state rebuilt once per change and cached, actions,
+  announcements, the 🧩 entry), its window `PackageDialog` (a page: sidebar, text, scenes, buttons, tables, forms);
+  `ScriptDailyDialog` and `Daily::Board` for `daily` apps (the day's grid computed in a worker thread, results,
+  ranking, collective streak). A package publishes only through its host, and only while handling the player's own
+  input, so it can never publish behind the player's back or flood the conversation.
+- **Package**: pure functions of the events, declared as `const app = { … }` in `app.js`. The contract of each kind
+  is in [APP_GUIDE.md](APP_GUIDE.md).
+
+### Lessons, each paid for by a bug or a review finding
+
+- **Everything a record says is chosen by its author**, ids included: "smallest id wins" is only safe between records
+  of the same author, or once the round is bound to its creator.
+- **Rebuild cost is an attack surface**: a member can publish thousands of valid-looking records. Rebuilds must be
+  linear in the number of records, cached, and must not allocate per step (the go board went from 3.9 s to 58 ms on
+  macOS by reusing its arrays).
+- **Names are untrusted text**: never interpreted as markup, never fed to `.arg()` twice.
+- **Clocks are declared**: anything relying on time (deadlines, chronos) is an honest-player convenience, not a
+  guarantee.
+- **Conflicts without a server** need a rule every device applies the same way: in go, the longest legal chain of
+  moves, ties broken by the smallest id; the earliest end wins.
+
+---
+
+## 🖼️ Our own interface, not HTML
+
+Apps draw through a small API of our own: a **scene** (plain JSON data: lines, rects, circles, paths, text, images
+from the package's assets) drawn by `AppView` with `QPainter`, and **pages** made of the app's native widgets.
+Colours by name come from the app's palette, so dark mode works without the package knowing.
+
+Embedding a browser (QtWebEngine) was the alternative, and was turned down:
+
+- **Weight**: Chromium adds about 130 MB per platform; the JavaScript engine (QtQml) about 5 MB.
+- **Attack surface**: a browser must have its network, storage, WebRTC and DNS prefetch switched off, and kept off
+  release after release; a bare `QJSEngine` has no I/O at all to switch off. P2P Chat is a privacy tool that runs
+  over Tor.
+- **Platforms**: QtWebEngine is MSVC-only on Windows and an extra module on every CI job; QtQml has the same API in
+  Qt 5.15 and Qt 6.
+- **Tests**: scenes and pages are data, compared in unit tests instead of screenshots.
+
+The price is freedom: an app can only draw what the scene offers. The scene grows with the apps that need it. HTML
+remains possible later behind the same contract, if an app ever needs it.
+
+---
+
+## 🔐 The sandbox
+
+A package is third-party code, inside an app that holds identity keys and can share a shell.
+
+- **No capabilities by construction**: a bare `QJSEngine`, with no network, file, timer or `XMLHttpRequest`. The host
+  installs only `ctx` (players, names, the conversation's seed, `ctx.hash`, the language…) and reads back plain data.
+  None of the app's objects is exposed.
+- **Determinism**: `Math.random` and `Date` are removed, the sort is stable, `ctx.hash` is computed by the host;
+  integers are recommended for the rules, floats are fine for drawing. Every device must reach the same state from
+  the same records.
+- **Limits**: each call is interrupted past a time budget (a watchdog), scenes and states are capped in size, and a
+  package that fails shows a message instead of its window.
+- **Publishing** only through the host, during a player action (see above).
+
+---
+
+## 📦 Packages
+
+- **Content**: `manifest.json`, `app.js` and optional `assets/<name>` (images, word lists, levels; no subfolder),
+  64 files and 2 MB at most. Kinds: `daily` (one game a day, the same for everyone), `free` (played whenever you
+  want), `match` (between members).
+  The name and the description can be given per language (`{"en": …, "fr": …}`), shown in the interface's
+  language.
+- **File**: a `.p2papp` is plain JSON, with no dependency to read it:
+  `{"format": 1, "files": {"<path>": "<base64>"}, "author": "<base64 Ed25519 key>", "signature": "<base64>"}`.
+- **Identity**: the **fingerprint**, SHA-256 of the content alone (files sorted by path, each path and each content
+  preceded by its length, `Crypto::pack`), so neither the order nor the formatting of the JSON changes it.
+- **One version per round**: every record of an installed app starts with the first 16 digits of its fingerprint and
+  `:`, added by the host when it publishes and removed before the package sees the record. Records of another
+  version (or of another package with the same id) are set aside, never mixed in, and counted for the player
+  (`ctx.otherVersions`). A signed field would have changed the envelope, hence the protocol. Built-in apps cite
+  nothing.
+- **Signature**: by the author's *person* key (shared by their linked devices, so an author stays the same from one
+  device to another), over the context `p2pchat-app-v1` and the fingerprint; checked before anything else is read.
+- **Tools**: `p2pchat --pack-app <folder> <file.p2papp>` signs a package with the profile's identity;
+  `p2pchat --check-app <file.p2papp>` checks one and describes it.
+- **Installed apps** (`Apps::Library`): one `.p2papp` per app in `<data>/apps`, for every conversation, checked
+  again at each start (a file damaged, modified or renamed on disk is ignored). One version per id: a new one
+  replaces the previous. The ids of built-in apps, and `apps`, are reserved.
+- **Distribution**, inside the conversation, like any file (the multi-source, piece-checked transfer):
+  - *Sharing*: 🧩 → *Installed apps…* → *Share in the conversation* attaches the `.p2papp`. Opening a received one
+    shows the install dialog: name, author (warned if they are not a member of the conversation), fingerprint, size,
+    description, the installed version it replaces.
+  - *Asking* (`AppSharing`): a member who sees others use an app they do not have gets a bar above the input.
+    *Request the app* publishes a request; a member who has that version answers by themselves after a random delay
+    of 1 to 8 s (the first one answers, the others see the offer): they attach the `.p2papp` and publish an offer
+    citing its file id (SHA-256 of the file, the same for everybody). The file downloads, then *Install…* opens the
+    usual dialog. These are records of the platform itself, under the reserved id `apps`
+    (`"k"`: `request` or `offer`). ✕ stops suggesting that version.
+- **Versions**: `api` in the manifest is the version of the package contract, separate from `Protocol::Version`; the
+  app refuses packages that need a newer one.
+
+---
+
+## ⚠️ Known limits
+
+- **No real time** over Tor. This is the positioning, not a bug.
+- **No hidden information held by a client**: fog of war or dealt cards without a server need "mental poker". A
+  commit-reveal helper (publish a hash, reveal later) would cover simultaneous orders, bids and sealed scores; it can
+  be added to the table when an app needs it.
+- **Deadlines vs offline machines**: a switched-off computer must not lose unfairly; prefer long deadlines and claims
+  (as in go) to automatic losses.
+- **30-day history window**: records older than 30 days are not synchronized, so a device that missed the start of a
+  long go match cannot catch up on it.
+- **Clock trust**: timestamps are declared by clients; chronos and deadlines trust honest players.
+- **Rerolls**: a `free` game only exists once it is published, so a player can drop a game that starts badly and
+  draw another. Accepted, like the declared chrono.
+- **Cocoban's levels** are the original Sokoban levels (Thinking Rabbit): their rights are not ours, **to be checked
+  before the app is distributed**. Levels of our own could replace them as another package.
+
+---
+
+## 💡 Ideas
+
+- **Weekly Raid** (co-op and individual ranking): the group fights a shared boss, each member gets 3 actions a day,
+  combos need coordination. Shared randomness, no hidden information.
+- **Conquest** (team against team, Diplomacy-like): orders submitted with commit-reveal, resolved simultaneously.
+  Needs teams and commit-reveal in the table.
+- **Minesweeper without forced guesses**: a grid redrawn until a small logic solver can finish it, so that rankings
+  do not reward luck.
+- **Beyond games**: shared lists, group planning, votes are also deterministic rebuilds over signed records (the
+  guide's example is a poll).
+- Discouraged: a **territory canvas** (pixel-war style), since cooldowns cannot be enforced without a trusted clock.

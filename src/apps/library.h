@@ -8,7 +8,7 @@
 
 namespace Apps {
 
-// Les jeux installés sur ce poste (cf. GAME_PLATFORM.md, « Packages »), pour toutes les conversations : un fichier
+// Les jeux installés sur ce poste (cf. APP_PLATFORM.md, « Packages »), pour toutes les conversations : un fichier
 // .p2papp par jeu, tel qu'il a été reçu (cf. Package::fromArchive), dans un dossier de l'application. Chaque
 // fichier est vérifié de nouveau au chargement : un fichier abîmé ou modifié sur le disque est ignoré.
 // Une seule version par jeu (identifiant du manifeste) : installer une autre version remplace la précédente.

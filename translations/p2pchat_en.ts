@@ -4,18 +4,6 @@
 <context>
     <name>AppInstallDialog</name>
     <message>
-        <source>jeu du jour</source>
-        <translation>daily game</translation>
-    </message>
-    <message>
-        <source>parties entre membres</source>
-        <translation>matches between members</translation>
-    </message>
-    <message>
-        <source>à jouer quand on veut</source>
-        <translation>play any time</translation>
-    </message>
-    <message>
         <source>%1 %2, version %3 (%4)</source>
         <translation>%1 %2, version %3 (%4)</translation>
     </message>
@@ -60,8 +48,20 @@
         <translation>Author: unknown. They are not part of this conversation: install this app only if you know where it comes from.</translation>
     </message>
     <message>
-        <source>Une application tourne dans un bac à sable : elle n&apos;a accès ni au réseau, ni à vos fichiers, ni à vos clés, et ne publie rien dans une conversation sans une action de votre part dans sa fenêtre. Elle est installée pour toutes vos conversations, et se désinstalle depuis 🎲 → Applications installées.</source>
-        <translation>An app runs in a sandbox: it has no access to the network, your files or your keys, and publishes nothing in a conversation without an action of yours in its window. It is installed for all your conversations, and is uninstalled from 🎲 → Installed apps.</translation>
+        <source>une fois par jour</source>
+        <translation>once a day</translation>
+    </message>
+    <message>
+        <source>entre membres</source>
+        <translation>between members</translation>
+    </message>
+    <message>
+        <source>quand on veut</source>
+        <translation>whenever you want</translation>
+    </message>
+    <message>
+        <source>Une application tourne dans un bac à sable : elle n&apos;a accès ni au réseau, ni à vos fichiers, ni à vos clés, et ne publie rien dans une conversation sans une action de votre part dans sa fenêtre. Elle est installée pour toutes vos conversations, et se désinstalle depuis 🧩 → Applications installées.</source>
+        <translation>An app runs in a sandbox: it has no access to the network, your files or your keys, and publishes nothing in a conversation without an action of yours in its window. It is installed for all your conversations, and uninstalled from 🧩 → Installed apps.</translation>
     </message>
 </context>
 <context>
@@ -1849,14 +1849,6 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <translation>&lt;p&gt;&lt;b&gt;%1&lt;/b&gt; is not a common image, document or media file: it may be a program, a script or a shortcut.&lt;/p&gt;&lt;p&gt;Opening it can run code on this computer, with your rights, or connect elsewhere without going through Tor. Only do it if you know where it comes from.&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>Jeux</source>
-        <translation>Games</translation>
-    </message>
-    <message>
-        <source>Ce jeu ne peut pas démarrer.</source>
-        <translation>This game cannot start.</translation>
-    </message>
-    <message>
         <source>%1, %2</source>
         <translation>%1, %2</translation>
     </message>
@@ -1896,6 +1888,66 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <source>Applications installées…</source>
         <translation>Installed apps…</translation>
     </message>
+    <message>
+        <source>%1 %2, demandée dans la conversation</source>
+        <translation>%1 %2, requested in the conversation</translation>
+    </message>
+    <message>
+        <source>Installer…</source>
+        <translation>Install…</translation>
+    </message>
+    <message>
+        <source>📦 %1 arrive : un membre l&apos;a jointe à la conversation.</source>
+        <translation>📦 %1 is on its way: a member attached it to the conversation.</translation>
+    </message>
+    <message>
+        <source>Téléchargement…</source>
+        <translation>Downloading…</translation>
+    </message>
+    <message>
+        <source>📦 %1 demandée : un membre qui l&apos;a la joindra à la conversation dès qu&apos;il sera en ligne.</source>
+        <translation>📦 %1 requested: a member who has it will attach it to the conversation as soon as they are online.</translation>
+    </message>
+    <message>
+        <source>📦 %1 utilise %2, une app que vous n&apos;avez pas.</source>
+        <translation>📦 %1 uses %2, an app you don&apos;t have.</translation>
+    </message>
+    <message>
+        <source>Demander l&apos;app</source>
+        <translation>Request the app</translation>
+    </message>
+    <message>
+        <source>Pas de réseau pour l&apos;instant : réessayez plus tard.</source>
+        <translation>No network for now: try again later.</translation>
+    </message>
+    <message>
+        <source>Ne plus la proposer</source>
+        <translation>Don&apos;t suggest it again</translation>
+    </message>
+    <message>
+        <source>Un membre</source>
+        <translation>A member</translation>
+    </message>
+    <message>
+        <source>📦 %1 est arrivée : installez-la pour l&apos;utiliser avec les autres membres.</source>
+        <translation>📦 %1 has arrived: install it to use it with the other members.</translation>
+    </message>
+    <message>
+        <source>📦 %1 et %2 autres membres utilisent %3, une app que vous n&apos;avez pas.</source>
+        <translation>📦 %1 and %2 other members use %3, an app you don&apos;t have.</translation>
+    </message>
+    <message>
+        <source>📦 %1 et un autre membre utilisent %2, une app que vous n&apos;avez pas.</source>
+        <translation>📦 %1 and another member use %2, an app you don&apos;t have.</translation>
+    </message>
+    <message>
+        <source>Cette app ne peut pas démarrer.</source>
+        <translation>This app cannot start.</translation>
+    </message>
+    <message>
+        <source>Jeux et apps</source>
+        <translation>Games and apps</translation>
+    </message>
 </context>
 <context>
     <name>Notifier</name>
@@ -1910,27 +1962,28 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <source>vous</source>
         <translation>you</translation>
     </message>
-    <message numerus="yes">
-        <source>%n partie(s) jouée(s) avec une autre version de ce jeu ne s&apos;affiche(nt) pas ici.</source>
-        <translation>
-            <numerusform>%n game played with another version of this game is not shown here.</numerusform>
-            <numerusform>%n games played with another version of this game are not shown here.</numerusform>
-        </translation>
+    <message>
+        <source>Une manche d&apos;une autre version de cette app ne s&apos;affiche pas ici.</source>
+        <translation>One round from another version of this app is not shown here.</translation>
+    </message>
+    <message>
+        <source>%1 manches d&apos;une autre version de cette app ne s&apos;affichent pas ici.</source>
+        <translation>%1 rounds from another version of this app are not shown here.</translation>
     </message>
 </context>
 <context>
     <name>PackageDialog</name>
     <message>
-        <source>Le jeu ne peut pas démarrer : %1</source>
-        <translation>The game cannot start: %1</translation>
-    </message>
-    <message>
-        <source>Le jeu ne répond pas : %1</source>
-        <translation>The game is not responding: %1</translation>
-    </message>
-    <message>
         <source>Impossible pour l&apos;instant : pas de réseau, ou action refusée.</source>
         <translation>Not possible right now: no network, or the action was refused.</translation>
+    </message>
+    <message>
+        <source>L&apos;app ne peut pas démarrer : %1</source>
+        <translation>The app cannot start: %1</translation>
+    </message>
+    <message>
+        <source>L&apos;app ne répond pas : %1</source>
+        <translation>The app is not responding: %1</translation>
     </message>
 </context>
 <context>
@@ -2233,20 +2286,20 @@ It keeps its conversations, under its own identity, but is no longer synchronize
 <context>
     <name>ScriptDailyDialog</name>
     <message>
-        <source>Le jeu ne peut pas démarrer : %1</source>
-        <translation>The game cannot start: %1</translation>
-    </message>
-    <message>
-        <source>Le jeu ne répond pas : %1</source>
-        <translation>The game is not responding: %1</translation>
-    </message>
-    <message>
         <source>%1 du %2</source>
         <translation>%1 for %2</translation>
     </message>
     <message>
         <source>paquet introuvable</source>
         <translation>package not found</translation>
+    </message>
+    <message>
+        <source>L&apos;app ne peut pas démarrer : %1</source>
+        <translation>The app cannot start: %1</translation>
+    </message>
+    <message>
+        <source>L&apos;app ne répond pas : %1</source>
+        <translation>The app is not responding: %1</translation>
     </message>
 </context>
 <context>

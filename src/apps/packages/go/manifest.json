@@ -5,5 +5,8 @@
     "api": 1,
     "icon": "⚫",
     "kind": "match",
-    "description": "Défier un membre, ou organiser un tournoi"
+    "description": {
+        "fr": "Défier un membre, ou organiser un tournoi",
+        "en": "Challenge a member, or run a tournament"
+    }
 }

@@ -8,7 +8,7 @@
 #include <QList>
 #include <QWidget>
 
-// Le dessin d'un jeu en paquet (cf. GAME_PLATFORM.md, « La scène ») : une scène, simple donnée JSON rendue par le
+// Le dessin d'un jeu en paquet (cf. APP_GUIDE.md, « Scenes ») : une scène, simple donnée JSON rendue par le
 // jeu, mise à l'échelle du widget sans déformation et centrée.
 //   {"size": [largeur, hauteur], "background": couleur, "items": [élément, …]}
 //   élément : {"rect": [x, y, l, h], "radius", "fill", "stroke", "width", "text", "textColor", "textSize", "bold"}

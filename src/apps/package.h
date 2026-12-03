@@ -1,6 +1,7 @@
 #pragma once
 #include <QByteArray>
 #include <QHash>
+#include <QJsonValue>
 #include <QMap>
 #include <QString>
 #include <QStringList>
@@ -9,11 +10,12 @@
 
 namespace Apps {
 
-// Un jeu en paquet (cf. GAME_PLATFORM.md) : manifest.json, app.js (cf. script.h) et ses ressources (assets/).
+// Un jeu en paquet (cf. APP_PLATFORM.md, « Packages ») : manifest.json, app.js (cf. script.h) et ses ressources (assets/).
 // Les paquets intégrés sont dans les ressources de l'application (":/apps/<id>", cf. packages.qrc) ; les autres
 // circulent en fichiers .p2papp, signés par leur auteur (cf. pack, fromArchive).
 //   manifest.json : {"id", "name", "version", "api", "icon", "kind", "description", "dictionary" (facultatif : la
-//   langue du dictionnaire de ctx.isWord, « fr »…)}
+//   langue du dictionnaire de ctx.isWord, « fr »…)} ; name et description : un texte, ou un texte par langue
+//   ({"fr": "Démineur", "en": "Minesweeper"}, cf. localized)
 //   id : celui des enregistrements ("gm" : 32 caractères au plus, a-z 0-9 -) ; api : version du contrat de paquet
 struct Package
 {
@@ -38,7 +40,15 @@ struct Package
     static std::optional<Package> fromFiles(const QMap<QString, QByteArray> &files, QString *error = nullptr);
     static std::optional<Package> fromDirectory(const QString &dir, QString *error = nullptr);
     static std::optional<Package> builtIn(const QString &id, QString *error = nullptr); // ":/apps/<id>"
+    // Le texte d'un champ traduit du manifeste : un texte tel quel ; un objet {"<langue>": texte} : celui de language
+    // (la langue de l'interface, prise à la lecture du paquet), sinon l'anglais, sinon le premier code dans l'ordre
+    // alphabétique ; vide si aucun ne convient
+    static QString localized(const QJsonValue &value, const QString &language);
     static QStringList builtInIds(); // triés
+    // Enregistrements de la plateforme elle-même (demandes et offres d'apps, cf. appsharing.h) : identifiant
+    // qu'aucun paquet ne peut prendre
+    static constexpr char PlatformId[] = "apps";
+    static QStringList reservedIds(); // builtInIds et PlatformId
 
     // Les fichiers d'un dossier de paquet, tels qu'ils seraient empaquetés (vide : dossier illisible, cf. error)
     static QMap<QString, QByteArray> filesOf(const QString &dir, QString *error = nullptr);

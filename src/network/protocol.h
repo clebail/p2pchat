@@ -29,7 +29,8 @@ QString cleanNick(const QString &nick);
 // 17 : messages lus synchronisés entre nos postes (cf. devicesync.h ; sans effet pour les autres membres)
 // 18 : messages, réactions et modifications liés à leur conversation (cf. Message::bindToGroup)
 // 19 : jeux (enregistrements « game », cf. gamerecord.h)
-constexpr int Version = 19;
+// 20 : deux inventaires de synchronisation, messages et enregistrements des apps (cf. History::SplitVersion)
+constexpr int Version = 20;
 constexpr int GroupBindingVersion = 18;
 constexpr int FilesVersion = 9;
 constexpr int BinaryVersion = 10;

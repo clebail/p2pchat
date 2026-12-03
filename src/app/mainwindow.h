@@ -1,4 +1,5 @@
 #pragma once
+#include "appsharing.h"
 #include "attachment.h"
 #include "chatview.h"
 #include "conversation.h"
@@ -128,6 +129,15 @@ private:
     void installApp(const QByteArray &archive);
     void installAppFromFile();
     void shareApp(const QString &id); // joint son fichier au prochain message de la conversation affichée
+    QString appFile(const QString &id); // copie de son fichier .p2papp, prête à joindre ; vide si impossible
+    static QByteArray receivedFile(GroupNode &node, const QString &fileId); // vide : pas (encore) là
+    // Apps que d'autres membres utilisent et que nous n'avons pas (cf. appsharing.h) : bandeau au-dessus de la
+    // saisie (demander, installer, ignorer), réponse automatique aux demandes des autres
+    AppSharing::File appToShare(const QString &app);
+    void updateAppBar();
+    void appBarClicked();
+    void dismissApp();
+    void fetchOfferedApps(Conversation *c);
     void showInstalledApps();
 
     // « Alice écrit… » : signal envoyé aux membres connectés, au plus toutes les 3 s pendant la frappe
@@ -267,13 +277,16 @@ private:
     QWidget *m_sidebar = nullptr;
     QListWidget *m_convList = nullptr;
     QToolButton *m_sidebarButton = nullptr;
-    QToolButton *m_gamesButton = nullptr; // 🎲 : les jeux du jour, le go
-    QList<QAction *> m_installedAppActions; // menu 🎲 : une ligne par jeu installé
+    QToolButton *m_appsButton = nullptr; // 🧩 : les jeux et les apps, intégrés puis installés
+    QList<QAction *> m_installedAppActions; // menu 🧩 : une ligne par app installée
     Apps::Library *m_library = nullptr;  // jeux installés, pour toutes les conversations
     bool m_sidebarWanted = true; // choix de l'utilisateur (la colonne se replie d'elle-même si c'est étroit)
     Composer *m_input = nullptr;
     std::unique_ptr<SpellChecker> m_spell;
     MentionCompleter *m_mentions = nullptr;
+    QWidget *m_appBar = nullptr; // une app que d'autres utilisent et que nous n'avons pas
+    QLabel *m_appLabel = nullptr;
+    QPushButton *m_appButton = nullptr;
     QWidget *m_replyBar = nullptr;
     QLabel *m_replyLabel = nullptr;
     QString m_replyTo; // identifiant du message cité par le message en cours d'écriture
