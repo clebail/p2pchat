@@ -24,7 +24,7 @@ void Library::load()
     const QDir dir(m_dir);
     for (const QString &name : dir.entryList({QStringLiteral("*.p2papp")}, QDir::Files, QDir::Name)) {
         QFile f(dir.filePath(name));
-        if (!f.open(QIODevice::ReadOnly) || f.size() > Package::MaxBytes * 2)
+        if (!f.open(QIODevice::ReadOnly) || f.size() > Package::MaxArchiveBytes)
             continue;
         const std::optional<Package> p = Package::fromArchive(f.readAll());
         // Rangé sous son identifiant : un fichier renommé ou remplacé sur le disque n'est pas repris

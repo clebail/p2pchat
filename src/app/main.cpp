@@ -73,7 +73,7 @@ int checkApp(const char *path)
     QFile f(QString::fromLocal8Bit(path));
     QString error;
     const std::optional<Apps::Package> p =
-        f.open(QIODevice::ReadOnly) ? Apps::Package::fromArchive(f.read(Apps::Package::MaxBytes * 2), &error)
+        f.open(QIODevice::ReadOnly) ? Apps::Package::fromArchive(f.read(Apps::Package::MaxArchiveBytes + 1), &error)
                                     : std::nullopt;
     if (!p) {
         err << QObject::tr("Paquet refusé : %1").arg(error.isEmpty() ? f.errorString() : error) << Qt::endl;

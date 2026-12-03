@@ -147,6 +147,11 @@ A package is third-party code, inside an app that holds identity keys and can sh
     citing its file id (SHA-256 of the file, the same for everybody). The file downloads, then *Install…* opens the
     usual dialog. These are records of the platform itself, under the reserved id `apps`
     (`"k"`: `request` or `offer`). ✕ stops suggesting that version.
+  - An offer is only its author's claim. Its file is downloaded only if its announced size can be a package's, and
+    used only once it has arrived and proved to be a signed package of that app and that version; a false offer
+    silences nobody (a member who has the app answers unless an offer already cites their own file). A member only
+    answers for an app they have already used in that conversation, so a request does not reveal what a device has
+    installed.
 - **Versions**: `api` in the manifest is the version of the package contract, separate from `Protocol::Version`; the
   app refuses packages that need a newer one.
 

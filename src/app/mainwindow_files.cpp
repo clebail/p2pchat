@@ -213,10 +213,12 @@ void MainWindow::openFile(const QString &fileId)
         return;
     // Une application reçue : proposée à l'installation (vérifié, montré), jamais confié au système
     if (QFileInfo(info->name).suffix().compare(QLatin1String("p2papp"), Qt::CaseInsensitive) == 0) {
-        QByteArray archive;
-        for (int i = 0; i < info->chunkCount() && archive.size() <= Apps::Package::MaxBytes * 2; ++i)
-            archive += m_node->files().readChunk(fileId, i);
-        installApp(archive);
+        const QByteArray archive = AppSharing::receivedArchive(*m_node, fileId);
+        if (archive.isEmpty())
+            PlainBox::warning(this, tr("Installer une application"),
+                              tr("Cette application ne peut pas être installée : fichier trop gros."));
+        else
+            installApp(archive);
         return;
     }
     if (Files::isRisky(info->name)
@@ -286,7 +288,7 @@ void MainWindow::installAppFromFile()
         PlainBox::warning(this, tr("Installer une application"), tr("Impossible de lire %1.").arg(path));
         return;
     }
-    installApp(f.read(Apps::Package::MaxBytes * 2));
+    installApp(f.read(Apps::Package::MaxArchiveBytes + 1)); // plus : refusé
 }
 
 QString MainWindow::appFile(const QString &id)
@@ -313,17 +315,6 @@ void MainWindow::shareApp(const QString &id)
     attachPath(path);
 }
 
-QByteArray MainWindow::receivedFile(GroupNode &node, const QString &fileId)
-{
-    const auto info = node.files().info(fileId);
-    if (!info || !node.files().has(fileId))
-        return {};
-    QByteArray bytes;
-    for (int i = 0; i < info->chunkCount() && bytes.size() <= Apps::Package::MaxBytes * 2; ++i)
-        bytes += node.files().readChunk(fileId, i);
-    return bytes;
-}
-
 // Une demande d'app à laquelle nous savons répondre (cf. appsharing.h) : son fichier, joint à la conversation sans
 // rien demander (elle y est déjà utilisée)
 AppSharing::File MainWindow::appToShare(const QString &app)
@@ -348,7 +339,7 @@ void MainWindow::updateAppBar()
     const QString who = m.players.isEmpty() ? tr("Un membre") : names.value(m.players.first(), tr("Un membre"));
     const int others = int(m.players.size()) - 1;
     QString name = QStringLiteral("« %1 »").arg(m.app);
-    const QByteArray archive = m.fileId.isEmpty() ? QByteArray() : receivedFile(m_shown->node(), m.fileId);
+    const QByteArray archive = m_shown->appSharing().offeredArchive(m.app, m.version);
     if (!archive.isEmpty())
         if (const std::optional<Apps::Package> p = Apps::Package::fromArchive(archive))
             name = p->icon.isEmpty() ? p->name : p->icon + QLatin1Char(' ') + p->name;
@@ -383,8 +374,7 @@ void MainWindow::appBarClicked()
     if (!m_shown)
         return;
     const QString app = m_appBar->property("app").toString(), version = m_appBar->property("version").toString();
-    const QString fileId = m_shown->appSharing().offeredFile(app, version);
-    const QByteArray archive = fileId.isEmpty() ? QByteArray() : receivedFile(m_shown->node(), fileId);
+    const QByteArray archive = m_shown->appSharing().offeredArchive(app, version);
     if (!archive.isEmpty())
         installApp(archive); // fenêtre habituelle : auteur, empreinte, bac à sable
     else if (!m_shown->appSharing().request(app, version))

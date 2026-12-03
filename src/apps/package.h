@@ -23,6 +23,8 @@ struct Package
     // Limites d'un paquet (archive comprise) : de quoi passer comme un fichier dans une conversation
     static constexpr qint64 MaxBytes = 2 * 1024 * 1024; // contenu des fichiers, décodé
     static constexpr int MaxFiles = 64;
+    // Un fichier .p2papp : le contenu en base64 (un tiers de plus) et le reste du JSON
+    static constexpr qint64 MaxArchiveBytes = MaxBytes * 4 / 3 + 64 * 1024;
 
     QString id, name, icon, kind, description;
     QString dictionary; // langue (« fr ») ; vide : ctx.isWord toujours vrai

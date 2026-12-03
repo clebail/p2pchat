@@ -1,6 +1,7 @@
 #include "appsharing.h"
 
 #include "apptable.h"
+#include "filestore.h"
 #include "gamerecord.h"
 #include "groupnode.h"
 #include "protocol.h"
@@ -77,16 +78,77 @@ bool AppSharing::installedVersion(const QString &app, const QString &version) co
     return m_installed.value(app) == version;
 }
 
-QString AppSharing::offeredFile(const QString &app, const QString &version) const
+QStringList AppSharing::offers(const QString &app, const QString &version) const
 {
+    QStringList out;
     for (const Apps::Event &e : m_table->events()) {
         if (e.kind != Offer || e.round != app)
             continue;
         const QStringList parts = e.payload.split(QLatin1Char(';'));
-        if (parts.size() == 2 && parts[0] == version && isFileId(parts[1]))
-            return parts[1];
+        if (parts.size() == 2 && parts[0] == version && isFileId(parts[1]) && !out.contains(parts[1]))
+            out << parts[1];
     }
-    return {};
+    return out;
+}
+
+QByteArray AppSharing::receivedArchive(GroupNode &node, const QString &fileId)
+{
+    std::optional<Files::FileInfo> info = node.announcedFile(fileId);
+    if (!info)
+        info = node.files().info(fileId);
+    if (!info || info->size > Apps::Package::MaxArchiveBytes || !node.files().has(fileId))
+        return {};
+    QByteArray bytes;
+    for (int i = 0; i < info->chunkCount(); ++i)
+        bytes += node.files().readChunk(fileId, i);
+    return bytes.size() <= Apps::Package::MaxArchiveBytes ? bytes : QByteArray();
+}
+
+bool AppSharing::verified(const QString &fileId, const QString &app, const QString &version) const
+{
+    const QString key = fileId + QLatin1Char(':') + keyOf(app, version);
+    const auto known = m_verdicts.constFind(key);
+    if (known != m_verdicts.constEnd())
+        return *known;
+    const std::optional<Apps::Package> p = Apps::Package::fromArchive(receivedArchive(m_node, fileId));
+    const bool ok = p && p->id == app && p->fingerprint.left(TagLength) == version;
+    m_verdicts.insert(key, ok);
+    return ok;
+}
+
+QString AppSharing::offeredFile(const QString &app, const QString &version) const
+{
+    QString downloading, announced;
+    for (const QString &fileId : offers(app, version)) {
+        const std::optional<Files::FileInfo> info = m_node.announcedFile(fileId);
+        if (!info && !m_node.files().has(fileId)) {
+            if (announced.isEmpty())
+                announced = fileId; // son message n'est pas (encore) arrivé
+        } else if (info && info->size > Apps::Package::MaxArchiveBytes) {
+            continue; // pas un paquet : jamais téléchargé
+        } else if (m_node.files().has(fileId)) {
+            if (verified(fileId, app, version))
+                return fileId;
+        } else if (downloading.isEmpty()) {
+            downloading = fileId;
+        }
+    }
+    return !downloading.isEmpty() ? downloading : announced;
+}
+
+QByteArray AppSharing::offeredArchive(const QString &app, const QString &version) const
+{
+    const QString fileId = offeredFile(app, version);
+    return !fileId.isEmpty() && m_node.files().has(fileId) ? receivedArchive(m_node, fileId) : QByteArray();
+}
+
+bool AppSharing::usedHere(const QString &app, const QString &version) const
+{
+    const QString me = m_table->me(), cited = version + QLatin1Char(':');
+    for (const QJsonObject &r : m_node.gameRecords(app))
+        if (Apps::payload(r).startsWith(cited) && m_node.playerOf(r.value(QStringLiteral("a")).toString()) == me)
+            return true;
+    return false;
 }
 
 QSet<QString> AppSharing::dismissed() const
@@ -170,20 +232,23 @@ void AppSharing::dismiss(const QString &app, const QString &version)
 
 void AppSharing::onRequest(const QString &app, const QString &version)
 {
+    // Seulement une app dont nous nous sommes déjà servis ici : une demande ne fait pas dire ce que ce poste a installé
     const QString key = keyOf(app, version);
-    if (!isVersion(version) || !installedVersion(app, version) || m_scheduled.contains(key)
-        || !offeredFile(app, version).isEmpty())
+    if (!isVersion(version) || !installedVersion(app, version) || m_scheduled.contains(key) || !usedHere(app, version))
         return;
+    // Déjà servie : notre offre, ou un fichier arrivé et vérifié (sans lire ni joindre le nôtre pour s'en assurer)
+    const QString me = m_table->me(), offered = offeredFile(app, version);
+    if (!offered.isEmpty() && m_node.files().has(offered))
+        return;
+    for (const Apps::Event &e : m_table->events())
+        if (e.kind == Offer && e.round == app && e.player == me && e.payload.startsWith(version + QLatin1Char(';')))
+            return;
     m_scheduled.insert(key);
     const int delay = int(QRandomGenerator::global()->bounded(m_minDelay, m_maxDelay + 1));
     QTimer::singleShot(delay, this, [this, app, version, key] {
-        // Toujours à nous de répondre ? Personne d'autre ne l'a fait, et nous l'avons toujours
-        if (!m_scheduled.contains(key) || !offeredFile(app, version).isEmpty() || !installedVersion(app, version)) {
-            m_scheduled.remove(key);
-            return;
-        }
-        m_scheduled.remove(key);
-        answer(app, version);
+        // Toujours à nous de répondre ? Nous l'avons toujours (answer vérifie que personne n'a offert notre fichier)
+        if (m_scheduled.remove(key) && installedVersion(app, version))
+            answer(app, version);
     });
 }
 
@@ -193,8 +258,13 @@ void AppSharing::answer(const QString &app, const QString &version)
     QFile f(file.path);
     if (file.path.isEmpty() || !f.open(QIODevice::ReadOnly))
         return;
-    // Le fichier joint a pour identifiant le SHA-256 de son contenu (cf. Files::FileInfo::id) : l'offre le cite
+    // Le fichier joint a pour identifiant le SHA-256 de son contenu (cf. Files::FileInfo::id) : l'offre le cite. Déjà
+    // offert (par un autre membre qui l'a, ou par nous) : rien à faire ; une autre offre, peut-être fausse, ne compte
+    // pas, sauf un fichier arrivé et vérifié
     const QString fileId = QString::fromLatin1(QCryptographicHash::hash(f.readAll(), QCryptographicHash::Sha256).toHex());
+    const QString offered = offeredFile(app, version);
+    if (offers(app, version).contains(fileId) || (!offered.isEmpty() && m_node.files().has(offered)))
+        return;
     if (m_node.sendFile(file.path, file.caption).isEmpty())
         return; // pas de réseau : à la prochaine demande, ou au prochain lancement
     offer(app, version, fileId);

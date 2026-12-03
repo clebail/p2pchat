@@ -1948,6 +1948,10 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <source>Jeux et apps</source>
         <translation>Games and apps</translation>
     </message>
+    <message>
+        <source>Cette application ne peut pas être installée : fichier trop gros.</source>
+        <translation>This app cannot be installed: the file is too large.</translation>
+    </message>
 </context>
 <context>
     <name>Notifier</name>

@@ -213,8 +213,7 @@ QByteArray Package::pack(const QMap<QString, QByteArray> &files, const QByteArra
 
 std::optional<Package> Package::fromArchive(const QByteArray &archive, QString *error)
 {
-    // Base64 : un tiers de plus que le contenu, et le reste du JSON
-    if (archive.size() > MaxBytes * 3 / 2 + 64 * 1024)
+    if (archive.size() > MaxArchiveBytes)
         return fail(error, QStringLiteral("fichier trop gros"));
     QJsonParseError parse;
     const QJsonDocument doc = QJsonDocument::fromJson(archive, &parse);

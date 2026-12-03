@@ -130,7 +130,6 @@ private:
     void installAppFromFile();
     void shareApp(const QString &id); // joint son fichier au prochain message de la conversation affichée
     QString appFile(const QString &id); // copie de son fichier .p2papp, prête à joindre ; vide si impossible
-    static QByteArray receivedFile(GroupNode &node, const QString &fileId); // vide : pas (encore) là
     // Apps que d'autres membres utilisent et que nous n'avons pas (cf. appsharing.h) : bandeau au-dessus de la
     // saisie (demander, installer, ignorer), réponse automatique aux demandes des autres
     AppSharing::File appToShare(const QString &app);

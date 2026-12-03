@@ -985,7 +985,9 @@ private slots:
     }
 
     // Une app que B n'a pas : A l'utilise, B la voit, la demande ; A répond tout seul (son fichier joint, puis l'offre
-    // qui le cite), une seule fois ; B la reçoit et l'installe. Ignorée : plus proposée. « apps » est réservé
+    // qui le cite), une seule fois, pas avant de s'en être servi ici, et malgré une offre fausse ; B la reçoit et
+    // l'installe. Une offre d'un fichier trop gros ou d'un autre paquet ne compte pas. Ignorée : plus proposée.
+    // « apps » est réservé
     void missingAppIsRequestedAndOffered()
     {
         pair();
@@ -1010,6 +1012,20 @@ private slots:
             return app == "mines-plus" ? AppSharing::File{path, "💣 Démineur plus"} : AppSharing::File{};
         });
         QVERIFY(b.conv->appSharing().missing().isEmpty());
+        const QString version = p.fingerprint.left(AppSharing::TagLength);
+        const QString fileId = QString::fromLatin1(QCryptographicHash::hash(archive, QCryptographicHash::Sha256).toHex());
+        auto offers = [&a](const QString &file) {
+            int n = 0;
+            for (const QJsonObject &r : a.conv->node().gameRecords("apps"))
+                n += Apps::kind(r) == "offer" && Apps::payload(r).endsWith(file);
+            return n;
+        };
+
+        // Demandée avant que A s'en serve dans la conversation : il ne dit pas qu'il l'a
+        QVERIFY(b.conv->appSharing().request("mines-plus", version));
+        QTRY_COMPARE(a.conv->node().gameRecords("apps").size(), 1);
+        QTest::qWait(100); // la réponse partirait aussitôt (délai nul)
+        QCOMPARE(offers(fileId), 0);
 
         // A joue une partie : B voit l'app qui lui manque, et qui l'utilise
         PackageApp *host = a.conv->packageApp("mines-plus");
@@ -1025,7 +1041,7 @@ private slots:
         QCOMPARE(missing.app, QString("mines-plus"));
         QCOMPARE(missing.version, p.fingerprint.left(AppSharing::TagLength));
         QCOMPARE(missing.players, QStringList({a.conv->node().ownPlayer()}));
-        QVERIFY(missing.fileId.isEmpty() && !missing.requested);
+        QVERIFY(missing.fileId.isEmpty() && missing.requested);
         QVERIFY(a.conv->appSharing().missing().isEmpty()); // il l'a
 
         // Un enregistrement sous un nom qui ne peut pas être celui d'un paquet : rien à demander, rien d'affiché
@@ -1034,10 +1050,13 @@ private slots:
         QTRY_COMPARE(b.conv->node().gameRecords("Démineur <b>plus</b>").size(), 1);
         QCOMPARE(b.conv->appSharing().missing().size(), 1);
 
-        // B la demande ; A répond : le fichier, puis l'offre qui le cite ; petit, il arrive tout seul
+        // Une offre fausse (un fichier jamais annoncé) ne fait pas taire A
+        const QString ghost(64, 'e');
+        QVERIFY(b.conv->appSharing().offer(missing.app, missing.version, ghost));
+        QTRY_COMPARE(b.conv->appSharing().missing().first().fileId, ghost);
+
+        // B la demande de nouveau ; A répond : le fichier, puis l'offre qui le cite ; petit, il arrive tout seul
         QVERIFY(b.conv->appSharing().request(missing.app, missing.version));
-        QVERIFY(b.conv->appSharing().missing().first().requested);
-        const QString fileId = QString::fromLatin1(QCryptographicHash::hash(archive, QCryptographicHash::Sha256).toHex());
         QTRY_COMPARE(b.conv->appSharing().missing().first().fileId, fileId);
         QTRY_VERIFY(b.conv->node().files().has(fileId));
         QByteArray received;
@@ -1049,13 +1068,31 @@ private slots:
         // Une seule réponse : une nouvelle demande n'en fait pas d'autre
         QVERIFY(b.conv->appSharing().request(missing.app, missing.version));
         QTest::qWait(300);
-        auto offers = [&a] {
-            int n = 0;
-            for (const QJsonObject &r : a.conv->node().gameRecords("apps"))
-                n += Apps::kind(r) == "offer";
-            return n;
-        };
-        QCOMPARE(offers(), 1);
+        QCOMPARE(offers(fileId), 1);
+        QCOMPARE(b.conv->appSharing().offeredArchive(missing.app, missing.version), archive);
+
+        // Pour une autre version : un fichier trop gros pour un paquet n'est pas retenu, ni un paquet arrivé qui n'est
+        // pas cette version ; une offre dont le fichier n'est pas annoncé reste en attente
+        const QString other("0123456789abcdef");
+        const QString big = dir.filePath("gros.p2papp");
+        {
+            QFile f(big);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(int(Apps::Package::MaxArchiveBytes) + 1, 'x'));
+        }
+        QVERIFY(!a.conv->node().sendFile(big).isEmpty());
+        const QString bigId = QString::fromLatin1(
+            QCryptographicHash::hash(QByteArray(int(Apps::Package::MaxArchiveBytes) + 1, 'x'), QCryptographicHash::Sha256)
+                .toHex());
+        QVERIFY(a.conv->appSharing().offer(missing.app, other, bigId));
+        QVERIFY(a.conv->appSharing().offer(missing.app, other, fileId));
+        QTRY_COMPARE(offers(bigId) + offers(fileId), 3);
+        QTRY_VERIFY(b.conv->node().announcedFile(bigId));
+        QTRY_COMPARE(b.conv->node().gameRecords("apps").size(), 7); // 3 demandes, 4 offres
+        QVERIFY(b.conv->appSharing().offeredFile(missing.app, other).isEmpty());
+        QVERIFY(b.conv->appSharing().offeredArchive(missing.app, other).isEmpty());
+        QVERIFY(a.conv->appSharing().offer(missing.app, other, QString(64, 'd')));
+        QTRY_COMPARE(b.conv->appSharing().offeredFile(missing.app, other), QString(64, 'd'));
 
         // Installée : plus proposée ; désinstallée puis ignorée : plus proposée non plus
         b.conv->setInstalledApps({*Apps::Package::fromArchive(received)});

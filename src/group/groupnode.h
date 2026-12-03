@@ -180,6 +180,8 @@ public:
         QStringList sources;         // membres qui nous l'envoient en ce moment
     };
     FileState fileState(const QString &fileId) const;
+    // La fiche d'un fichier annoncé par un message reçu (taille, morceaux), téléchargé ou non ; nullopt : pas annoncé
+    std::optional<Files::FileInfo> announcedFile(const QString &fileId) const;
 
     // ---- Connexions
     void connectToMembers();

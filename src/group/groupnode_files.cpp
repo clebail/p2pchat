@@ -119,6 +119,12 @@ void GroupNode::cancelDownload(const QString &fileId)
     emit fileChanged(fileId);
 }
 
+std::optional<Files::FileInfo> GroupNode::announcedFile(const QString &fileId) const
+{
+    const auto info = m_fileInfos.constFind(fileId);
+    return info != m_fileInfos.cend() ? std::optional<Files::FileInfo>(*info) : std::nullopt;
+}
+
 GroupNode::FileState GroupNode::fileState(const QString &fileId) const
 {
     FileState state;
