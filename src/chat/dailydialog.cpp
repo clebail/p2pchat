@@ -1,5 +1,6 @@
 #include "dailydialog.h"
 
+#include "chatstyle.h"
 #include "conversation.h"
 
 #include <QDateTime>
@@ -40,6 +41,7 @@ DailyDialog::DailyDialog(Conversation &conversation, const QString &game, QWidge
     m_results->setWordWrap(true);
     m_layout->addWidget(m_results);
     m_streak = new QLabel(this);
+    m_streak->setTextFormat(Qt::RichText); // 🔥 en police d'émojis (cf. ChatStyle::emojiHtml)
     m_streak->setWordWrap(true);
     m_layout->addWidget(m_streak);
 
@@ -145,8 +147,9 @@ void DailyDialog::showResults()
     const int need = Daily::Board::needed(players);
     const int solved = int(std::count_if(results.cbegin(), results.cend(),
                                          [](const Daily::Result &r) { return r.score.solved; }));
-    m_streak->setText(tr("🔥 Série collective : %n jour(s)", nullptr, streak) + QStringLiteral(" · ")
-                      + tr("aujourd'hui : %1/%2 pour la garder").arg(qMin(solved, need)).arg(need));
+    m_streak->setText(ChatStyle::emojiHtml(tr("🔥 Série collective : %n jour(s)", nullptr, streak)
+                                           + QStringLiteral(" · ")
+                                           + tr("aujourd'hui : %1/%2 pour la garder").arg(qMin(solved, need)).arg(need)));
 }
 
 void DailyDialog::tick()

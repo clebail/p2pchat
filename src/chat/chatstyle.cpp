@@ -41,6 +41,22 @@ QIcon emojiIcon(const QString &emoji)
     return QIcon(pm);
 }
 
+QString emojiHtml(const QString &plain)
+{
+    const QString family = Markup::emojiFontFamily();
+    if (family.isEmpty())
+        return plain.toHtmlEscaped();
+    QString html;
+    int pos = 0;
+    for (const auto &run : Markup::emojiRuns(plain)) {
+        html += plain.mid(pos, run.first - pos).toHtmlEscaped();
+        html += QStringLiteral("<span style=\"font-family:'%1'\">%2</span>")
+                    .arg(family.toHtmlEscaped(), plain.mid(run.first, run.second).toHtmlEscaped());
+        pos = run.first + run.second;
+    }
+    return html + plain.mid(pos).toHtmlEscaped();
+}
+
 QFont pillEmojiFont()
 {
     return emojiFont(reactionFont(), EmojiBoost);

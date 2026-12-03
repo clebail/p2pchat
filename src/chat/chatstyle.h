@@ -52,6 +52,9 @@ QFont emojiFont(const QFont &base, qreal scale = 1.0);
 QFont pillEmojiFont();
 // Émoji en icône (menu des jeux, fenêtre d'un jeu) : grand et net à toutes les tailles d'icône
 QIcon emojiIcon(const QString &emoji);
+// Texte ordinaire en HTML, émojis en police couleur : en Qt 5, un émoji trouvé par substitution de police est
+// dessiné comme un masque (rectangle plein de la couleur du texte). Pour un QLabel en Qt::RichText.
+QString emojiHtml(const QString &plain);
 
 // Pastille de réaction : l'émoji (police en couleur) puis le nombre (police ordinaire)
 QString reactionCount(const ChatEntry::Reaction &r);
