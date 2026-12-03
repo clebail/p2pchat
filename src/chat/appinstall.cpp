@@ -3,6 +3,7 @@
 #include "chatstyle.h"
 #include "filestore.h"
 #include "library.h"
+#include "plainbox.h"
 
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
@@ -39,7 +40,7 @@ QString AppInstallDialog::describe(const Apps::Package &p, const QString &author
                                     const std::optional<Apps::Package> &replaced)
 {
     QStringList lines;
-    lines << tr("%1 %2, version %3 (%4)").arg(p.icon, p.name).arg(p.version).arg(kindText(p.kind));
+    lines << tr("%1 %2, version %3 (%4)").arg(p.icon, p.name, QString::number(p.version), kindText(p.kind));
     if (!p.description.isEmpty())
         lines << p.description;
     lines << QString();
@@ -130,9 +131,9 @@ InstalledAppsDialog::InstalledAppsDialog(Apps::Library &library, std::function<v
     });
     connect(m_uninstall, &QPushButton::clicked, this, [this, selected] {
         const std::optional<Apps::Package> p = m_library.find(selected());
-        if (p && QMessageBox::question(this, windowTitle(),
-                                       tr("Désinstaller %1 ? Ce qui a été fait avec elle ne pourra plus s'afficher sur ce poste.")
-                                           .arg(p->name))
+        if (p && PlainBox::question(this, windowTitle(),
+                                    tr("Désinstaller %1 ? Ce qui a été fait avec elle ne pourra plus s'afficher sur ce poste.")
+                                        .arg(p->name))
                      == QMessageBox::Yes)
             m_library.uninstall(p->id);
     });
@@ -150,9 +151,8 @@ void InstalledAppsDialog::refresh()
     m_list->clear();
     for (const Apps::Package &p : m_library.installed()) {
         auto *item = new QListWidgetItem(tr("%1, version %2 · %3\n%4")
-                                             .arg(p.name)
-                                             .arg(p.version)
-                                             .arg(Files::formatSize(p.size), p.description),
+                                             .arg(p.name, QString::number(p.version), Files::formatSize(p.size),
+                                                  p.description),
                                          m_list);
         if (!p.icon.isEmpty())
             item->setIcon(ChatStyle::emojiIcon(p.icon));

@@ -63,7 +63,9 @@ messenger, but centralised). Serverless, encrypted, asynchronous group apps is a
 - **Rebuild cost is an attack surface**: a member can publish thousands of valid-looking records. Rebuilds must be
   linear in the number of records, cached, and must not allocate per step (the go board went from 3.9 s to 58 ms on
   macOS by reusing its arrays).
-- **Names are untrusted text**: never interpreted as markup, never fed to `.arg()` twice.
+- **Names are untrusted text**: never interpreted as markup (message boxes included), never fed to `.arg()` twice;
+  a package's name, icon and description lose their control and bidirectional characters, so they cannot disguise
+  the author or the fingerprint shown next to them.
 - **Clocks are declared**: anything relying on time (deadlines, chronos) is an honest-player convenience, not a
   guarantee.
 - **Conflicts without a server** need a rule every device applies the same way: in go, the longest legal chain of

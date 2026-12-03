@@ -33,7 +33,7 @@ A folder with:
 | Field | |
 |---|---|
 | `id` | `a-z`, `0-9` and `-`, 32 characters at most. It names the app's records: never change it. The ids of the built-in apps are reserved |
-| `name`, `description`, `icon` | shown in the 🧩 menu and the install dialog (60, 300 and 8 characters at most). `name` and `description` are a text, or a text per language: `{"en": "Poll", "fr": "Sondage"}` |
+| `name`, `description`, `icon` | shown in the 🧩 menu and the install dialog (60, 300 and 8 characters at most, on one line: line breaks become spaces, control and bidirectional formatting characters are removed). `name` and `description` are a text, or a text per language: `{"en": "Poll", "fr": "Sondage"}` |
 | `version` | an integer from 1; a new version replaces the installed one |
 | `api` | the contract version, `1` today; an app asking for a newer one is refused |
 | `kind` | `free` (played whenever you want, alone), `match` (between members), `daily` (one puzzle a day, the same for everybody) |

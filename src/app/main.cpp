@@ -7,6 +7,7 @@
 #include "singleinstance.h"
 #include "terminalclient.h"
 #include "vault.h"
+#include "plainbox.h"
 
 #include <QApplication>
 #include <QDir>
@@ -169,7 +170,7 @@ int main(int argc, char *argv[])
     SingleInstance instance(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
     if (!instance.acquire()) {
         if (!instance.activateRunning())
-            QMessageBox::information(nullptr, "P2P Chat", QObject::tr("P2P Chat est déjà ouvert."));
+            PlainBox::information(nullptr, "P2P Chat", QObject::tr("P2P Chat est déjà ouvert."));
         return 0;
     }
     if (!openVault(settings))

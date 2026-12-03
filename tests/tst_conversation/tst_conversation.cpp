@@ -6,6 +6,7 @@
 #include "scriptrules.h"
 #include "appinstall.h"
 #include "appsharing.h"
+#include "apptable.h"
 #include "gamerecord.h"
 #include "appview.h"
 #include "library.h"
@@ -16,6 +17,7 @@
 #include "spellchecker.h"
 #include "notifications.h"
 #include "person.h"
+#include "plainbox.h"
 
 #include <QApplication>
 #include <QBuffer>
@@ -24,6 +26,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QNetworkProxy>
+#include <QTimer>
 #include <QPushButton>
 #include <QSettings>
 #include <QTableWidget>
@@ -787,6 +790,25 @@ private slots:
         QCOMPARE(table->item(0, 1)->text(), a.nick);
     }
 
+    // Les boîtes de message en texte brut : un pseudo ou un texte de paquet qui ressemble à du HTML s'affiche tel quel
+    // (pas de mise en forme, pas de lien ouvert hors de Tor)
+    void plainBoxesShowTextAsWritten()
+    {
+        const QString text = "<a href='https://example.org'>Bob</a> vous propose ceci";
+        QString shown;
+        Qt::TextFormat format = Qt::AutoText;
+        QTimer::singleShot(0, [&] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            shown = box->text();
+            format = box->textFormat();
+            box->button(QMessageBox::No)->click();
+        });
+        QCOMPARE(PlainBox::question(nullptr, "Titre", text), QMessageBox::No);
+        QCOMPARE(shown, text);
+        QCOMPARE(format, Qt::PlainText);
+    }
+
     // Installer un jeu reçu : son auteur nommé s'il est membre (sa personne, commune à ses postes), averti sinon ; la
     // version remplacée ; la liste des jeux installés et le partage
     void installingAnApp()
@@ -816,6 +838,12 @@ private slots:
         older.fingerprint = QString(64, 'a');
         QVERIFY(AppInstallDialog::describe(p, a.nick, older).contains("Remplace la version 0"));
         QVERIFY(AppInstallDialog::describe(p, a.nick, p).contains("déjà installée"));
+        // Un nom qui ressemble à des marques de .arg() ne prend pas la place de la version ni de la sorte
+        Apps::Package marked = p;
+        marked.name = "X %3 %4";
+        QVERIFY2(AppInstallDialog::describe(marked, a.nick, std::nullopt).startsWith(p.icon + " X %3 %4, version "
+                                                                                     + QString::number(p.version) + " ("),
+                 qPrintable(AppInstallDialog::describe(marked, a.nick, std::nullopt)));
         AppInstallDialog same(p, a.nick, p);
         QVERIFY(!same.findChild<QPushButton *>("install")->isEnabled());
         AppInstallDialog fresh(p, a.nick, std::nullopt);
@@ -999,6 +1027,12 @@ private slots:
         QCOMPARE(missing.players, QStringList({a.conv->node().ownPlayer()}));
         QVERIFY(missing.fileId.isEmpty() && !missing.requested);
         QVERIFY(a.conv->appSharing().missing().isEmpty()); // il l'a
+
+        // Un enregistrement sous un nom qui ne peut pas être celui d'un paquet : rien à demander, rien d'affiché
+        Apps::Table odd(a.conv->node(), a.conv->store(), "Démineur <b>plus</b>");
+        QVERIFY(odd.publish("r1", "move", p.fingerprint.left(AppSharing::TagLength) + ":x"));
+        QTRY_COMPARE(b.conv->node().gameRecords("Démineur <b>plus</b>").size(), 1);
+        QCOMPARE(b.conv->appSharing().missing().size(), 1);
 
         // B la demande ; A répond : le fichier, puis l'offre qui le cite ; petit, il arrive tout seul
         QVERIFY(b.conv->appSharing().request(missing.app, missing.version));

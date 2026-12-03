@@ -337,6 +337,36 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         QVERIFY2(error.contains("incomplet"), qPrintable(error));
     }
 
+    // Les textes du manifeste tels qu'ils s'affichent : ni contrôle (séquences d'échappement dans un terminal), ni
+    // mise en forme bidirectionnelle (un nom qui retournerait l'auteur ou l'empreinte affichés après lui), sur une ligne
+    void manifestTextsAreDisplayable()
+    {
+        QCOMPARE(Package::displayText(QString::fromUtf8("Mines\u202E\u2066 plus\u2069\u200F"), 60), QString("Mines plus"));
+        QCOMPARE(Package::displayText("\x1b]0;titre\x07Mines\r\n\tplus\x7f\u0085 ", 60), QString("]0;titreMines plus"));
+        QCOMPARE(Package::displayText(QString::fromUtf8("a\u2028b\u2029  c"), 60), QString("a b c"));
+        QCOMPARE(Package::displayText(QString::fromUtf8("💣💣"), 3), QString::fromUtf8("💣")); // pas de moitié d'émoji
+        QCOMPARE(Package::displayText(QString::fromUtf8("💣💣"), 4), QString::fromUtf8("💣💣"));
+
+        QMap<QString, QByteArray> files = Package::filesOf(":/apps/mines");
+        QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+        m.insert("name", QJsonObject{{"fr", QString::fromUtf8("Mines\u202Eulp")}, {"en", QString::fromUtf8("Mines\u202Eulp")}});
+        m.insert("icon", "\x1b[31m💣");
+        m.insert("description", "Une ligne\nune autre\x1b[2J");
+        files.insert("manifest.json", QJsonDocument(m).toJson());
+        const std::optional<Package> p = Package::fromFiles(files);
+        QVERIFY(p);
+        QCOMPARE(p->name, QString("Minesulp"));
+        QCOMPARE(p->icon, QString::fromUtf8("[31m💣"));
+        QCOMPARE(p->description, QString("Une ligne une autre[2J"));
+
+        // Un chemin refusé, cité dans l'erreur, l'est nettoyé lui aussi
+        files.insert("assets/x\x1b[2J\u202E", "x");
+        QString error;
+        QVERIFY(!Package::fromFiles(files, &error));
+        QVERIFY2(error.contains("assets/x[2J") && !error.contains(QChar(0x1b)) && !error.contains(QChar(0x202E)),
+                 qPrintable(error));
+    }
+
     // Les règles de Lettro, figées (elles ont été celles du C++ des premières versions, mot pour mot et verdict pour
     // verdict) : le mot de chaque jour dans chaque conversation (liste parcourue en entier, et au-delà), et le
     // jugement des résultats publiés, valables ou non

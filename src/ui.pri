@@ -19,6 +19,7 @@ SOURCES += \
     $$PWD/chat/appview.cpp \
     $$PWD/chat/packagedialog.cpp \
     $$PWD/chat/packageapp.cpp \
+    $$PWD/chat/plainbox.cpp \
     $$PWD/chat/scriptdailydialog.cpp \
     $$PWD/chat/mentioncompleter.cpp
 
@@ -35,6 +36,7 @@ HEADERS += \
     $$PWD/chat/appview.h \
     $$PWD/chat/packagedialog.h \
     $$PWD/chat/packageapp.h \
+    $$PWD/chat/plainbox.h \
     $$PWD/chat/scriptdailydialog.h \
     $$PWD/chat/hoverbar.h \
     $$PWD/chat/mentioncompleter.h

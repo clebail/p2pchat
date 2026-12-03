@@ -142,7 +142,7 @@ on Linux (gcc, Qt 5 and Qt 6, with a second pass under sanitizers), macOS (clang
 
 ## ⚙️ Internals worth knowing
 
-- **Protocol**: version 18. Messages, edits, reactions, avatars, conversation names, governance records,
+- **Protocol**: version 20. Messages, edits, reactions, avatars, conversation names, governance records,
   device certificates and revocations are all signed records, relayed and synchronized like messages. Every
   received record is first checked for shape (`Protocol::Message::wellFormed`: id ≤ 64 characters, date at most
   one day ahead, ≤ 240 KB) so that no member can make sync frames exceed the 256 KB limit; nicknames lose their
@@ -158,6 +158,13 @@ on Linux (gcc, Qt 5 and Qt 6, with a second pass under sanitizers), macOS (clang
 - **Images** travel inside the message itself (JPEG ≤ 150 KB, or GIF ≤ 150 KB as is). For versions that cannot
   show them, the message carries the text `📷 Image (mettez à jour P2P Chat pour la voir)`.
 - **Mentions** (`@pseudo`, `@tous`) are detected in the signed text: they need no protocol change.
+- **Text written by others** (nicknames, conversation names, file names, everything a package writes) is plain
+  text wherever it is shown: `QLabel`s set to `Qt::PlainText`, message boxes through `PlainBox` (a `QMessageBox`
+  guesses the format otherwise, and opens links with a click, outside Tor), HTML only with each piece escaped
+  (`toHtmlEscaped`). One `.arg()` with all the values, never chained after an untrusted one (`%2` in a name would
+  be replaced next). A package's own texts also lose their control and bidirectional formatting characters when
+  it is read (`Package::displayText`): they cannot reverse the author or the fingerprint shown after them, nor
+  send escape sequences to a terminal (`--check-app`).
 - **Linked devices** sync through a hidden group that only contains the person's devices. Read messages travel
   as identifiers (per conversation, the last 100 read within 14 days) in the state each device sends.
 
@@ -201,6 +208,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `chatstyle.*` | Colours, sizes, fonts and text layout of the bubbles |
 | `composer.*` | Multi-line input field (Enter / Shift+Enter, height, pasting images) |
 | `mentioncompleter.*` | `@nickname` autocompletion in the input field |
+| `plainbox.*` | `QMessageBox::information`, `warning`, `question` and `critical` in plain text (`PlainBox`): every message box that is not deliberate HTML |
 
 **`src/group/`**: group
 

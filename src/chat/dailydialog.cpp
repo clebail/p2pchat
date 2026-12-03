@@ -29,6 +29,7 @@ DailyDialog::DailyDialog(Conversation &conversation, const QString &game, QWidge
 
     m_row = new QHBoxLayout;
     m_chrono = new QLabel(this);
+    m_chrono->setTextFormat(Qt::PlainText); // le score est écrit par le paquet
     QFont big = m_chrono->font();
     big.setPointSizeF(big.pointSizeF() * 1.3);
     big.setBold(true);

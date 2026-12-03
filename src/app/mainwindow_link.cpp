@@ -5,6 +5,7 @@
 #include "mainwindow.h"
 #include "person.h"
 #include "switchboard.h"
+#include "plainbox.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -25,12 +26,12 @@
 void MainWindow::linkAnotherDevice()
 {
     if (m_group->personUnlinked()) {
-        QMessageBox::information(this, tr("Lier un autre poste"),
-                                 tr("Ce poste a été délié de votre compte : il ne peut plus en lier d'autres."));
+        PlainBox::information(this, tr("Lier un autre poste"),
+                              tr("Ce poste a été délié de votre compte : il ne peut plus en lier d'autres."));
         return;
     }
     if (m_onion.isEmpty()) {
-        QMessageBox::information(this, tr("Lier un autre poste"), tr("Le réseau n'est pas encore prêt."));
+        PlainBox::information(this, tr("Lier un autre poste"), tr("Le réseau n'est pas encore prêt."));
         return;
     }
     QDialog dlg(this);
@@ -111,7 +112,7 @@ void MainWindow::linkAnotherDevice()
 void MainWindow::linkThisDevice()
 {
     if (m_group->personUnlinked()) {
-        QMessageBox::information(
+        PlainBox::information(
             this, tr("Lier ce poste"),
             tr("Ce poste a été délié de votre compte : il ne peut plus être rattaché à aucun compte."));
         return;
@@ -126,7 +127,7 @@ void MainWindow::linkThisDevice()
         return;
     }
     if (m_onion.isEmpty()) {
-        QMessageBox::information(this, tr("Lier ce poste"), tr("Le réseau n'est pas encore prêt."));
+        PlainBox::information(this, tr("Lier ce poste"), tr("Le réseau n'est pas encore prêt."));
         return;
     }
     bool ok = false;
@@ -139,11 +140,11 @@ void MainWindow::linkThisDevice()
         return;
     const auto code = DeviceLink::Code::fromCode(text);
     if (!code) {
-        QMessageBox::warning(this, tr("Lier ce poste"), tr("Ce code n'est pas valide (incomplet ?)."));
+        PlainBox::warning(this, tr("Lier ce poste"), tr("Ce code n'est pas valide (incomplet ?)."));
         return;
     }
     if (code->onion == m_onion) {
-        QMessageBox::warning(this, tr("Lier ce poste"), tr("C'est le code de ce poste-ci : saisissez-le sur l'autre."));
+        PlainBox::warning(this, tr("Lier ce poste"), tr("C'est le code de ce poste-ci : saisissez-le sur l'autre."));
         return;
     }
     QTcpSocket *socket = dialTor(code->onion);
@@ -178,7 +179,7 @@ void MainWindow::linkThisDevice()
     dlg.exec();
     if (!linked) {
         if (!error.isEmpty())
-            QMessageBox::warning(this, tr("Lier ce poste"), tr("La liaison a échoué : %1.").arg(error));
+            PlainBox::warning(this, tr("Lier ce poste"), tr("La liaison a échoué : %1.").arg(error));
         return;
     }
     applyLink(profile, offer);
@@ -307,7 +308,7 @@ bool MainWindow::unlinkDevice(const QString &onion)
                                   .arg(notAdmin.join(", "));
         text += "\n\n" + tr("Ce poste garde la clé de votre compte : il pourrait encore délier vos autres postes.");
     }
-    QMessageBox::information(this, tr("Délier un poste"), text);
+    PlainBox::information(this, tr("Délier un poste"), text);
     updateStatus();
     return true;
 }

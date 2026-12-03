@@ -4,6 +4,7 @@
 #include "appview.h"
 #include "package.h"
 #include "script.h"
+#include "plainbox.h"
 
 #include <QComboBox>
 #include <QDate>
@@ -33,6 +34,13 @@ constexpr int MaxProgress = 1 << 16; // caractères gardés sur ce poste (save)
 QString textOf(const QJsonValue &v)
 {
     return v.toVariant().toString().left(MaxText);
+}
+
+QLabel *plainLabel(const QString &text, QWidget *parent) // écrit par le paquet : jamais lu comme du HTML
+{
+    auto *label = new QLabel(text, parent);
+    label->setTextFormat(Qt::PlainText);
+    return label;
 }
 
 } // namespace
@@ -370,7 +378,7 @@ void PackageDialog::renderMain(const QJsonArray &blocks)
                 connect(button, &QPushButton::clicked, this, [this, id, confirm] {
                     if (!confirm.isEmpty()) {
                         const bool yes = m_confirm ? m_confirm(confirm)
-                                                   : QMessageBox::question(this, windowTitle(), confirm)
+                                                   : PlainBox::question(this, windowTitle(), confirm)
                                                          == QMessageBox::Yes;
                         if (!yes)
                             return;
@@ -458,12 +466,12 @@ void PackageDialog::showForm(const QJsonObject &form)
                     if (o.value(QStringLiteral("value")) == f.value(QStringLiteral("value")))
                         combo->setCurrentIndex(combo->count() - 1);
                 }
-                layout->addRow(label, combo);
+                layout->addRow(plainLabel(label, &dialog), combo);
                 readers << [combo] { return QJsonValue::fromVariant(combo->currentData()); };
             } else {
                 auto *edit = new QLineEdit(textOf(f.value(QStringLiteral("value"))), &dialog);
                 edit->setMaxLength(qBound(1, f.value(QStringLiteral("maxLength")).toInt(200), MaxText));
-                layout->addRow(label, edit);
+                layout->addRow(plainLabel(label, &dialog), edit);
                 readers << [edit] { return QJsonValue(edit->text()); };
             }
         }

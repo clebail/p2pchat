@@ -24,6 +24,7 @@
 #include "terminalsession.h"
 #include "terminalsharing.h"
 #include "torservice.h"
+#include "plainbox.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -136,8 +137,8 @@ void MainWindow::chooseConversationMembers()
 {
     QList<Member> members = m_group->members();
     if (!m_group->inGroup() || members.isEmpty()) {
-        QMessageBox::information(this, tr("Nouvelle conversation avec…"),
-                                 tr("Aucun membre dans cette conversation pour le moment."));
+        PlainBox::information(this, tr("Nouvelle conversation avec…"),
+                              tr("Aucun membre dans cette conversation pour le moment."));
         return;
     }
     QDialog dlg(this);
@@ -204,10 +205,10 @@ void MainWindow::buildLanguageMenu(QMenu *menu)
                 return;
             Language::setSetting(m_settings, language);
             // Dans les deux langues : celle d'avant reste affichée jusqu'au redémarrage
-            QMessageBox::information(this, QStringLiteral("P2P Chat"),
-                                     QStringLiteral("La nouvelle langue sera utilisée au prochain démarrage de "
-                                                    "P2P Chat.\n\nThe new language will be used the next time "
-                                                    "P2P Chat starts."));
+            PlainBox::information(this, QStringLiteral("P2P Chat"),
+                                  QStringLiteral("La nouvelle langue sera utilisée au prochain démarrage de "
+                                                 "P2P Chat.\n\nThe new language will be used the next time "
+                                                 "P2P Chat starts."));
         });
     }
 }
@@ -316,7 +317,7 @@ void MainWindow::avatarDialog(const QString &title, const QString &note, const s
     auto set = [&dlg, title, apply, refresh](const QByteArray &jpeg) {
         QString error;
         if (!apply(jpeg, &error))
-            QMessageBox::warning(&dlg, title, tr("Impossible : %1.").arg(error));
+            PlainBox::warning(&dlg, title, tr("Impossible : %1.").arg(error));
         refresh();
     };
     connect(chooseBtn, &QPushButton::clicked, &dlg, [&dlg, title, set] {
@@ -328,7 +329,7 @@ void MainWindow::avatarDialog(const QString &title, const QString &note, const s
         QString error;
         const QByteArray jpeg = Avatar::fromImage(Attachment::load(path, &error));
         if (jpeg.isEmpty()) {
-            QMessageBox::warning(&dlg, title, error.isEmpty() ? tr("Cette image ne peut pas servir d'avatar.") : error);
+            PlainBox::warning(&dlg, title, error.isEmpty() ? tr("Cette image ne peut pas servir d'avatar.") : error);
             return;
         }
         set(jpeg);
@@ -389,7 +390,7 @@ void MainWindow::openPackage(const QString &game)
     if (!host)
         return;
     if (!host->loaded()) {
-        QMessageBox::warning(this, host->package().name, tr("Cette app ne peut pas démarrer."));
+        PlainBox::warning(this, host->package().name, tr("Cette app ne peut pas démarrer."));
         return;
     }
     PackageDialog dialog(*host, host->package(), this);
@@ -399,7 +400,7 @@ void MainWindow::openPackage(const QString &game)
 void MainWindow::showMembers()
 {
     if (!m_group->inGroup()) {
-        QMessageBox::information(this, tr("Membres"), tr("Vous ne faites partie d'aucun groupe."));
+        PlainBox::information(this, tr("Membres"), tr("Vous ne faites partie d'aucun groupe."));
         return;
     }
     QDialog dlg(this);
@@ -534,42 +535,42 @@ void MainWindow::confirmAdmin(const QString &onion)
         : self ? tr("Ne plus être administrateur de ce groupe ?\n\nSeul un autre administrateur pourra vous "
                     "nommer de nouveau.")
                : tr("Retirer à %1 le rôle d'administrateur ?").arg(nick);
-    if (QMessageBox::question(this, tr("Administration"), question) != QMessageBox::Yes)
+    if (PlainBox::question(this, tr("Administration"), question) != QMessageBox::Yes)
         return;
     QString error;
     if (!m_node->setAdmin(onion, admin, &error))
-        QMessageBox::warning(this, tr("Administration"), tr("Impossible : %1.").arg(error));
+        PlainBox::warning(this, tr("Administration"), tr("Impossible : %1.").arg(error));
 }
 
 void MainWindow::confirmExclude(const QString &onion)
 {
     const QString nick = memberNick(onion);
-    if (QMessageBox::question(this, tr("Exclure %1").arg(nick),
-                              tr("Exclure %1 du groupe ?\n\n"
-                                 "Un nouveau secret est créé et transmis aux seuls autres membres : %1 ne recevra "
-                                 "plus les messages et ne pourra plus revenir, même avec un ancien code "
-                                 "d'invitation. Il garde l'historique déjà reçu.\n\n"
-                                 "Les membres absents recevront le nouveau secret à leur retour (dans les 30 jours).")
-                                  .arg(nick))
+    if (PlainBox::question(this, tr("Exclure %1").arg(nick),
+                           tr("Exclure %1 du groupe ?\n\n"
+                              "Un nouveau secret est créé et transmis aux seuls autres membres : %1 ne recevra "
+                              "plus les messages et ne pourra plus revenir, même avec un ancien code "
+                              "d'invitation. Il garde l'historique déjà reçu.\n\n"
+                              "Les membres absents recevront le nouveau secret à leur retour (dans les 30 jours).")
+                               .arg(nick))
         != QMessageBox::Yes)
         return;
     QString error;
     if (!m_node->exclude(onion, &error))
-        QMessageBox::warning(this, tr("Exclure %1").arg(nick), tr("Impossible d'exclure %1 : %2.").arg(nick, error));
+        PlainBox::warning(this, tr("Exclure %1").arg(nick), tr("Impossible d'exclure %1 : %2.").arg(nick, error));
 }
 
 void MainWindow::confirmRenewSecret()
 {
-    if (QMessageBox::question(this, tr("Renouveler le secret"),
-                              tr("Créer un nouveau secret pour le groupe ?\n\n"
-                                 "Les codes d'invitation déjà donnés ne fonctionneront plus pour les personnes "
-                                 "qui ne sont pas encore venues. Les membres actuels reçoivent le nouveau secret "
-                                 "automatiquement (les absents, à leur retour dans les 30 jours)."))
+    if (PlainBox::question(this, tr("Renouveler le secret"),
+                           tr("Créer un nouveau secret pour le groupe ?\n\n"
+                              "Les codes d'invitation déjà donnés ne fonctionneront plus pour les personnes "
+                              "qui ne sont pas encore venues. Les membres actuels reçoivent le nouveau secret "
+                              "automatiquement (les absents, à leur retour dans les 30 jours)."))
         != QMessageBox::Yes)
         return;
     QString error;
     if (!m_node->renewSecret(&error))
-        QMessageBox::warning(this, tr("Renouveler le secret"), tr("Impossible : %1.").arg(error));
+        PlainBox::warning(this, tr("Renouveler le secret"), tr("Impossible : %1.").arg(error));
 }
 
 // ---------------------------------------------------------------- Code de sécurité
@@ -591,8 +592,8 @@ void MainWindow::verifyMember()
         known << m;
     }
     if (known.isEmpty()) {
-        QMessageBox::information(this, tr("Vérifier l'identité"),
-                                 tr("Aucun membre à vérifier pour le moment : il faut s'être connecté au moins une fois."));
+        PlainBox::information(this, tr("Vérifier l'identité"),
+                              tr("Aucun membre à vérifier pour le moment : il faut s'être connecté au moins une fois."));
         return;
     }
     if (known.size() == 1) {
@@ -611,8 +612,8 @@ void MainWindow::verifyMember()
 void MainWindow::showSafetyNumber(const QString &onion)
 {
     if (m_node->ownOnion().isEmpty()) {
-        QMessageBox::information(this, tr("Vérifier l'identité"),
-                                 tr("Le code s'affichera une fois connecté au réseau Tor."));
+        PlainBox::information(this, tr("Vérifier l'identité"),
+                              tr("Le code s'affichera une fois connecté au réseau Tor."));
         return;
     }
     // Membre certifié (postes liés) : le code de la personne, le même sur tous nos postes et tous les siens
@@ -700,7 +701,7 @@ void MainWindow::shareTerminal()
     // Une seule console partagée à la fois, toutes conversations confondues
     for (const auto &c : m_convs)
         if (!m_sharings.value(c.get())->canShare()) {
-            QMessageBox::information(this, tr("Partager ma console"), tr("Un partage de console est déjà en cours."));
+            PlainBox::information(this, tr("Partager ma console"), tr("Un partage de console est déjà en cours."));
             return;
         }
     QList<Member> online;
@@ -708,7 +709,7 @@ void MainWindow::shareTerminal()
         if (m_node->isConnected(m.onion))
             online << m;
     if (online.isEmpty()) {
-        QMessageBox::information(this, tr("Partager ma console"), tr("Personne n'est en ligne pour le moment."));
+        PlainBox::information(this, tr("Partager ma console"), tr("Personne n'est en ligne pour le moment."));
         return;
     }
 
@@ -739,7 +740,7 @@ void MainWindow::shareTerminal()
 
     const QString onion = who->currentData().toString();
     if (!m_sharing->propose(onion, control->isChecked()))
-        QMessageBox::information(this, tr("Partager ma console"), tr("%1 n'est plus en ligne.").arg(memberNick(onion)));
+        PlainBox::information(this, tr("Partager ma console"), tr("%1 n'est plus en ligne.").arg(memberNick(onion)));
 }
 
 void MainWindow::askTerminalOffer(Conversation *c, const QString &nick, bool control)

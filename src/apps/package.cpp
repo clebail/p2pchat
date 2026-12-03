@@ -52,7 +52,7 @@ std::optional<Package> Package::fromFiles(const QMap<QString, QByteArray> &files
     qint64 size = 0;
     for (auto it = files.begin(); it != files.end(); ++it) {
         if (!allowedPath(it.key()))
-            return fail(error, QStringLiteral("fichier non permis : « %1 »").arg(it.key().left(80)));
+            return fail(error, QStringLiteral("fichier non permis : « %1 »").arg(displayText(it.key(), 80)));
         size += it.value().size();
     }
     if (files.size() > MaxFiles || size > MaxBytes)
@@ -67,10 +67,10 @@ std::optional<Package> Package::fromFiles(const QMap<QString, QByteArray> &files
     Package p;
     p.id = m.value(QStringLiteral("id")).toString();
     const QString ui = QLocale().name().section(QLatin1Char('_'), 0, 0); // « fr », « en »…
-    p.name = localized(m.value(QStringLiteral("name")), ui).left(60);
-    p.icon = m.value(QStringLiteral("icon")).toString().left(8);
-    p.kind = m.value(QStringLiteral("kind")).toString();
-    p.description = localized(m.value(QStringLiteral("description")), ui).left(300);
+    p.name = displayText(localized(m.value(QStringLiteral("name")), ui), 60);
+    p.icon = displayText(m.value(QStringLiteral("icon")).toString(), 8);
+    p.kind = displayText(m.value(QStringLiteral("kind")).toString(), 20);
+    p.description = displayText(localized(m.value(QStringLiteral("description")), ui), 300);
     p.version = m.value(QStringLiteral("version")).toInt();
     p.api = m.value(QStringLiteral("api")).toInt();
     static const QRegularExpression language(QStringLiteral("^[a-z]{2,3}$"));
@@ -78,9 +78,8 @@ std::optional<Package> Package::fromFiles(const QMap<QString, QByteArray> &files
     if (language.match(dictionary).hasMatch())
         p.dictionary = dictionary;
     p.size = size;
-    static const QRegularExpression idForm(QStringLiteral("^[a-z0-9-]{1,32}$"));
-    if (!idForm.match(p.id).hasMatch())
-        return fail(error, QStringLiteral("identifiant invalide : « %1 »").arg(p.id.left(40)));
+    if (!isId(p.id))
+        return fail(error, QStringLiteral("identifiant invalide : « %1 »").arg(displayText(p.id, 40)));
     if (p.name.trimmed().isEmpty() || p.version < 1 || p.api < 1)
         return fail(error, QStringLiteral("manifeste incomplet"));
     if (p.api > Api)
@@ -111,6 +110,31 @@ QString Package::localized(const QJsonValue &value, const QString &language)
         if (usable(it.key()))
             return it.value().toString();
     return {};
+}
+
+bool Package::isId(const QString &id)
+{
+    static const QRegularExpression form(QStringLiteral("^[a-z0-9-]{1,32}$"));
+    return form.match(id).hasMatch();
+}
+
+QString Package::displayText(const QString &text, int max)
+{
+    QString out;
+    out.reserve(qMin(text.size(), max));
+    for (const QChar c : text) {
+        const char16_t u = c.unicode();
+        const bool bidi = u == 0x061C || u == 0x200E || u == 0x200F || (u >= 0x202A && u <= 0x202E)
+                          || (u >= 0x2066 && u <= 0x2069);
+        if (c.isSpace() || u == 0x2028 || u == 0x2029)
+            out += QLatin1Char(' ');
+        else if (!bidi && c.category() != QChar::Other_Control)
+            out += c;
+    }
+    out = out.simplified();
+    if (out.size() > max)
+        out.truncate(out.at(max - 1).isHighSurrogate() ? max - 1 : max);
+    return out;
 }
 
 QMap<QString, QByteArray> Package::filesOf(const QString &dir, QString *error)
@@ -220,7 +244,7 @@ std::optional<Package> Package::fromArchive(const QByteArray &archive, QString *
     for (auto it = content.begin(); it != content.end(); ++it) {
         files.insert(it.key(), decode(it.value(), &ok));
         if (!ok)
-            return fail(error, QStringLiteral("fichier illisible : « %1 »").arg(it.key().left(80)));
+            return fail(error, QStringLiteral("fichier illisible : « %1 »").arg(displayText(it.key(), 80)));
     }
     const QString fingerprint = fingerprintOf(files);
     if (!Ed25519::verify(author, signedBytes(fingerprint), signature))

@@ -24,6 +24,7 @@
 #include "terminalsession.h"
 #include "terminalsharing.h"
 #include "torservice.h"
+#include "plainbox.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -115,7 +116,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     m_board = new Switchboard(this);
     QString listenError;
     if (!m_board->listen(&listenError))
-        QMessageBox::critical(this, tr("P2P Chat"), tr("Écoute locale impossible : %1").arg(listenError));
+        PlainBox::critical(this, tr("P2P Chat"), tr("Écoute locale impossible : %1").arg(listenError));
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)
     // Changement de réseau (Wi-Fi, 4G, câble) : inutile d'attendre la fin des délais d'attente
@@ -258,6 +259,7 @@ Conversation *MainWindow::openConversation(const QString &id)
 void MainWindow::showNotice(const QString &title, const QString &text)
 {
     auto *box = new QMessageBox(QMessageBox::Information, title, text, QMessageBox::Ok, this);
+    box->setTextFormat(Qt::PlainText); // des pseudos, des noms de conversation : jamais lus comme du HTML
     box->setAttribute(Qt::WA_DeleteOnClose);
     box->open(); // sans bloquer la boucle d'événements
 }
@@ -387,7 +389,7 @@ void MainWindow::renameConversation()
         return;
     QString error;
     if (!m_node->setSharedName(name, &error))
-        QMessageBox::warning(this, tr("Renommer la conversation"), tr("Impossible : %1.").arg(error));
+        PlainBox::warning(this, tr("Renommer la conversation"), tr("Impossible : %1.").arg(error));
     onConversationChanged(m_shown);
 }
 
@@ -399,9 +401,9 @@ void MainWindow::deleteConversation()
             return;
     }
     if (!m_shown->isBlank()
-        && QMessageBox::question(this, tr("Supprimer la conversation"),
-                                 tr("Supprimer « %1 » de ce poste ?\n"
-                                    "Son historique et ses fichiers seront effacés.").arg(m_shown->displayName()))
+        && PlainBox::question(this, tr("Supprimer la conversation"),
+                              tr("Supprimer « %1 » de ce poste ?\n"
+                                 "Son historique et ses fichiers seront effacés.").arg(m_shown->displayName()))
                != QMessageBox::Yes)
         return;
     Conversation *gone = m_shown;
@@ -599,15 +601,15 @@ void MainWindow::confirmDelete(const QString &id)
                                  ? tr("Supprimer ce message pour tout le monde ?")
                                  : tr("Supprimer le message de %1 pour tout le monde (modération) ? Votre nom "
                                       "apparaîtra à sa place.").arg(memberNick(msg.value("a").toString()));
-    if (QMessageBox::question(this, tr("Supprimer le message"),
-                              question + tr("\n\n"
-                                 "Il est remplacé par « Message supprimé » chez les membres à jour. Ceux qui "
-                                 "utilisent une version précédente de P2P Chat le voient encore, et rien ne "
-                                 "garantit qu'il disparaisse de leur disque."))
+    if (PlainBox::question(this, tr("Supprimer le message"),
+                           question + tr("\n\n"
+                              "Il est remplacé par « Message supprimé » chez les membres à jour. Ceux qui "
+                              "utilisent une version précédente de P2P Chat le voient encore, et rien ne "
+                              "garantit qu'il disparaisse de leur disque."))
         != QMessageBox::Yes)
         return;
     if (!m_node->deleteMessage(id))
-        QMessageBox::warning(this, tr("Supprimer le message"), tr("Impossible de supprimer ce message pour l'instant."));
+        PlainBox::warning(this, tr("Supprimer le message"), tr("Impossible de supprimer ce message pour l'instant."));
 }
 
 void MainWindow::cancelReply()
@@ -622,10 +624,10 @@ void MainWindow::cancelReply()
 
 void MainWindow::clearConversation()
 {
-    if (QMessageBox::question(this, tr("Vider la conversation"),
-                              tr("Effacer tous les messages de cette fenêtre ?\n"
-                                 "Ils sont supprimés uniquement sur cet ordinateur, et ne seront pas "
-                                 "récupérés auprès des autres membres."))
+    if (PlainBox::question(this, tr("Vider la conversation"),
+                           tr("Effacer tous les messages de cette fenêtre ?\n"
+                              "Ils sont supprimés uniquement sur cet ordinateur, et ne seront pas "
+                              "récupérés auprès des autres membres."))
         != QMessageBox::Yes)
         return;
     m_chat->clearAll();
@@ -743,13 +745,13 @@ void MainWindow::join()
         return;
     const auto inv = Invitation::fromCode(text);
     if (!inv && DeviceLink::Code::looksLikeCode(text)) {
-        QMessageBox::information(this, tr("Rejoindre"),
-                                 tr("C'est un code de liaison de poste : utilisez-le avec ⋮ → Lier ce poste à mon "
-                                    "compte…"));
+        PlainBox::information(this, tr("Rejoindre"),
+                              tr("C'est un code de liaison de poste : utilisez-le avec ⋮ → Lier ce poste à mon "
+                                 "compte…"));
         return;
     }
     if (!inv) {
-        QMessageBox::warning(this, tr("Rejoindre"), tr("Ce code n'est pas valide (incomplet ?)."));
+        PlainBox::warning(this, tr("Rejoindre"), tr("Ce code n'est pas valide (incomplet ?)."));
         return;
     }
     joinWith(*inv);
@@ -758,7 +760,7 @@ void MainWindow::join()
 void MainWindow::joinWith(const Invitation &inv)
 {
     if (inv.onion == m_onion) {
-        QMessageBox::warning(this, tr("Rejoindre"), tr("C'est votre propre code !"));
+        PlainBox::warning(this, tr("Rejoindre"), tr("C'est votre propre code !"));
         return;
     }
     // Conversation déjà connue (même groupe), sinon la vierge affichée, sinon une nouvelle
@@ -783,7 +785,7 @@ void MainWindow::joinWith(const Invitation &inv)
         showConversation(m_convs.front().get());
     }
     if (result == GroupNode::JoinResult::OwnCode)
-        QMessageBox::warning(this, tr("Rejoindre"), tr("C'est votre propre code !"));
+        PlainBox::warning(this, tr("Rejoindre"), tr("C'est votre propre code !"));
     else
         QMessageBox::warning(this, tr("Rejoindre"),
                              tr("<p>Ce code présente une clé d'identité différente de celle déjà connue pour %1.<br>"
@@ -803,7 +805,7 @@ void MainWindow::startConversationWith(const QStringList &onions, const QString 
         }
     }
     if (m_onion.isEmpty()) {
-        QMessageBox::information(this, tr("Nouvelle conversation"), tr("Le réseau n'est pas encore prêt."));
+        PlainBox::information(this, tr("Nouvelle conversation"), tr("Le réseau n'est pas encore prêt."));
         return;
     }
     Conversation *source = m_shown;
@@ -945,7 +947,7 @@ void MainWindow::sendCurrent()
     if (!m_pendingFile.isEmpty()) {
         QString error;
         if (m_node->sendFile(m_pendingFile, text, m_replyTo, &error).isEmpty()) {
-            QMessageBox::warning(this, tr("Envoyer un fichier"), tr("Impossible d'envoyer ce fichier : %1.").arg(error));
+            PlainBox::warning(this, tr("Envoyer un fichier"), tr("Impossible d'envoyer ce fichier : %1.").arg(error));
             return;
         }
     } else if (m_node->sendMessage(text, {m_replyTo, m_pendingImage, {}}).isEmpty()) {
@@ -976,12 +978,12 @@ void MainWindow::changeNickname()
 void MainWindow::resetAll()
 {
     const bool everywhere = hasOtherDevices() && !m_node->groupId().isEmpty();
-    if (QMessageBox::question(this, tr("Quitter la conversation"),
-                              tr("Quitter « %1 » ?\n"
-                                 "Les autres membres en sont avertis. Il faudra une nouvelle invitation pour "
-                                 "revenir. L'historique est conservé sur ce poste (⋮ → Supprimer la "
-                                 "conversation pour l'effacer).").arg(m_shown->displayName())
-                                  + (everywhere ? tr("\n\nVous la quitterez aussi sur vos autres postes.") : QString()))
+    if (PlainBox::question(this, tr("Quitter la conversation"),
+                           tr("Quitter « %1 » ?\n"
+                              "Les autres membres en sont avertis. Il faudra une nouvelle invitation pour "
+                              "revenir. L'historique est conservé sur ce poste (⋮ → Supprimer la "
+                              "conversation pour l'effacer).").arg(m_shown->displayName())
+                               + (everywhere ? tr("\n\nVous la quitterez aussi sur vos autres postes.") : QString()))
         != QMessageBox::Yes)
         return;
     const QString groupId = m_node->groupId();

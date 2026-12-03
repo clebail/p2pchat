@@ -8,6 +8,7 @@
 #include "library.h"
 #include "mainwindow.h"
 #include "conversation.h"
+#include "plainbox.h"
 
 #include <QDesktopServices>
 #include <QDir>
@@ -68,7 +69,7 @@ void MainWindow::attachPath(const QString &path)
         problem = tr("fichier trop volumineux (%1, %2 au plus)")
                       .arg(Files::formatSize(info.size()), Files::formatSize(Files::MaxFileBytes));
     if (!problem.isEmpty()) {
-        QMessageBox::warning(this, tr("Joindre un fichier"), tr("Impossible de joindre ce fichier : %1.").arg(problem));
+        PlainBox::warning(this, tr("Joindre un fichier"), tr("Impossible de joindre ce fichier : %1.").arg(problem));
         return;
     }
     m_pendingImage.clear();
@@ -106,9 +107,9 @@ bool MainWindow::attachFromMime(const QMimeData *mime)
 void MainWindow::attachPrepared(const Attachment::Prepared &prepared)
 {
     if (prepared.data.isEmpty()) {
-        QMessageBox::warning(this, tr("Joindre une image"),
-                             tr("Impossible de joindre cette image%1.")
-                                 .arg(prepared.error.isEmpty() ? QString() : " : " + prepared.error));
+        PlainBox::warning(this, tr("Joindre une image"),
+                          tr("Impossible de joindre cette image%1.")
+                              .arg(prepared.error.isEmpty() ? QString() : " : " + prepared.error));
         return;
     }
     m_pendingImage = prepared.data;
@@ -235,14 +236,14 @@ void MainWindow::openFile(const QString &fileId)
     const QString root = openedFilesDir();
     const QString dir = root + "/" + fileId.left(16);
     if (!makePrivateDir(root) || !makePrivateDir(dir)) {
-        QMessageBox::warning(this, tr("Ouvrir le fichier"), tr("Impossible de préparer %1.").arg(info->name));
+        PlainBox::warning(this, tr("Ouvrir le fichier"), tr("Impossible de préparer %1.").arg(info->name));
         return;
     }
     const QString named = dir + "/" + info->name;
     if (QFileInfo(named).size() != info->size) {
         QFile::remove(named);
         if (!m_node->files().exportTo(fileId, named)) {
-            QMessageBox::warning(this, tr("Ouvrir le fichier"), tr("Impossible de préparer %1.").arg(info->name));
+            PlainBox::warning(this, tr("Ouvrir le fichier"), tr("Impossible de préparer %1.").arg(info->name));
             return;
         }
         QFile::setPermissions(named, QFile::ReadOwner | QFile::WriteOwner);
@@ -257,20 +258,20 @@ void MainWindow::installApp(const QByteArray &archive)
     std::optional<Apps::Package> replaced;
     const std::optional<Apps::Package> p = m_library->check(archive, &error, &replaced);
     if (!p) {
-        QMessageBox::warning(this, tr("Installer une application"), tr("Cette application ne peut pas être installée : %1.").arg(error));
+        PlainBox::warning(this, tr("Installer une application"), tr("Cette application ne peut pas être installée : %1.").arg(error));
         return;
     }
     if (!Conversation::canHost(*p)) { // une sorte que cette version ne connaît pas
-        QMessageBox::warning(this, tr("Installer une application"),
-                             tr("Cette application ne peut pas être installée : cette version de P2P Chat ne connaît pas "
-                                "sa sorte (« %1 »).").arg(p->kind.left(20)));
+        PlainBox::warning(this, tr("Installer une application"),
+                          tr("Cette application ne peut pas être installée : cette version de P2P Chat ne connaît pas "
+                             "sa sorte (« %1 »).").arg(p->kind));
         return;
     }
     AppInstallDialog dialog(*p, m_shown ? m_shown->personName(p->author) : QString(), replaced, this);
     if (dialog.exec() != QDialog::Accepted)
         return;
     if (!m_library->install(archive, &error))
-        QMessageBox::warning(this, tr("Installer une application"), tr("Cette application ne peut pas être installée : %1.").arg(error));
+        PlainBox::warning(this, tr("Installer une application"), tr("Cette application ne peut pas être installée : %1.").arg(error));
 }
 
 void MainWindow::installAppFromFile()
@@ -282,7 +283,7 @@ void MainWindow::installAppFromFile()
         return;
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
-        QMessageBox::warning(this, tr("Installer une application"), tr("Impossible de lire %1.").arg(path));
+        PlainBox::warning(this, tr("Installer une application"), tr("Impossible de lire %1.").arg(path));
         return;
     }
     installApp(f.read(Apps::Package::MaxBytes * 2));
@@ -306,7 +307,7 @@ void MainWindow::shareApp(const QString &id)
 {
     const QString path = appFile(id);
     if (path.isEmpty()) {
-        QMessageBox::warning(this, tr("Partager une application"), tr("Impossible de préparer le fichier de l'application."));
+        PlainBox::warning(this, tr("Partager une application"), tr("Impossible de préparer le fichier de l'application."));
         return;
     }
     attachPath(path);
@@ -369,9 +370,7 @@ void MainWindow::updateAppBar()
     } else {
         // Pas de %n : le français s'affiche tel qu'écrit ici, « (s) » compris
         m_appLabel->setText(others > 1 ? tr("📦 %1 et %2 autres membres utilisent %3, une app que vous n'avez pas.")
-                                             .arg(who)
-                                             .arg(others)
-                                             .arg(name)
+                                             .arg(who, QString::number(others), name)
                             : others == 1 ? tr("📦 %1 et un autre membre utilisent %2, une app que vous n'avez pas.")
                                                 .arg(who, name)
                                           : tr("📦 %1 utilise %2, une app que vous n'avez pas.").arg(who, name));
@@ -389,7 +388,7 @@ void MainWindow::appBarClicked()
     if (!archive.isEmpty())
         installApp(archive); // fenêtre habituelle : auteur, empreinte, bac à sable
     else if (!m_shown->appSharing().request(app, version))
-        QMessageBox::information(this, tr("Demander l'app"), tr("Pas de réseau pour l'instant : réessayez plus tard."));
+        PlainBox::information(this, tr("Demander l'app"), tr("Pas de réseau pour l'instant : réessayez plus tard."));
     updateAppBar();
 }
 
@@ -417,8 +416,8 @@ void MainWindow::showInstalledApps()
             if (m_input->isEnabled())
                 shareApp(id);
             else
-                QMessageBox::information(this, tr("Partager une application"),
-                                         tr("Ouvrez d'abord la conversation où le partager."));
+                PlainBox::information(this, tr("Partager une application"),
+                                      tr("Ouvrez d'abord la conversation où le partager."));
         },
         this);
     dialog.exec();
@@ -435,7 +434,7 @@ void MainWindow::saveFileAs(const QString &fileId)
         return;
     // Le dialogue a déjà demandé confirmation pour remplacer un fichier existant
     if (!m_node->files().exportTo(fileId, path))
-        QMessageBox::warning(this, tr("Enregistrer le fichier"), tr("Impossible d'enregistrer %1.").arg(path));
+        PlainBox::warning(this, tr("Enregistrer le fichier"), tr("Impossible d'enregistrer %1.").arg(path));
     else
         markFromInternet(path);
 }

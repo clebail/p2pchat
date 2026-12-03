@@ -108,7 +108,8 @@ QList<AppSharing::Missing> AppSharing::missing() const
     QHash<QString, qint64> latest;
     for (const QJsonObject &r : m_node.gameRecords()) {
         const QString app = Apps::game(r);
-        if (reserved.contains(app) || m_installed.contains(app))
+        // Pas un identifiant de paquet : aucune app à demander (et rien d'autre à afficher que ce qu'un membre a écrit)
+        if (!Apps::Package::isId(app) || reserved.contains(app) || m_installed.contains(app))
             continue;
         const QRegularExpressionMatch m = cited.match(Apps::payload(r));
         const QString player = m_node.playerOf(r.value(QStringLiteral("a")).toString());

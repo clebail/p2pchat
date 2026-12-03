@@ -44,6 +44,12 @@ struct Package
     // (la langue de l'interface, prise à la lecture du paquet), sinon l'anglais, sinon le premier code dans l'ordre
     // alphabétique ; vide si aucun ne convient
     static QString localized(const QJsonValue &value, const QString &language);
+    // Un texte du paquet tel qu'il s'affiche (nom, icône, description, chemins cités dans une erreur) : sans caractère
+    // de contrôle ni de mise en forme bidirectionnelle (qui retourneraient le texte affiché autour : un nom qui
+    // déguise l'auteur ou l'empreinte, des séquences d'échappement dans un terminal), les retours à la ligne et
+    // espaces répétés réduits à une espace, coupé à max caractères sans couper un caractère en deux
+    static QString displayText(const QString &text, int max);
+    static bool isId(const QString &id); // 1 à 32 caractères a-z 0-9 -
     static QStringList builtInIds(); // triés
     // Enregistrements de la plateforme elle-même (demandes et offres d'apps, cf. appsharing.h) : identifiant
     // qu'aucun paquet ne peut prendre

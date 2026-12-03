@@ -3,6 +3,7 @@
 #include "chatstyle.h"
 #include "hoverbar.h"
 #include "reactions.h"
+#include "plainbox.h"
 
 #include <QApplication>
 #include <QBuffer>
@@ -685,5 +686,5 @@ void ChatView::saveImage(int row)
     const bool ok = e.imageData.isEmpty() ? e.image.save(path)
                                           : file.open(QIODevice::WriteOnly) && file.write(e.imageData) == e.imageData.size();
     if (!ok)
-        QMessageBox::warning(this, tr("Enregistrer l'image"), tr("Impossible d'enregistrer %1.").arg(path));
+        PlainBox::warning(this, tr("Enregistrer l'image"), tr("Impossible d'enregistrer %1.").arg(path));
 }
