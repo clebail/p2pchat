@@ -103,7 +103,11 @@ A package is third-party code, inside an app that holds identity keys and can sh
   integers are recommended for the rules, floats are fine for drawing. Every device must reach the same state from
   the same records.
 - **Limits**: each call is interrupted past a time budget (a watchdog), scenes and states are capped in size, and a
-  package that fails shows a message instead of its window.
+  package that fails shows a message instead of its window. Everything the app does in the engine runs under the
+  watchdog, loading included: the members of `app` are copied once into a frozen object with no prototype, and the
+  context and the arguments are built without going through a setter a package could have put on a prototype.
+  Native calls the watchdog cannot stop are bounded: `ctx.isWord` takes 64 characters at most. Memory is not: a
+  package can still allocate until the process runs out of it.
 - **Publishing** only through the host, during a player action (see above).
 
 ---

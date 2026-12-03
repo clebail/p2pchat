@@ -29,9 +29,16 @@ public:
         return QString::fromLatin1(QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256).toHex());
     }
     Q_INVOKABLE QString asset(const QString &name) const { return QString::fromUtf8(assets.value(name)); }
-    Q_INVOKABLE bool isWord(const QString &word) const { return !wordCheck || wordCheck(word); }
+    // Un mot, pas un livre : le correcteur n'est pas interruptible (cf. Script::MaxWordLength)
+    Q_INVOKABLE bool isWord(const QString &word) const
+    {
+        return word.size() <= Script::MaxWordLength && (!wordCheck || wordCheck(word));
+    }
     Q_INVOKABLE QString date(double ms) const
     {
+        constexpr double Limit = 8.64e15; // les dates de JavaScript (± 100 millions de jours)
+        if (!qIsFinite(ms) || ms < -Limit || ms > Limit)
+            return {};
         return QLocale().toString(QDateTime::fromMSecsSinceEpoch(qint64(ms)), QLocale::ShortFormat);
     }
 };
@@ -122,6 +129,16 @@ const char Prelude[] = R"JS(
 (function () {
     var g = this;
     var min = Math.min, slice = Array.prototype.slice, freeze = Object.freeze;
+    // Pris avant le jeu, qui pourrait les remplacer : ce que l'application appelle n'en dépend jamais
+    var apply = Function.prototype.apply, create = Object.create, defineProperty = Object.defineProperty,
+        keys = Object.keys;
+    // Un descripteur sans prototype : rien d'hérité (get, set…) n'est lu en le passant à defineProperty
+    function constant(value) {
+        var d = create(null);
+        d.value = value;
+        d.enumerable = true;
+        return d;
+    }
 
     // Heure et hasard : propres à chaque poste (retirés, ou remplacés s'ils ne se retirent pas)
     delete g.Date;
@@ -180,21 +197,33 @@ const char Prelude[] = R"JS(
     });
 
     return {
-        // Appel protégé : une exception devient un résultat (avec sa ligne), en Qt 5 comme en Qt 6
-        invoke: function (f, self, args) {
+        // Appel protégé : une exception devient un résultat (avec sa ligne), en Qt 5 comme en Qt 6. Les arguments
+        // suivent f et self : aucun tableau n'est rempli par l'application (un setter posé par le jeu sur
+        // Array.prototype ne serait pas surveillé)
+        invoke: function (f, self) {
+            var args = slice.call(arguments, 2);
             try {
-                return { ok: true, value: f.apply(self, args) };
+                return { ok: true, value: apply.call(f, self, args) };
             } catch (e) {
                 var line = e && e.lineNumber ? " (ligne " + e.lineNumber + ")" : "";
                 return { ok: false, error: String(e) + line };
             }
         },
+        // defineProperty et non une affectation : un setter posé par le jeu sur Object.prototype n'est pas appelé
         makeContext: function (data, host) {
-            data.hash = function (text) { return host.hash(String(text)); };
-            data.asset = function (name) { return host.asset(String(name)); };
-            data.isWord = function (word) { return host.isWord(String(word)); };
-            data.date = function (ms) { return host.date(Number(ms)); };
+            defineProperty(data, "hash", constant(function (text) { return host.hash(String(text)); }));
+            defineProperty(data, "asset", constant(function (name) { return host.asset(String(name)); }));
+            defineProperty(data, "isWord", constant(function (word) { return host.isWord(String(word)); }));
+            defineProperty(data, "date", constant(function (ms) { return host.date(Number(ms)); }));
             return freeze(data);
+        },
+        // Les fonctions et valeurs de « app », lues une fois (sous budget) dans un objet figé, sans prototype :
+        // ensuite, les lire n'exécute plus rien du jeu (ni accesseur, ni Proxy)
+        snapshot: function (app) {
+            var out = create(null), k = keys(app);
+            for (var i = 0; i < k.length; ++i)
+                out[k[i]] = app[k[i]];
+            return freeze(out);
         },
         parse: JSON.parse,
         stringify: JSON.stringify
@@ -210,6 +239,7 @@ Script::Script() : m_engine(std::make_unique<QJSEngine>()), m_host(new ScriptHos
     const QJSValue tools = m_engine->evaluate(QString::fromLatin1(Prelude), QStringLiteral("prelude.js"))
                                .callWithInstance(m_engine->globalObject());
     m_invoke = tools.property(QStringLiteral("invoke"));
+    m_snapshot = tools.property(QStringLiteral("snapshot"));
     m_makeContext = tools.property(QStringLiteral("makeContext"));
     m_parse = tools.property(QStringLiteral("parse"));
     m_stringify = tools.property(QStringLiteral("stringify"));
@@ -218,20 +248,25 @@ Script::Script() : m_engine(std::make_unique<QJSEngine>()), m_host(new ScriptHos
 
 Script::~Script() = default;
 
-std::optional<QJSValue> Script::guarded(const QJSValue &function, const QJSValueList &args, int budgetMs)
+bool Script::watched(int budgetMs, const std::function<void()> &run)
 {
-    QJSValue jsArgs = m_engine->newArray(uint(args.size()));
-    for (int i = 0; i < args.size(); ++i)
-        jsArgs.setProperty(quint32(i), args[i]);
     Watchdog &watchdog = Watchdog::instance();
     const quint64 id = watchdog.arm(m_engine.get(), budgetMs);
-    const QJSValue r = m_invoke.call({function, m_game, jsArgs});
+    run();
     watchdog.disarm(id);
     if (watchdog.fired(id)) {
         m_engine->setInterrupted(false);
         m_error = QStringLiteral("trop long (plus de %1 ms)").arg(budgetMs);
-        return std::nullopt;
+        return false;
     }
+    return true;
+}
+
+std::optional<QJSValue> Script::guarded(const QJSValue &function, const QJSValueList &args, int budgetMs)
+{
+    QJSValue r;
+    if (!watched(budgetMs, [&] { r = m_invoke.call(QJSValueList{function, m_game} + args); }))
+        return std::nullopt;
     if (!r.property(QStringLiteral("ok")).toBool()) {
         m_error = r.isObject() ? r.property(QStringLiteral("error")).toString() : r.toString();
         return std::nullopt;
@@ -248,7 +283,11 @@ bool Script::load(const QString &source, const QString &fileName)
     // départ négatif comme avant)
     const QString wrapped = QStringLiteral("(function () { \"use strict\"; ") + source
                             + QStringLiteral("\n;return typeof app === \"undefined\" ? undefined : app;\n})");
-    const QJSValue factory = m_engine->evaluate(wrapped, fileName, 1);
+    // Sous budget lui aussi : un source qui referme l'enveloppe ( « }); for (;;) {} (function () { » ) s'exécute
+    // dès l'évaluation
+    QJSValue factory;
+    if (!watched(DefaultBudgetMs, [&] { factory = m_engine->evaluate(wrapped, fileName, 1); }))
+        return false;
     if (factory.isError()) {
         m_error = factory.toString() + QStringLiteral(" (ligne %1)").arg(factory.property(QStringLiteral("lineNumber")).toInt());
         return false;
@@ -260,7 +299,10 @@ bool Script::load(const QString &source, const QString &fileName)
         m_error = QStringLiteral("le source ne déclare pas « app »");
         return false;
     }
-    m_game = *game;
+    const std::optional<QJSValue> functions = guarded(m_snapshot, {*game}, DefaultBudgetMs);
+    if (!functions)
+        return false;
+    m_game = *functions;
     return true;
 }
 
@@ -268,7 +310,9 @@ void Script::setContext(const QJsonObject &data, const QHash<QString, QByteArray
 {
     m_host->assets = assets;
     const QString json = QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact));
-    m_ctx = m_makeContext.call({m_parse.call({json}), m_engine->newQObject(m_host)});
+    QJSValue ctx;
+    if (watched(DefaultBudgetMs, [&] { ctx = m_makeContext.call({m_parse.call({json}), m_engine->newQObject(m_host)}); }))
+        m_ctx = ctx;
 }
 
 void Script::setWordCheck(const std::function<bool(const QString &)> &check)
@@ -290,10 +334,14 @@ std::optional<QJsonValue> Script::call(const QString &function, const QJsonArray
         return std::nullopt;
     }
     // Arguments passés en JSON (un tableau : Qt 5 n'écrit pas une valeur seule), le contexte en dernier
-    const QJSValue parsed = m_parse.call({QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact))});
+    const QString argsJson = QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact));
     QJSValueList list;
-    for (int i = 0; i < args.size(); ++i)
-        list << parsed.property(quint32(i));
+    if (!watched(budgetMs, [&] {
+            const QJSValue parsed = m_parse.call({argsJson});
+            for (int i = 0; i < args.size(); ++i)
+                list << parsed.property(quint32(i));
+        }))
+        return std::nullopt;
     list << m_ctx;
     std::optional<QJSValue> result = guarded(f, list, budgetMs);
     if (!result)

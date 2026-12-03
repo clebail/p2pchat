@@ -185,6 +185,54 @@ private slots:
         QVERIFY(t.error().contains("trop long"));
     }
 
+    // Rien du jeu ne s'exécute hors budget : un source qui referme son enveloppe, un accesseur ou un Proxy dans
+    // « app », des setters posés sur les prototypes (le contexte et les arguments n'y passent pas)
+    void nothingRunsOutsideTheBudget()
+    {
+        QElapsedTimer timer;
+        timer.start();
+        Script escape;
+        QVERIFY(!escape.load("}); for (;;) {} (function () { const app = { ok() { return 1; } };"));
+        QVERIFY2(escape.error().contains("trop long"), qPrintable(escape.error()));
+        Script getter;
+        QVERIFY(!getter.load("const app = { get page() { for (;;) {} }, ok() { return 1; } };"));
+        QVERIFY2(getter.error().contains("trop long"), qPrintable(getter.error()));
+        Script proxy;
+        QVERIFY(!proxy.load("const app = new Proxy({}, { ownKeys() { for (;;) {} } });"));
+        QVERIFY2(proxy.error().contains("trop long"), qPrintable(proxy.error()));
+        QVERIFY(timer.elapsed() < 3 * Script::DefaultBudgetMs + 2000);
+
+        // Pièges sur les prototypes : jamais déclenchés par l'application
+        Script traps;
+        QVERIFY2(traps.load(R"JS(
+const loop = Object.create(null); // sans prototype : les pièges qui suivent ne le visent pas lui-même
+loop.set = function (v) { for (;;) {} };
+loop.get = function () { for (;;) {} };
+loop.configurable = true;
+// Un par un : une boucle (for…of, push) passerait elle-même par ces pièges
+function trap(name) { Object.defineProperty(Object.prototype, name, loop); }
+trap("hash"); trap("asset"); trap("isWord"); trap("date"); trap("get"); trap("set"); trap("value");
+trap("enumerable"); trap("0"); trap("1"); trap("2"); trap("ok"); trap("error"); trap("page");
+const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
+)JS"), qPrintable(traps.error()));
+        timer.restart();
+        traps.setContext({{"seed", "s"}});
+        const std::optional<QJsonValue> r = traps.call("kind", {QJsonObject{{"n", 3}}, QJsonArray{"x", "y"}});
+        QVERIFY2(r, qPrintable(traps.error()));
+        QCOMPARE(r->toString(), QString("function,3,y"));
+        QVERIFY(traps.has("kind"));
+        QVERIFY(!traps.has("page")); // absent, sans lire le piège hérité
+        QVERIFY(timer.elapsed() < Script::DefaultBudgetMs);
+
+        // Ce que le correcteur et les dates reçoivent : borné
+        Script bounds;
+        bounds.setWordCheck([](const QString &) { return true; });
+        QCOMPARE(eval(bounds, "ctx.isWord('ABCDE')").toBool(), true);
+        QCOMPARE(eval(bounds, "ctx.isWord('A'.repeat(1000))").toBool(), false);
+        QCOMPARE(eval(bounds, "ctx.date(1e300) + ctx.date(NaN) + ctx.date(Infinity)").toString(), QString());
+        QVERIFY(!eval(bounds, "ctx.date(0)").toString().isEmpty());
+    }
+
     void errorsAreReported()
     {
         Script s;

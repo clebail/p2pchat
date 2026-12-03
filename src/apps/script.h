@@ -21,6 +21,9 @@ class ScriptHost;
 //     d'une plateforme à l'autre (sin, exp…), ni fonctions qui dépendent de la langue (localeCompare…) ; un tri
 //     stable, identique en Qt 5 et Qt 6 ;
 //   - borné : chaque appel est interrompu au-delà de son budget de temps ; résultat de MaxResultBytes au plus.
+//     Tout ce que l'application fait dans le moteur est surveillé, chargement compris : les fonctions de « app » sont
+//     relues une fois dans un objet figé, et le contexte comme les arguments ne passent jamais par un setter que le
+//     jeu aurait posé sur un prototype.
 // Le source déclare `const app = { … }` ; call() appelle ses fonctions avec des données JSON, et le contexte en
 // dernier argument (ctx : les données de setContext, figées, plus ctx.hash(texte) : SHA-256 en hexadécimal,
 // ctx.asset(nom) : le texte d'une ressource du paquet, et ctx.isWord(mot) : le mot est-il dans le dictionnaire de
@@ -31,6 +34,7 @@ class Script
 public:
     static constexpr int DefaultBudgetMs = 1000;
     static constexpr int MaxResultBytes = 1 << 20;
+    static constexpr int MaxWordLength = 64; // ctx.isWord : au-delà, faux sans demander au correcteur
 
     Script();
     ~Script();
@@ -48,10 +52,11 @@ public:
 
 private:
     std::optional<QJSValue> guarded(const QJSValue &function, const QJSValueList &args, int budgetMs);
+    bool watched(int budgetMs, const std::function<void()> &run); // false : interrompu (cf. error)
 
     std::unique_ptr<QJSEngine> m_engine;
     ScriptHost *m_host; // enfant du moteur
-    QJSValue m_invoke, m_parse, m_stringify, m_makeContext; // pris avant que le jeu ne puisse les remplacer
+    QJSValue m_invoke, m_parse, m_stringify, m_makeContext, m_snapshot; // pris avant que le jeu ne les remplace
     QJSValue m_game, m_ctx;
     QString m_error;
 };
