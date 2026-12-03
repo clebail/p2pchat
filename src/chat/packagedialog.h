@@ -58,6 +58,11 @@ signals:
 //            maxLength}]}, montré en fenêtre modale ; act : une action, faite par l'application (PackageHost::act),
 //            dont le résultat revient en événement {result} ; save : texte gardé sur ce poste (PackageHost::progress,
 //            rendu au jeu dans ctx.progress), null pour l'effacer
+// Publier ne se fait que pour le joueur : act ou form n'est suivi qu'après un geste (choix, clic, glissé, clic
+// droit, touche, formulaire validé), une seule fois par geste (le go : un clic ouvre le formulaire, le formulaire
+// validé publie) ; les {tick} des GestureMs qui suivent peuvent s'en servir s'il n'a pas servi (la marche de Cocoban
+// publie à l'arrivée), jamais {changed} ni {result}. Un {tick} ou un
+// {changed} qui arrive pendant un autre événement (formulaire ouvert…) est ignoré.
 // Tout le texte est brut ; les pages démesurées sont tronquées (MaxBlocks, MaxItems).
 class PackageDialog : public QDialog
 {
@@ -65,6 +70,7 @@ class PackageDialog : public QDialog
 public:
     static constexpr int MaxBlocks = 40, MaxItems = 500;
     static constexpr int MinTickMs = 50; // une animation : un pas toutes les 50 ms au plus vite
+    static constexpr int GestureMs = 60 * 1000; // ce qu'un geste permet encore aux {tick} qui le suivent
     // Réponse à un formulaire (les tests y répondent sans fenêtre modale) : nullopt pour l'annuler
     using FormAnswer = std::function<std::optional<QJsonObject>(const QJsonObject &form)>;
     using Confirm = std::function<bool(const QString &question)>;
@@ -109,6 +115,9 @@ private:
     QLabel *m_hint;
     QLabel *m_notice;
     bool m_rendering = false;
+    int m_depth = 0;                       // événements en cours de traitement (un {result} suit son act)
+    qint64 m_gestureAt = 0;                // dernier geste du joueur
+    bool m_mayUse = false;                 // pas encore servi : une action ou un formulaire
     QJsonObject m_sidebarShown; // refaite seulement si elle change (le chrono refait la page chaque seconde)
     QJsonArray m_mainShown;     // blocs affichés, scène retirée : s'ils restent les mêmes, seule la scène change
     QTimer *m_tick;

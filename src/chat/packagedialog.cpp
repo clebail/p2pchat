@@ -7,6 +7,7 @@
 
 #include <QComboBox>
 #include <QDate>
+#include <QDateTime>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -17,6 +18,7 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSplitter>
 #include <QTableWidget>
 #include <QTimer>
@@ -150,6 +152,21 @@ bool PackageDialog::call(const QString &function, const QJsonArray &args, QJsonV
 
 void PackageDialog::input(const QJsonObject &event)
 {
+    const bool tick = event.contains(QStringLiteral("tick")), changed = event.contains(QStringLiteral("changed"));
+    const bool result = event.contains(QStringLiteral("result")), gesture = !tick && !changed && !result;
+    if ((tick || changed) && m_depth > 0)
+        return; // pendant un autre événement (formulaire ouvert, action en cours) : le suivant suffira
+    if (!m_host)
+        return;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (gesture) {
+        m_gestureAt = now;
+        m_mayUse = true;
+    } else if (tick && now - m_gestureAt > GestureMs) {
+        m_mayUse = false;
+    }
+    ++m_depth;
+    const auto leave = qScopeGuard([this] { --m_depth; });
     QJsonValue answer;
     if (!call(QStringLiteral("input"), {m_host->state(), m_view, event}, &answer))
         return;
@@ -165,9 +182,14 @@ void PackageDialog::input(const QJsonObject &event)
     render();
     if (!event.contains(QStringLiteral("tick")) && !event.contains(QStringLiteral("changed")))
         focusScene(); // pas à chaque seconde du chrono : le clavier peut être sur un bouton (Tab)
-    if (r.value(QStringLiteral("form")).isObject())
+    // Un formulaire ou une action : seulement pour un geste du joueur (cf. GestureMs), une seule fois
+    const bool forPlayer = !changed && !result;
+    if (r.value(QStringLiteral("form")).isObject() && forPlayer && m_mayUse) {
+        m_mayUse = false;
         showForm(r.value(QStringLiteral("form")).toObject());
-    if (r.value(QStringLiteral("act")).isObject() && m_host) {
+    }
+    if (r.value(QStringLiteral("act")).isObject() && forPlayer && m_mayUse && m_host) {
+        m_mayUse = false;
         const QJsonObject request = r.value(QStringLiteral("act")).toObject();
         const QString round = m_host->act(request);
         input({{"result", QJsonObject{{"ok", !round.isEmpty()}, {"round", round}, {"request", request}}}});

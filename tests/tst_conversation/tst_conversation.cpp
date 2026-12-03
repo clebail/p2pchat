@@ -1778,6 +1778,88 @@ const app = {
         QVERIFY(told);
     }
 
+    // Une app ne publie que pour le joueur : act ou form suit un geste, une seule fois ; jamais un {changed} ni un
+    // {result} (pas de boucle act → result → act), un {tick} seulement juste après un geste (la marche de Cocoban)
+    void packageDialogActsOnlyForThePlayer()
+    {
+        static const char source[] = R"JS(
+const app = {
+    start(state, ctx) { return { armed: false, seen: [] }; },
+    page(state, view, ctx) { return { main: [{ text: String(state.notes.length) }] }; },
+    input(state, view, event, ctx) {
+        const v = { armed: view.armed, seen: view.seen.concat([Object.keys(event)[0]]) };
+        if (event.click === "act")
+            return { view: v, act: { type: "add", text: "clic" } };
+        if (event.click === "arm") {
+            v.armed = true;
+            return { view: v };
+        }
+        if (event.tick && v.armed)
+            return { view: v, act: { type: "add", text: "arrivée" } };
+        // Tout le reste essaie de publier, et de poser une question
+        return { view: v, act: { type: "add", text: "spam" }, form: { id: "f", fields: [] } };
+    },
+};
+)JS";
+        Apps::Package package;
+        package.id = "spam";
+        package.name = "Spam";
+        package.source = QString::fromUtf8(source);
+        NotesHost host;
+        PackageDialog dialog(host, package);
+        int forms = 0;
+        dialog.setFormAnswer([&forms](const QJsonObject &) -> std::optional<QJsonObject> {
+            ++forms;
+            return std::nullopt;
+        });
+        auto texts = [&host] {
+            QStringList out;
+            for (const QJsonValue &r : host.requests)
+                out << r.toObject().value("text").toString();
+            return out;
+        };
+
+        // Sans geste : rien, ni action ni formulaire
+        for (int i = 0; i < 3; ++i)
+            dialog.input({{"tick", true}});
+        dialog.input({{"changed", true}});
+        QVERIFY(host.requests.isEmpty());
+        QCOMPARE(forms, 0);
+
+        // Un clic : une action, et son {result} ne publie pas à son tour (sinon : récursion sans fin)
+        dialog.input({{"click", "act"}});
+        QCOMPARE(texts(), QStringList{"clic"});
+        QVERIFY(dialog.view().value("seen").toArray().contains("result"));
+        dialog.input({{"tick", true}}); // le geste a servi
+        QCOMPARE(texts(), QStringList{"clic"});
+
+        // Un geste, puis l'action au tick qui suit (une marche qui arrive) : une seule fois
+        dialog.input({{"click", "arm"}});
+        dialog.input({{"tick", true}});
+        dialog.input({{"tick", true}});
+        QCOMPARE(texts(), QStringList({"clic", "arrivée"}));
+
+        // Un geste qui demande à la fois un formulaire et une action : le formulaire seulement, une fois ; les ticks
+        // qui suivent n'en tirent rien de plus
+        dialog.input({{"key", "x"}, {"text", "x"}});
+        QCOMPARE(forms, 1);
+        dialog.input({{"tick", true}});
+        QCOMPARE(forms, 1);
+        QCOMPARE(texts(), QStringList({"clic", "arrivée"}));
+
+        // Un {tick} pendant un formulaire ouvert : ignoré
+        int seenDuringForm = -1;
+        dialog.setFormAnswer([&dialog, &seenDuringForm](const QJsonObject &) -> std::optional<QJsonObject> {
+            const int before = int(dialog.view().value("seen").toArray().size());
+            dialog.input({{"tick", true}});
+            seenDuringForm = int(dialog.view().value("seen").toArray().size()) - before;
+            return std::nullopt;
+        });
+        dialog.input({{"key", "y"}, {"text", "y"}});
+        QCOMPARE(seenDuringForm, 0);
+        QVERIFY(dialog.error().isEmpty());
+    }
+
     // Dictionnaire français (s'il est installé) : accents ignorés, mots inventés refusés ; sans lui, tout passe
     void lettroUsesTheFrenchDictionary()
     {

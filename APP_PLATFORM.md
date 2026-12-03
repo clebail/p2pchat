@@ -51,7 +51,8 @@ messenger, but centralised). Serverless, encrypted, asynchronous group apps is a
   announcements, the 🧩 entry), its window `PackageDialog` (a page: sidebar, text, scenes, buttons, tables, forms);
   `ScriptDailyDialog` and `Daily::Board` for `daily` apps (the day's grid computed in a worker thread, results,
   ranking, collective streak). A package publishes only through its host, and only while handling the player's own
-  input, so it can never publish behind the player's back or flood the conversation.
+  input: one request (or one form) per gesture, a tick shortly after it at most, never in answer to its own result
+  (`PackageDialog`). So it can never publish behind the player's back or flood the conversation.
 - **Package**: pure functions of the events, declared as `const app = { … }` in `app.js`. The contract of each kind
   is in [APP_GUIDE.md](APP_GUIDE.md).
 

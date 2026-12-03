@@ -170,6 +170,11 @@ and answers with:
 - `act`: a request, given to `action`; its record is published, then `input` gets `{result}`;
 - `save`: text kept on this device for the next time (`ctx.progress`), `null` to clear it.
 
+`act` and `form` are followed only for the player: after a gesture (`select`, `click`, `drag`, `flag`, `key`, a
+form submitted), once per gesture, either one or the other. A `{tick}` in the minute after a gesture may use it if
+the gesture did not (Cocoban publishes when the walk started by a click arrives); a `{changed}` or a `{result}`
+never does. Anything else is ignored: an app cannot publish by itself, nor loop on its own results.
+
 A request goes through `action` before anything is published, and every member checks the record again in
 `rebuild`: `action` is a courtesy to the player, `rebuild` is the rule.
 
@@ -384,6 +389,7 @@ counted, not shown. Changing the rules means a new version: never change what a 
 - Every record is checked: kind, round, author (`createdBy`), player, content, bounds.
 - Payloads stay small (about 4,000 characters) and say enough for others to check the result.
 - The window stays usable with no network: `act` may fail (`{result: {ok: false}}`).
+- `act` and `form` answer a gesture of the player, one per gesture (see `input` above).
 - Texts in both languages if the members do not all speak the same one (`ctx.lang`).
 - A new version for every change of the rules; the `id` never changes.
 - Inside a method of `const app`, no variable named like the method (`page() { const page = … }`): Qt 5 refuses to
