@@ -192,7 +192,7 @@ function decodeResult(payload, ctx) {
     if (parts.length !== 3 || !isNumber(parts[0], 3) || !isNumber(parts[1], 9))
         return null;
     const level = Number(parts[0]), ms = Number(parts[1]), moves = decodeMoves(parts[2]);
-    if (level < 1 || level > levels(ctx).length || ms > MaxMs || moves === null)
+    if (level < 1 || level > levels(ctx).length || ms < 1 || ms > MaxMs || moves === null)
         return null;
     return { level: level, ms: ms, moves: moves };
 }
@@ -202,18 +202,48 @@ function solved(levelNumber, moves, ctx) { // la grille rejouée, résolue ; nul
     return board && board.won() ? board : null;
 }
 
-function results(events, ctx) {
-    const out = [], seen = new Set();
-    for (const e of events) {
-        if (!e || e.kind !== Kind.Result || seen.has(e.round) || !createdBy(e.round, e.author, ctx))
-            continue;
+// Ce qu'un résultat rejoué a donné, par enregistrement : jusqu'à 20 000
+// coups chacun, chaque rebuild ne rejoue que les nouveaux
+const checked = new Map();
+
+function check(e, ctx) { // {level, ms, moves, pushes}, ou null : pas valable
+    // Le contenu entier, pas seulement l'identifiant : deux enregistrements ne se confondent jamais
+    const key = [e.id, e.round, e.author, e.payload].join("\u0000");
+    if (checked.has(key))
+        return checked.get(key);
+    let out = null;
+    if (createdBy(e.round, e.author, ctx)) {
         const r = decodeResult(e.payload, ctx);
         const board = r && solved(r.level, r.moves, ctx);
-        if (!board)
+        if (board)
+            out = { level: r.level, ms: r.ms, moves: r.moves.length, pushes: board.pushes };
+    }
+    if (checked.size >= 20000)
+        checked.clear();
+    checked.set(key, out);
+    return out;
+}
+
+// Un résultat par manche, le même chez tous quel que soit l'ordre d'arrivée (le plus ancien d'après sa date, puis le
+// plus petit identifiant)
+function results(events, ctx) {
+    const chosen = new Map(); // manche -> [événement, résultat]
+    for (const e of events) {
+        if (!e || e.kind !== Kind.Result)
             continue;
-        seen.add(e.round);
-        out.push({ id: e.id, round: e.round, player: e.player, level: r.level, ms: r.ms, moves: r.moves.length,
-                   pushes: board.pushes, ts: e.ts });
+        const c = chosen.get(e.round);
+        if (c && (c[0].ts < e.ts || (c[0].ts === e.ts && c[0].id < e.id)))
+            continue;
+        const r = check(e, ctx);
+        if (r)
+            chosen.set(e.round, [e, r]);
+    }
+    const out = [];
+    for (const e of events) {
+        const c = e && chosen.get(e.round);
+        if (c && c[0] === e)
+            out.push({ id: e.id, round: e.round, player: e.player, level: c[1].level, ms: c[1].ms, moves: c[1].moves,
+                       pushes: c[1].pushes, ts: e.ts });
     }
     return out;
 }
@@ -221,7 +251,7 @@ function results(events, ctx) {
 function action(state, request, ctx) {
     const q = request || {};
     if (q.type !== "result" || !Number.isInteger(q.level) || q.level < 1 || q.level > levels(ctx).length
-        || typeof q.moves !== "string" || typeof q.ms !== "number" || !(q.ms >= 0 && q.ms <= MaxMs)
+        || typeof q.moves !== "string" || typeof q.ms !== "number" || !(q.ms >= 1 && q.ms <= MaxMs)
         || q.moves.length > MaxMoves || state.results.some(function (r) { return r.round === q.round; })
         || !solved(q.level, q.moves, ctx))
         return null;

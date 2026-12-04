@@ -428,7 +428,8 @@ function build(id, records, setup, ctx) {
     const match = { id: "", challengeId: "", tournamentId: "", created: 0, updated: 0, challenger: "", opponent: "",
                     black: "", white: "", authorOf: {}, moveDays: DefaultMoveDays, waitingSince: 0,
                     status: "proposed", game: new Game(DefaultSize), moveIds: [], moveTimes: [], proposals: [],
-                    end: "none", endId: "", loser: Empty, dead: [], score: { black: 0, white: 0 } };
+                    end: "none", endId: "", loser: Empty, dead: [], score: { black: 0, white: 0 },
+                    acceptId: "", declineId: "", resumeIds: [] }; // ceux-là seulement sont annoncés
     let challenge = null, size = setup ? setup.size : DefaultSize, color = Black;
     let opp = setup ? setup.white : "", days = setup ? setup.moveDays : DefaultMoveDays;
     if (!setup)
@@ -475,9 +476,13 @@ function build(id, records, setup, ctx) {
             if (r.kind === Kind.Accept && r.player === match.opponent) {
                 acceptedAt = accepted ? Math.min(acceptedAt, r.ts) : r.ts;
                 accepted = true;
+                if (!match.acceptId || r.id < match.acceptId)
+                    match.acceptId = r.id; // deux postes liés peuvent accepter : une seule annonce
                 retain(r);
             } else if (r.kind === Kind.Decline && (r.player === match.opponent || r.player === match.challenger)) {
                 declined = true;
+                if (!match.declineId || r.id < match.declineId)
+                    match.declineId = r.id;
                 retain(r);
             }
         }
@@ -526,6 +531,8 @@ function build(id, records, setup, ctx) {
             && (!resumes.has(r.payload) || r.id < resumes.get(r.payload).id))
             resumes.set(r.payload, r);
     const resumable = new Set(resumes.keys());
+    for (const r of resumes.values())
+        match.resumeIds.push(r.id);
 
     let chain = longest(children, resumable, "", new Game(size), 1);
     const position = new Map();
@@ -701,7 +708,7 @@ function parseTournaments(records, ctx) {
         const list = byRound.get(round);
         const t = { id: "", organizer: "", name: "", size: DefaultSize, moveDays: DefaultMoveDays, created: 0,
                     started: 0, finished: 0, status: "open", entrants: [], players: [], matchIds: [],
-                    standings: [], winners: [], authorOf: {} };
+                    standings: [], winners: [], authorOf: {}, createdId: "", startId: "", cancelId: "" };
         let created = null;
         for (const r of list) {
             if (r.kind !== Kind.Tournament || !createdBy(round, r.author, ctx))
@@ -717,6 +724,7 @@ function parseTournaments(records, ctx) {
         if (!created)
             continue;
         t.id = round;
+        t.createdId = created.id;
         t.organizer = created.player;
         t.created = created.ts;
         const author = function (r) {
@@ -732,8 +740,11 @@ function parseTournaments(records, ctx) {
         for (const r of list) {
             if (r.player !== t.organizer)
                 continue;
-            if (r.kind === Kind.Cancel)
+            if (r.kind === Kind.Cancel) {
                 cancelled = true;
+                if (!t.cancelId || r.id < t.cancelId)
+                    t.cancelId = r.id; // le seul annoncé
+            }
             if (r.kind !== Kind.Start || (start && r.id > start.id))
                 continue;
             const names = r.payload.split(","), unique = new Set(names);
@@ -763,6 +774,7 @@ function parseTournaments(records, ctx) {
         if (start) { // l'emporte sur une annulation croisée
             t.status = "running";
             t.started = start.ts;
+            t.startId = start.id;
             t.players = players;
             for (let i = 0; i < players.length; ++i)
                 for (let j = i + 1; j < players.length; ++j)
@@ -1108,9 +1120,9 @@ function matchAnnouncement(m, r, ctx) {
             return say(ctx, "challengeMe", [name(m.challenger), size]);
         return say(ctx, "challenge", [name(m.challenger), name(m.opponent), size]);
     }
-    if (r.kind === Kind.Accept && m.status !== "proposed" && m.status !== "declined" && r.player === m.opponent)
+    if (r.kind === Kind.Accept && m.status !== "proposed" && m.status !== "declined" && r.id === m.acceptId)
         return say(ctx, "begins", [name(m.black), name(m.white)]);
-    if (r.kind === Kind.Decline && m.status === "declined") {
+    if (r.kind === Kind.Decline && m.status === "declined" && r.id === m.declineId) {
         if (r.player === m.challenger)
             return m.challenger === me ? say(ctx, "withdrawMine") : say(ctx, "withdraw", [name(m.challenger)]);
         if (r.player === m.opponent)
@@ -1142,7 +1154,7 @@ function matchAnnouncement(m, r, ctx) {
             return say(ctx, "countPlayer", [name(winner), margin, score]);
         return say(ctx, "count", [name(winner), name(playerOfColor(m, opponent(m.winner))), margin, score]);
     }
-    if (r.kind === Kind.Resume && m.moveIds.indexOf(r.payload) >= 0
+    if (r.kind === Kind.Resume && m.resumeIds.indexOf(r.id) >= 0 && m.moveIds.indexOf(r.payload) >= 0
         && !(m.end === "count" && lastMoveIdOf(m) === r.payload))
         return r.player === me ? say(ctx, "resumeMine") : say(ctx, "resume", [name(r.player)]);
     // Seconde passe de suite (même si la partie a repris depuis) : une reprise remet les passes à zéro, d'où une suite
@@ -1156,8 +1168,8 @@ function matchAnnouncement(m, r, ctx) {
 }
 
 function tournamentAnnouncement(t, r, ctx) {
-    if (!t || r.player !== t.organizer)
-        return "";
+    if (!t || (r.id !== t.createdId && r.id !== t.startId && r.id !== t.cancelId))
+        return ""; // un enregistrement en double (deux postes de l'organisateur) : annoncé une fois
     const size = t.size + "×" + t.size;
     if (r.kind === Kind.Tournament)
         return t.organizer === ctx.me ? say(ctx, "organizeMine", [t.name, size])

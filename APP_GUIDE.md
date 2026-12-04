@@ -387,6 +387,10 @@ counted, not shown. Changing the rules means a new version: never change what a 
 ## Checklist
 
 - `rebuild` and `check` depend only on the events (and `ctx.hash`): no `ctx.now`, no arrival order.
+- When a round may get several records of the same kind (two linked devices, a player who publishes twice), pick
+  one the same way everywhere (earliest `ts`, then smallest `id`), and announce only that one.
+- A costly check (replaying a whole game) can be kept across `rebuild` calls in a `Map` outside `app`, keyed by the
+  record (id and content): the engine stays loaded, and each `rebuild` then only checks the new records.
 - Every record is checked: kind, round, author (`createdBy`), player, content, bounds.
 - Payloads stay small (about 4,000 characters) and say enough for others to check the result.
 - The window stays usable with no network: `act` may fail (`{result: {ok: false}}`).

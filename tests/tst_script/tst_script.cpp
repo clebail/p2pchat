@@ -82,6 +82,8 @@ private:
     static QJsonObject scriptTournament(const QJsonObject &t)
     {
         QJsonObject out = t;
+        for (const char *key : {"createdId", "startId", "cancelId"}) // pour les annonces seulement
+            out.remove(key);
         for (const char *key : {"created", "started", "finished"})
             out.insert(key, t.value(key).toDouble());
         return out;
@@ -886,6 +888,20 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         QVERIFY(announce("C", "fr", log[2]).isEmpty()); // un coup : rien
         log << Apps::Event{"r", round, "resign", "m1", "b-device", "B", 4000};
         QCOMPARE(announce("A", "en", log.last()), QStringList({"⚫ Bob resigns the go game: you win."}));
+
+        // En double (deux postes liés de Bob acceptent, reprennent…) : une seule annonce, la même pour tous
+        log << Apps::Event{"ok2", round, "accept", "", "b2-device", "B", 2500};
+        QVERIFY(announce("C", "fr", log.last()).isEmpty());
+        QCOMPARE(announce("C", "fr", log[1]).size(), 1);
+        const QString t = Apps::roundId("a-device", "00000009");
+        log << Apps::Event{"t1", t, "tournament", "9;3;Noël", "a-device", "A", 5000}
+            << Apps::Event{"t2", t, "tournament", "9;3;Noël", "a-device", "A", 5001}
+            << Apps::Event{"x1", t, "cancel", "", "a-device", "A", 6000}
+            << Apps::Event{"x2", t, "cancel", "", "a-device", "A", 6001};
+        QCOMPARE(announce("C", "fr", log[log.size() - 4]).size(), 1);
+        QVERIFY(announce("C", "fr", log[log.size() - 3]).isEmpty());
+        QCOMPARE(announce("C", "fr", log[log.size() - 2]).size(), 1);
+        QVERIFY(announce("C", "fr", log.last()).isEmpty());
     }
 
     // L'interface du paquet du go, comme l'ancien goban : clics et clavier (curseur bloqué aux bords) sur une partie,
@@ -1061,6 +1077,23 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         QCOMPARE(results[0].toObject().value("id").toString(), QString("w"));
         QVERIFY(results[0].toObject().value("won").toBool());
         QVERIFY(s.call("action", {state, request})->isNull()); // déjà publié
+        // Le même chez tous, quel que soit l'ordre d'arrivée : le plus ancien de la manche (« w », publié à 10)
+        QJsonArray reversed;
+        for (auto it = log.crbegin(); it != log.crend(); ++it)
+            reversed << eventJson(*it);
+        const QJsonArray again = s.call("rebuild", QJsonArray{QJsonValue(reversed)})->toObject().value("results").toArray();
+        QCOMPARE(again.size(), 1);
+        QCOMPARE(again[0].toObject().value("id").toString(), QString("w"));
+        // Chrono nul : ni publié, ni compté
+        const QString other = Apps::roundId("a-device", "00000006");
+        const Apps::Event zero{"z", other, "result", "beginner;0;" + won.section(';', 2), "a-device", "A", 16};
+        QVERIFY(s.call("rebuild", QJsonArray{QJsonValue(QJsonArray{eventJson(zero)})})->toObject()
+                    .value("results").toArray().isEmpty());
+        QJsonObject instant = request;
+        instant.insert("ms", 0);
+        const QJsonObject empty = s.call("rebuild", QJsonArray{QJsonValue(QJsonArray())})->toObject();
+        QVERIFY(s.call("action", {empty, instant})->isNull());
+        QVERIFY(s.call("action", {empty, request})->isObject());
 
         // Annoncée (les parties perdues ne le sont pas), classée
         s.setContext({{"me", "B"}, {"lang", "fr"}, {"names", QJsonObject{{"A", "Alice"}}}});
@@ -1185,6 +1218,19 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         QCOMPARE(results[0].toObject().value("moves").toInt(), 12);
         QCOMPARE(results[1].toObject().value("id").toString(), QString("slower"));
         QVERIFY(s.call("action", {state, request})->isNull()); // déjà publié
+        // Le même chez tous, quel que soit l'ordre d'arrivée : le plus ancien de la manche (« w », publié à 10)
+        const QList<Apps::Event> reversed(log.crbegin(), log.crend());
+        QStringList ids;
+        for (const QJsonValue &r : rebuild(reversed).value("results").toArray())
+            ids << r.toObject().value("id").toString();
+        QCOMPARE(ids, QStringList({"slower", "w"})); // dans l'ordre d'arrivée
+        // Chrono nul : ni publié, ni compté
+        QVERIFY(rebuild({{"z", other("00000008"), "result", "1;0;r3Rd3ld3R", "a-device", "A", 19}})
+                    .value("results").toArray().isEmpty());
+        QJsonObject instant = request;
+        instant.insert("ms", 0);
+        QVERIFY(s.call("action", {rebuild({}), instant})->isNull());
+        QVERIFY(s.call("action", {rebuild({}), request})->isObject());
 
         // Annoncé ; classé : la meilleure partie de chaque joueur, le moins de poussées puis de coups
         s.setContext({{"me", "B"}, {"lang", "fr"}, {"names", QJsonObject{{"A", "Alice"}}}}, package.assets);
