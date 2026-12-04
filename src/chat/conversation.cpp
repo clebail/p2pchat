@@ -57,10 +57,7 @@ Conversation::Conversation(QSettings &settings, const QString &id, const QString
 Conversation::~Conversation()
 {
     for (auto &[game, d] : m_daily)
-        if (d.worker) { // calcul en cours (au plus quelques secondes) : il lit les règles, il ne doit plus nous trouver
-            d.worker->disconnect(this);
-            d.worker->wait();
-        }
+        stopDaily(d); // il lit les règles, il ne doit plus nous trouver
     m_node.reset(); // avant la vue et le GroupStore, qu'il utilise
     delete m_view;  // si la fenêtre ne l'a pas déjà supprimée
 }
@@ -135,6 +132,7 @@ void Conversation::connectNode()
         m_tables[game] = std::move(t);
     }
     connect(n, &GroupNode::stateChanged, this, &Conversation::publishPendingDaily); // réseau prêt ?
+    connect(n, &GroupNode::historyCleared, this, &Conversation::onHistoryCleared);
     connect(n, &GroupNode::reactionsChanged, this,
             [this](const QString &id) { m_view->setReactions(id, reactionSummary(id)); });
     connect(n, &GroupNode::memberAdded, this, [this](const QString &onion, const QString &nick, bool direct) {
@@ -525,11 +523,33 @@ void Conversation::dropDaily(const QString &game)
     const auto it = m_daily.find(game);
     if (it == m_daily.end())
         return;
-    if (it->second.worker) { // il lit les règles qu'on va détruire : on l'attend (au plus quelques secondes)
-        it->second.worker->disconnect(this);
-        it->second.worker->wait();
-    }
+    stopDaily(it->second); // il lit les règles qu'on va détruire
     m_daily.erase(it);
+}
+
+void Conversation::stopDaily(DailyGame &d)
+{
+    if (!d.worker)
+        return;
+    d.worker->disconnect(this);
+    d.stop->request(); // le calcul du jour en cours s'interrompt, les suivants ne commencent pas
+    d.worker->wait();
+    d.worker = nullptr; // il se supprime tout seul (deleteLater)
+    d.stop.reset();
+}
+
+void Conversation::onHistoryCleared()
+{
+    // Les enregistrements effacés ne reviendront pas (cf. GroupStore::clearedBefore) : plus de résultats, plus
+    // d'annonces ; les données des jours restent (elles ne dépendent que de la date et de la conversation)
+    for (auto &[game, d] : m_daily) {
+        if (d.board)
+            d.board->clear();
+        d.announce.clear();
+        d.announced.clear();
+    }
+    for (const QString &game : dailyGames())
+        emit dailyChanged(game);
 }
 
 QString Conversation::dailyTag(const QString &game) const
@@ -623,11 +643,7 @@ Daily::Board *Conversation::daily(const QString &game)
         return nullptr;
     DailyGame &d = m_daily[game];
     if (!d.board || d.groupId != group) {
-        if (d.worker) { // il lit les règles qu'on va remplacer : on l'attend (au plus quelques secondes)
-            d.worker->disconnect(this);
-            d.worker->wait();
-            d.worker = nullptr;
-        }
+        stopDaily(d); // il lit les règles qu'on va remplacer
         const auto installed = m_installedDaily.constFind(game);
         d.board = std::make_unique<Daily::Board>(
             makeRules(game, group,
@@ -699,14 +715,16 @@ void Conversation::prepareDaily(const QString &game)
     const Daily::Rules *rules = &board->rules();
     const QString group = d.groupId;
     auto done = std::make_shared<QList<QPair<QDate, std::any>>>();
-    d.worker = QThread::create([missing, rules, done] {
+    d.stop = std::make_shared<Apps::Stop>();
+    d.worker = QThread::create([missing, rules, done, stop = d.stop] {
         for (const QDate &day : missing)
-            done->append({day, rules->compute(day)});
+            done->append({day, rules->compute(day, stop.get())});
     });
     connect(d.worker, &QThread::finished, d.worker, &QObject::deleteLater);
     connect(d.worker, &QThread::finished, this, [this, game, done, group] {
         DailyGame &g = m_daily[game];
         g.worker = nullptr;
+        g.stop.reset();
         if (g.board && g.groupId == group)
             for (const auto &[day, data] : *done)
                 g.board->rules().install(day, data);

@@ -12,6 +12,9 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <chrono>
+#include <thread>
+
 using namespace Apps;
 
 // Moteur JavaScript des jeux (bac à sable, déterminisme, budget) et paquets intégrés, comparés à leurs règles C++
@@ -233,6 +236,35 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         QVERIFY(!eval(bounds, "ctx.date(0)").toString().isEmpty());
     }
 
+    // Arrêt demandé d'un autre fil : l'appel en cours s'interrompt aussitôt (pas au bout de son budget), les suivants
+    // ne commencent pas ; sans arrêt demandé, rien ne change
+    void aStopInterruptsFromAnotherThread()
+    {
+        Stop stop;
+        Script s;
+        s.setStop(&stop);
+        QVERIFY2(s.load("const app = { spin() { for (;;) {} }, one() { return 1; } };"), qPrintable(s.error()));
+        QCOMPARE(s.call("one").value_or(QJsonValue()).toInt(), 1);
+        QVERIFY(!stop.requested());
+
+        QElapsedTimer timer;
+        timer.start();
+        std::thread other([&stop] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            stop.request();
+        });
+        QVERIFY(!s.call("spin", {}, 20000));
+        other.join();
+        QVERIFY2(timer.elapsed() < 5000, qPrintable(QString::number(timer.elapsed())));
+        QCOMPARE(s.error(), QString("arrêté"));
+        QVERIFY(!s.call("one")); // plus rien
+        QCOMPARE(s.error(), QString("arrêté"));
+
+        // Un autre moteur, sans arrêt : il n'est pas touché
+        Script free;
+        QCOMPARE(eval(free, "1 + 1").toInt(), 2);
+    }
+
     void errorsAreReported()
     {
         Script s;
@@ -387,7 +419,7 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         ScriptRules worker(package, "conversation");
         const QDate christmas(2026, 12, 25);
         std::any data;
-        QThread *thread = QThread::create([&] { data = worker.compute(christmas); });
+        QThread *thread = QThread::create([&] { data = worker.compute(christmas, nullptr); });
         thread->start();
         QVERIFY(thread->wait(10000));
         delete thread;

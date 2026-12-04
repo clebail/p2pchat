@@ -212,6 +212,7 @@ signals:
     void reactionsChanged(const QString &id);
     void messageEdited(const QString &id); // modifié ou supprimé (cf. latestEdit)
     void gameRecordAdded(const QJsonObject &record, bool mine); // chargé, reçu ou envoyé
+    void historyCleared(); // cf. clearHistory : messages, réactions, enregistrements de jeux
     void memberAdded(const QString &onion, const QString &nick, bool direct); // direct : il s'est connecté à nous
     void presenceChanged(const QString &onion, const QString &nick, bool online, const QString &reason);
     void identityRejected(const QString &onion, const QString &nick); // clé différente de celle connue

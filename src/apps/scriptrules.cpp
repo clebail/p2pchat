@@ -18,9 +18,10 @@ void ScriptRules::prepare(Script &script) const
                       m_package.assets);
 }
 
-std::any ScriptRules::compute(const QDate &dayUtc) const
+std::any ScriptRules::compute(const QDate &dayUtc, Stop *stop) const
 {
     Script script; // ce fil-ci : un moteur à lui
+    script.setStop(stop);
     if (!script.load(m_package.source))
         return QJsonValue();
     prepare(script);

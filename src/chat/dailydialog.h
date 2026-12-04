@@ -37,8 +37,9 @@ protected:
     // « 1:42 », « 4/6 · 1:42 »…
     virtual QString scoreText(const Daily::Score &score) const;
 
-    // La partie est finie : chrono arrêté, résultat publié (payloadFor reçoit le chrono)
-    void finish(const std::function<QString(qint64 ms)> &payloadFor);
+    // La partie est finie : chrono arrêté, résultat publié (payloadFor reçoit le chrono). False : pas de résultat (le jeu
+    // en erreur), ou un résultat qui ne compterait pas ; rien n'est publié, la partie en cours reste gardée
+    bool finish(const std::function<std::optional<QString>(qint64 ms)> &payloadFor);
 
     Conversation *conversation() const;
     Daily::Board *board() const;

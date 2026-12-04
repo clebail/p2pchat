@@ -329,7 +329,7 @@ drawing. `ctx.seed` is the conversation's id: the puzzle of a day depends on it 
 | `played(data, payload, ctx)` | the view of a game already played (our result) |
 | `render(data, view, ctx)` | the scene (see "Scenes") |
 | `input(data, view, event, ctx)` | `{view, hint, save, done}`; `done`: the game is over, the result is published |
-| `result(data, view, ms, ctx)` | the result to publish (the payload): what `check` will verify |
+| `result(data, view, ms, ctx)` | the result to publish (the payload): what `check` will verify. Checked before it leaves: if `result` fails, or `check` rejects it, nothing is published and the game stays in progress (as last `save`d) |
 
 Optional:
 

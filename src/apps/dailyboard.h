@@ -12,6 +12,10 @@
 #include <memory>
 #include <optional>
 
+namespace Apps {
+class Stop;
+}
+
 // Jeux du jour (Haze, Lettro…) : une partie par jour (UTC), la même pour tous les membres d'une conversation, tirée de
 // la date et de l'identifiant de la conversation. Chacun publie son résultat (enregistrement de jeu, cf.
 // gamerecord.h) ; chacun vérifie ceux des autres avec les règles du jeu (Rules), les classe, et suit la série
@@ -54,10 +58,10 @@ public:
     virtual ~Rules() = default;
     virtual QString game() const = 0; // "haze"…
 
-    // Données d'un jour (la grille…) : prêtes, sinon calculées par compute (pur, appelé hors du fil de l'interface)
-    // puis rangées par install (dans le fil de l'interface)
+    // Données d'un jour (la grille…) : prêtes, sinon calculées par compute (pur, appelé hors du fil de l'interface,
+    // interrompu par stop : le résultat ne compte plus) puis rangées par install (dans le fil de l'interface)
     virtual bool ready(const QDate &dayUtc) const = 0;
-    virtual std::any compute(const QDate &dayUtc) const = 0;
+    virtual std::any compute(const QDate &dayUtc, Apps::Stop *stop) const = 0;
     virtual void install(const QDate &dayUtc, const std::any &data) = 0;
 
     // Contenu publié par un joueur ce jour-là (données prêtes) : son score s'il est valable
@@ -74,7 +78,9 @@ public:
 
     // Événement de ce jeu (cf. apptable.h : authentique, de cette conversation) ; seuls les résultats comptent
     void add(const Apps::Event &event);
-    void clear();
+    void clear(); // historique effacé
+    // Ce que vaudrait ce contenu publié aujourd'hui (données du jour prêtes) : rien, il ne compterait pour personne
+    std::optional<Score> score(const QDate &dayUtc, const QString &payload);
 
     // Jours dont les données servent : aujourd'hui, et ceux de la série qui ont des résultats
     QList<QDate> neededDays(const QDate &todayUtc) const;

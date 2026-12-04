@@ -237,18 +237,22 @@ void ScriptDailyDialog::input(const QJsonObject &event)
         return;
     }
     Conversation *c = conversation();
-    if (r.contains(QStringLiteral("save")) && c) { // partie en cours : gardée si on ferme la fenêtre
+    const bool done = r.value(QStringLiteral("done")).toBool();
+    // Partie en cours : gardée si on ferme la fenêtre ; finie, elle ne s'efface qu'une fois le résultat publié
+    if (r.contains(QStringLiteral("save")) && c && !done) {
         m_hint->clear();
         c->setDailyProgress(m_game, day(), r.value(QStringLiteral("save")).toString().left(1000));
     }
-    if (r.value(QStringLiteral("done")).toBool()) {
+    if (done) {
         const QJsonValue data = dayData(), state = m_state;
-        finish([this, data, state](qint64 ms) {
+        const bool published = finish([this, data, state](qint64 ms) -> std::optional<QString> {
             QJsonValue payload;
-            return call(QStringLiteral("result"), {data, state, double(ms)}, &payload) ? payload.toString()
-                                                                                      : QString();
+            if (!call(QStringLiteral("result"), {data, state, double(ms)}, &payload))
+                return std::nullopt; // l'erreur est affichée (cf. call)
+            return payload.isString() ? std::optional<QString>(payload.toString()) : std::nullopt;
         });
-        ended();
+        if (published)
+            ended();
     }
 }
 

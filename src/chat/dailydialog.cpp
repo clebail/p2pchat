@@ -162,18 +162,25 @@ void DailyDialog::tick()
                       + Conversation::formatDuration(QDateTime::currentMSecsSinceEpoch() - started));
 }
 
-void DailyDialog::finish(const std::function<QString(qint64 ms)> &payloadFor)
+bool DailyDialog::finish(const std::function<std::optional<QString>(qint64 ms)> &payloadFor)
 {
     if (!m_conversation || m_done)
-        return;
+        return false;
     m_done = true;
     m_timer->stop();
     const qint64 ms = qBound<qint64>(1, QDateTime::currentMSecsSinceEpoch()
                                             - m_conversation->dailyStartedAt(m_game, m_day),
                                      Daily::MaxResultMs);
-    const QString payload = payloadFor(ms);
-    m_conversation->submitDaily(m_game, payload);
+    const std::optional<QString> payload = payloadFor(ms);
+    // Publié, il serait notre partie du jour sans compter pour personne : on la perdrait
+    Daily::Board *b = board();
+    if (!payload || !b || !b->score(m_day, *payload)) {
+        m_chrono->setText(tr("Résultat non publié : l'app est en erreur. Votre partie reste en cours."));
+        return false;
+    }
+    m_conversation->submitDaily(m_game, *payload);
     m_conversation->setDailyProgress(m_game, m_day, {}); // la partie en cours n'a plus lieu d'être
-    showStatus(payload);
+    showStatus(*payload);
     showResults();
+    return true;
 }

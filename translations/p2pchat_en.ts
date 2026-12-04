@@ -510,6 +510,10 @@
         <source>aujourd&apos;hui : %1/%2 pour la garder</source>
         <translation>today: %1/%2 to keep it</translation>
     </message>
+    <message>
+        <source>Résultat non publié : l&apos;app est en erreur. Votre partie reste en cours.</source>
+        <translation>Result not published: the app has an error. Your game is still in progress.</translation>
+    </message>
 </context>
 <context>
     <name>DeviceLink::Guest</name>

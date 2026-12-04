@@ -21,6 +21,7 @@
 
 #include <QApplication>
 #include <QBuffer>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QKeyEvent>
 #include <QLabel>
@@ -982,6 +983,109 @@ private slots:
         QVERIFY(!b.conv->daily("lettro-bis"));
         QVERIFY(!b.conv->dailyGames().contains("lettro-bis"));
         QVERIFY(b.conv->daily(LettroGame));
+    }
+
+private:
+    // Lettro sous un autre identifiant, une fonction remplacée par la sienne
+    Apps::Package lettroWith(const QString &id, const QString &patch)
+    {
+        QMap<QString, QByteArray> files = Apps::Package::filesOf(":/apps/lettro");
+        QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+        m.insert("id", id);
+        m.insert("name", id);
+        files.insert("manifest.json", QJsonDocument(m).toJson());
+        files["app.js"] += "\n" + patch.toUtf8() + "\n";
+        return *Apps::Package::fromArchive(Apps::Package::pack(files, person('a').conv->store().personSeed()));
+    }
+
+private slots:
+
+    // Partie finie, mais result en erreur ou qui ne compte pas : rien n'est publié, la partie reste en cours (sans
+    // l'essai qui l'a finie) ; elle n'est pas perdue pour la journée
+    void dailyResultInErrorIsNotPublished()
+    {
+        pair();
+        Person &b = person('b');
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QString word = dayData(*b.conv, LettroGame, today).value("word").toString();
+        const QString other = word == "ARBRE" ? "TERRE" : "ARBRE";
+        const QMap<QString, QString> broken{{"lettro-throws", "app.result = function () { throw new Error('cassé'); };"},
+                                            {"lettro-junk", "app.result = function () { return 'n importe quoi'; };"}};
+        for (auto it = broken.cbegin(); it != broken.cend(); ++it) {
+            const QString game = it.key();
+            b.conv->setInstalledApps({lettroWith(game, it.value())});
+            QTRY_VERIFY(b.conv->daily(game));
+            {
+                ScriptDailyDialog dialog(*b.conv, game);
+                dialog.show();
+                QTRY_VERIFY(!dialog.view()->isHidden());
+                for (const QString &guess : {other, word}) {
+                    QTest::keyClicks(dialog.view(), guess.toLower());
+                    QTest::keyClick(dialog.view(), Qt::Key_Return);
+                }
+                QVERIFY(dialog.state().value("readOnly").toBool()); // finie pour le paquet
+                bool told = false;
+                for (QLabel *l : dialog.findChildren<QLabel *>())
+                    told = told || l->text().startsWith("Résultat non publié");
+                QVERIFY2(told, qPrintable(game));
+                if (game == "lettro-throws")
+                    QVERIFY2(dialog.hint().contains("cassé"), qPrintable(dialog.hint()));
+            }
+            QVERIFY2(b.conv->node().gameRecords(game).isEmpty(), qPrintable(game));
+            QVERIFY(!b.conv->dailyPending(game));
+            QString payload;
+            QVERIFY(!b.conv->dailyResult(game, today, &payload));
+            QCOMPARE(b.conv->dailyProgress(game, today), other); // à reprendre
+        }
+    }
+
+    // Historique effacé : les résultats du jour qu'il contenait ne comptent plus, ni chez nous ni pour la série
+    void dailyBoardFollowsClearedHistory()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        QTRY_VERIFY(a.conv->daily(LettroGame) && b.conv->daily(LettroGame));
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QString word = dayData(*b.conv, LettroGame, today).value("word").toString();
+        QVERIFY(b.conv->submitDaily(LettroGame, lettroPayload({word}, 20000)));
+        QTRY_COMPARE(a.conv->daily(LettroGame)->results(today, a.conv->dailyPlayerOf()).size(), 1);
+        QString payload;
+        QVERIFY(b.conv->dailyResult(LettroGame, today, &payload));
+
+        QSignalSpy changed(a.conv.get(), &Conversation::dailyChanged);
+        a.conv->node().clearHistory();
+        QVERIFY(changed.count() >= 1);
+        QVERIFY(a.conv->daily(LettroGame)->results(today, a.conv->dailyPlayerOf()).isEmpty());
+        QCOMPARE(a.conv->daily(LettroGame)->streak(today, 2, a.conv->dailyPlayerOf()), 0);
+        b.conv->node().clearHistory();
+        QVERIFY(!b.conv->dailyResult(LettroGame, today, &payload));
+    }
+
+    // Données du jour trop longues à calculer : désinstaller le jeu (ou fermer la conversation) n'attend pas la fin
+    // du budget (20 s), le calcul est interrompu
+    void slowDayDataIsStoppedAtOnce()
+    {
+        pair();
+        Person &b = person('b');
+        const Apps::Package slow = lettroWith("lettro-slow", "app.day = function () { for (;;) {} };");
+        QTRY_VERIFY(b.conv->daily(LettroGame));
+        b.conv->setInstalledApps({slow});
+        b.conv->prepareDaily("lettro-slow");
+        QTest::qWait(300); // dans sa boucle
+        QVERIFY(!b.conv->dailyReady("lettro-slow"));
+        QElapsedTimer timer;
+        timer.start();
+        b.conv->setInstalledApps({});
+        QVERIFY2(timer.elapsed() < 3000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY(!b.conv->daily("lettro-slow"));
+
+        // De même à la fermeture
+        b.conv->setInstalledApps({slow});
+        b.conv->prepareDaily("lettro-slow");
+        QTest::qWait(300);
+        timer.restart();
+        b.conv.reset();
+        QVERIFY2(timer.elapsed() < 3000, qPrintable(QString::number(timer.elapsed())));
     }
 
     // Une app que B n'a pas : A l'utilise, B la voit, la demande ; A répond tout seul (son fichier joint, puis l'offre

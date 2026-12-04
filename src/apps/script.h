@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 
 class QJSEngine;
@@ -14,6 +15,24 @@ class QJSEngine;
 namespace Apps {
 
 class ScriptHost;
+
+// Arrêt demandé depuis un autre fil (cf. Script::setStop) : l'appel en cours est interrompu sur-le-champ, les suivants
+// échouent sans commencer. Pour un calcul qu'on n'attend plus (fenêtre fermée, jeu désinstallé…).
+class Stop
+{
+public:
+    void request();
+    bool requested() const;
+
+private:
+    friend class Script;
+    bool attach(QJSEngine *engine); // false : déjà demandé
+    void detach();
+
+    mutable std::mutex m_mutex;
+    QJSEngine *m_engine = nullptr; // celui qui calcule en ce moment
+    bool m_requested = false;
+};
 
 // Le code JavaScript d'un jeu (cf. APP_PLATFORM.md, « The sandbox »), dans un bac à sable :
 //   - rien que le langage : ni réseau, ni fichiers, ni minuteurs, ni rien de l'application (un QJSEngine nu) ;
@@ -44,6 +63,7 @@ public:
     bool load(const QString &source, const QString &fileName = QStringLiteral("app.js"));
     void setContext(const QJsonObject &data, const QHash<QString, QByteArray> &assets = {});
     void setWordCheck(const std::function<bool(const QString &word)> &check); // ctx.isWord ; sans : toujours vrai
+    void setStop(Stop *stop); // il doit nous survivre ; nullptr : plus d'arrêt possible
     bool has(const QString &function) const;
     // nullopt : erreur (cf. error), exception, budget dépassé, résultat trop grand
     std::optional<QJsonValue> call(const QString &function, const QJsonArray &args = {},
@@ -59,6 +79,7 @@ private:
     QJSValue m_invoke, m_parse, m_stringify, m_makeContext, m_snapshot; // pris avant que le jeu ne les remplace
     QJSValue m_game, m_ctx;
     QString m_error;
+    Stop *m_stop = nullptr;
 };
 
 } // namespace Apps

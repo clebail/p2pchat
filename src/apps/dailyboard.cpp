@@ -49,11 +49,17 @@ std::optional<Score> Board::valid(const Apps::Event &event)
     const auto known = m_checked.constFind(event.id);
     if (known != m_checked.cend())
         return *known;
-    std::optional<Score> score = m_rules->check(day, event.payload);
-    if (score && (score->ms <= 0 || score->ms > MaxResultMs))
-        score.reset();
-    m_checked.insert(event.id, score);
-    return score;
+    const std::optional<Score> s = score(day, event.payload);
+    m_checked.insert(event.id, s);
+    return s;
+}
+
+std::optional<Score> Board::score(const QDate &dayUtc, const QString &payload)
+{
+    std::optional<Score> s = m_rules->check(dayUtc, payload);
+    if (s && (s->ms <= 0 || s->ms > MaxResultMs))
+        s.reset();
+    return s;
 }
 
 QList<Result> Board::results(const QDate &dayUtc, const PlayerOf &playerOf)

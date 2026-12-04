@@ -162,6 +162,7 @@ private:
     Apps::Table &table(const QString &game) const { return *m_tables.at(game); }
     void onDailyEvent(const QString &game, Apps::Event event);
     void dropDaily(const QString &game); // son tableau (calcul en cours attendu), ses annonces
+    void onHistoryCleared();
     QString dailyTag(const QString &game) const; // vide : jeu intégré
     bool ownDaily(const QString &game, Apps::Event *event) const; // de cette version (empreinte retirée) ?
     void announceDaily(const QString &game); // résultats valables, données prêtes : une ligne chacun, à leur date
@@ -183,10 +184,12 @@ private:
         std::unique_ptr<Daily::Board> board;
         QString groupId;               // celui du tableau (la conversation peut en changer : groupe rejoint)
         QThread *worker = nullptr;     // calcul des données en cours
+        std::shared_ptr<Apps::Stop> stop; // le sien
         QList<Apps::Event> announce;  // résultats à annoncer dans la conversation (données pas encore prêtes)
         QSet<QString> announced;       // déjà annoncés
     };
     std::map<QString, DailyGame> m_daily; // jeu -> état
+    void stopDaily(DailyGame &d); // calcul en cours interrompu, attendu (il lit les règles) ; son résultat est perdu
     QHash<QString, Apps::Package> m_installedDaily; // jeux du jour installés
     std::unique_ptr<AppSharing> m_appSharing;
     std::map<QString, std::unique_ptr<Apps::Table>> m_tables; // jeu -> sa table

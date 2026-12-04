@@ -27,7 +27,7 @@ public:
 
     QString game() const override { return m_package.id; }
     bool ready(const QDate &dayUtc) const override { return m_days.contains(dayUtc); }
-    std::any compute(const QDate &dayUtc) const override; // QJsonValue (null : échec)
+    std::any compute(const QDate &dayUtc, Stop *stop) const override; // QJsonValue (null : échec ou arrêt)
     void install(const QDate &dayUtc, const std::any &data) override;
     std::optional<Daily::Score> check(const QDate &dayUtc, const QString &payload) override;
 

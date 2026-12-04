@@ -337,6 +337,7 @@ void GroupNode::clearHistory()
     m_fileInfos.clear();
     m_downloads.clear();
     m_group.setClearedBefore(now());
+    emit historyCleared();
 }
 
 bool GroupNode::isMine(const QString &id) const

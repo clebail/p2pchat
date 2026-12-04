@@ -248,15 +248,56 @@ Script::Script() : m_engine(std::make_unique<QJSEngine>()), m_host(new ScriptHos
 
 Script::~Script() = default;
 
+void Stop::request()
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_requested = true;
+    if (m_engine)
+        m_engine->setInterrupted(true); // prévu pour être appelé d'un autre fil
+}
+
+bool Stop::requested() const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_requested;
+}
+
+bool Stop::attach(QJSEngine *engine)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_requested)
+        return false;
+    m_engine = engine;
+    return true;
+}
+
+void Stop::detach() // après lui, le moteur n'est plus touché : il peut disparaître
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_engine = nullptr;
+}
+
+void Script::setStop(Stop *stop)
+{
+    m_stop = stop;
+}
+
 bool Script::watched(int budgetMs, const std::function<void()> &run)
 {
+    if (m_stop && !m_stop->attach(m_engine.get())) {
+        m_error = QStringLiteral("arrêté");
+        return false;
+    }
     Watchdog &watchdog = Watchdog::instance();
     const quint64 id = watchdog.arm(m_engine.get(), budgetMs);
     run();
     watchdog.disarm(id);
-    if (watchdog.fired(id)) {
+    if (m_stop)
+        m_stop->detach();
+    const bool fired = watchdog.fired(id);
+    if (fired || (m_stop && m_stop->requested())) {
         m_engine->setInterrupted(false);
-        m_error = QStringLiteral("trop long (plus de %1 ms)").arg(budgetMs);
+        m_error = fired ? QStringLiteral("trop long (plus de %1 ms)").arg(budgetMs) : QStringLiteral("arrêté");
         return false;
     }
     return true;
