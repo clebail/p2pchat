@@ -2014,6 +2014,16 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <source>Cette application ne peut pas être installée : fichier trop gros.</source>
         <translation>This app cannot be installed: the file is too large.</translation>
     </message>
+    <message>
+        <source>Message (transmis plus tard)</source>
+        <translation>Message (delivered later)</translation>
+    </message>
+    <message>
+        <source>Partager l&apos;historique des 30 derniers jours
+avec la personne invitée</source>
+        <translation>Share the last 30 days of history
+with the invited person</translation>
+    </message>
 </context>
 <context>
     <name>Notifier</name>

@@ -1,7 +1,9 @@
 # P2P Chat sur Android
 
-Prototype : l'appli de bureau telle quelle, compilée pour Android (arm64-v8a, Android 9 et plus), avec Tor embarqué.
-L'APK s'installe à la main, sans Play Store.
+L'appli de bureau compilée pour Android (arm64-v8a, Android 9 et plus), avec Tor embarqué et une interface pour
+téléphone (cf. src/app/phone.h). L'APK s'installe à la main, sans Play Store.
+
+Pour essayer l'interface téléphone sur un ordinateur : `P2P_PHONE=1 ./p2pchat`.
 
 ## Ce qu'il faut
 
@@ -54,8 +56,9 @@ Par câble, débogage USB activé sur le téléphone :
 Ou à la main : copier le fichier .apk sur le téléphone, l'ouvrir et autoriser l'installation d'applis de cette
 source quand Android le demande.
 
-## Limites du prototype
+## Limites
 
-- Interface de bureau, pas encore adaptée au téléphone.
 - Pas de trousseau : la configuration (clés comprises) est en clair dans le dossier privé de l'appli.
-- Pas de vérification en arrière-plan : les messages arrivent quand l'appli est ouverte.
+- En arrière-plan, Android coupe le réseau de l'appli (et finit par la geler) : les messages n'arrivent que quand
+  elle est à l'écran. La touche retour la met en arrière-plan sans la quitter.
+- Jeux, apps et console partagée : fenêtres de bureau, telles quelles.

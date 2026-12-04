@@ -80,6 +80,8 @@ protected:
     // Glisser-déposer d'une image n'importe où sur la fenêtre (la zone de saisie gère le sien et le collage)
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
+    // Téléphone (cf. phone.h) : touche retour
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     // Conversations (cf. conversation.h) : une affichée à la fois
@@ -106,8 +108,10 @@ private:
     QWidget *buildClosableBar(QWidget *parent, const QList<QWidget *> &content, const QString &closeTip,
                               void (MainWindow::*onClose)());
     QWidget *buildComposerBar(QWidget *parent);
+    // Téléphone : affiche la liste (true) ou la conversation (false), une seule page à la fois
     void setSidebarVisible(bool visible);
     bool isNarrow() const;
+    void goBack(); // téléphone, touche retour : de la conversation à la liste, de la liste à l'arrière-plan
     void updateStatus(); // en-tête et zone de saisie, pour la conversation affichée
     // Réponse avec citation : bandeau au-dessus de la zone de saisie
     void startReply(const QString &id, const QString &author, const QString &text);
@@ -274,6 +278,9 @@ private:
     QStackedWidget *m_pages = nullptr; // accueil (conversation vierge), puis une vue par conversation
     QWidget *m_home = nullptr;
     QWidget *m_sidebar = nullptr;
+    QWidget *m_main = nullptr;          // la conversation affichée : barre du haut, pages, saisie
+    QStackedWidget *m_screens = nullptr; // téléphone : la liste (m_sidebar) ou la conversation (m_main)
+    const bool m_phone;
     QListWidget *m_convList = nullptr;
     QToolButton *m_sidebarButton = nullptr;
     QToolButton *m_appsButton = nullptr; // 🧩 : les jeux et les apps, intégrés puis installés

@@ -1,11 +1,33 @@
 #include "appstyle.h"
 
+#include "phone.h"
+
 #include <QColor>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QPolygonF>
+
+namespace {
+QString base(); // feuille commune au bureau et au téléphone
+}
 
 QString AppStyle::styleSheet()
+{
+    // Téléphone : lignes de menu et de liste à hauteur de doigt (48 pixels indépendants de la densité) ; un menu plus
+    // haut que l'écran défile au lieu de s'étaler en colonnes qui en sortent
+    static const QString phone = QStringLiteral(R"(
+QMenu { menu-scrollable: 1; }
+QMenu::item { padding: 14px 28px 14px 20px; }
+QPushButton#gameItem { padding: 10px 20px 10px 10px; }
+QListWidget#convList::item { padding: 12px 10px; }
+QWidget#sidebar { border-right: none; }
+)");
+    return base() + (Phone::enabled() ? phone : QString());
+}
+
+namespace {
+QString base()
 {
     return QStringLiteral(R"(
 QMainWindow, QWidget#central, QWidget#home { background: #ffffff; }
@@ -62,6 +84,7 @@ QScrollBar::handle:vertical { background: #c4c7c5; border-radius: 4px; min-heigh
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 )");
 }
+} // namespace
 
 // Icône « joindre » : trombone (Material « attach_file »), dessiné à 45°
 QIcon AppStyle::attachIcon()
@@ -132,6 +155,19 @@ QIcon AppStyle::sidebarIcon()
     p.setPen(QPen(QColor("#444746"), 4, Qt::SolidLine, Qt::RoundCap));
     for (int i = 0; i < 3; ++i)
         p.drawLine(QPointF(10, 13 + i * 11), QPointF(38, 13 + i * 11));
+    return QIcon(pm);
+}
+
+// Icône « ← » : trait et pointe arrondis, de la couleur du « ⋮ »
+QIcon AppStyle::backIcon()
+{
+    QPixmap pm(48, 48);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor("#444746"), 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawLine(QPointF(11, 24), QPointF(37, 24));
+    p.drawPolyline(QPolygonF{QPointF(22, 13), QPointF(11, 24), QPointF(22, 35)});
     return QIcon(pm);
 }
 

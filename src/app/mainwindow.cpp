@@ -24,12 +24,14 @@
 #include "terminalsession.h"
 #include "terminalsharing.h"
 #include "torservice.h"
+#include "phone.h"
 #include "plainbox.h"
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QCloseEvent>
+#include <QInputMethod>
 #include <QKeyEvent>
 #include <QComboBox>
 #include <QSystemTrayIcon>
@@ -97,7 +99,7 @@ QString MainWindow::dataDir()
     return dir;
 }
 
-MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
+MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_phone(Phone::enabled())
 {
     GroupStore(m_settings).ensureIdentity();
     m_library = new Apps::Library(dataDir() + QStringLiteral("/apps"), this);
@@ -134,6 +136,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 #endif
 
     buildUi();
+    if (m_phone)
+        qApp->installEventFilter(this); // touche retour (cf. eventFilter)
     applySpelling();
     setupTray();
     m_notifier = new Notifier(this);
@@ -332,7 +336,7 @@ void MainWindow::showConversation(Conversation *c)
     updateUnread();
     updateStatus();
     updateAppBar();
-    if (changed && m_sidebar->isVisible() && isNarrow())
+    if (m_phone || (changed && m_sidebar->isVisible() && isNarrow()))
         setSidebarVisible(false); // étroit : la conversation prend toute la place
 }
 
@@ -504,7 +508,37 @@ void MainWindow::updateUnread()
 
 void MainWindow::setSidebarVisible(bool visible)
 {
-    m_sidebar->setVisible(visible);
+    if (m_phone)
+        m_screens->setCurrentWidget(visible ? m_sidebar : m_main);
+    else
+        m_sidebar->setVisible(visible);
+}
+
+void MainWindow::goBack()
+{
+    if (m_screens->currentWidget() == m_main)
+        setSidebarVisible(true);
+    else
+        Phone::moveToBack();
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    const bool back = (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) &&
+                      static_cast<QKeyEvent *>(event)->key() == Qt::Key_Back;
+    // Clavier ouvert : la touche retour le ferme, et rien d'autre (ni la page, ni le dialogue ouvert)
+    if (back && QGuiApplication::inputMethod()->isVisible()) {
+        if (event->type() == QEvent::KeyRelease)
+            QGuiApplication::inputMethod()->hide();
+        return true;
+    }
+    // Touche retour, la fenêtre au premier plan (un dialogue ou un menu ouvert la reçoit, et se ferme)
+    if (back && isActiveWindow() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget()) {
+        if (event->type() == QEvent::KeyRelease && !static_cast<QKeyEvent *>(event)->isAutoRepeat())
+            goBack();
+        return true;
+    }
+    return QMainWindow::eventFilter(watched, event);
 }
 
 // En deçà, la colonne des conversations se replie. 640 px d'ordinaire ; davantage si la colonne et le contenu ne
@@ -519,6 +553,8 @@ bool MainWindow::isNarrow() const
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
+    if (m_phone)
+        return; // une page à la fois, quelle que soit la largeur
     // Étroit : la colonne se replie (le bouton ☰ la rouvre par-dessus) ; large : comme l'a voulu l'utilisateur
     if (m_sidebar)
         setSidebarVisible(isNarrow() ? false : m_sidebarWanted);
@@ -558,7 +594,9 @@ void MainWindow::updateStatus()
     m_input->setEnabled(canWrite);
     m_sendButton->setEnabled(canWrite);
     m_attachButton->setEnabled(canWrite);
-    m_input->setPlaceholderText(online ? tr("Message") : tr("Message (transmis à la prochaine connexion)"));
+    m_input->setPlaceholderText(online     ? tr("Message")
+                                : m_phone ? tr("Message (transmis plus tard)") // tient sur une ligne
+                                          : tr("Message (transmis à la prochaine connexion)"));
     if (canWrite && !m_input->hasFocus())
         m_input->setFocus();
 }

@@ -103,7 +103,10 @@ void MainWindow::showInvitation()
     lay->addWidget(edit);
 
     // Partage de l'historique récent avec les personnes qui rejoignent dans les 7 jours
-    auto *share = new QCheckBox(tr("Partager l'historique des 30 derniers jours avec la personne invitée"), &dlg);
+    // Une case à cocher ne revient pas à la ligne d'elle-même : sur téléphone, deux lignes
+    auto *share = new QCheckBox(m_phone ? tr("Partager l'historique des 30 derniers jours\navec la personne invitée")
+                                        : tr("Partager l'historique des 30 derniers jours avec la personne invitée"),
+                                &dlg);
     share->setToolTip(tr("Utile pour ajouter un de vos propres appareils.\n"
                          "Valable pour les personnes qui rejoignent dans les 7 jours."));
     share->setChecked(m_group->shareHistoryUntil() > QDateTime::currentMSecsSinceEpoch());

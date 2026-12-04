@@ -5,8 +5,11 @@
 #include "groupstore.h"
 #include "mainwindow.h"
 #include "package.h"
+#include "phone.h"
 
 #include <QApplication>
+#include <QBoxLayout>
+#include <QDialog>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
@@ -22,6 +25,7 @@
 #include <QToolButton>
 #include <QWidgetAction>
 #include <QRegularExpression>
+#include <QScreen>
 #include <QScopeGuard>
 #include <QtTest>
 
@@ -194,6 +198,65 @@ private slots:
         QVERIFY(m_window->width() < 640);
         m_window->resize(1200, 700);
         QTRY_VERIFY(sidebar->isVisible());
+    }
+
+    // Téléphone : la liste ou la conversation, chacune en pleine largeur ; ← et la touche retour vont à la liste
+    void phoneShowsOnePageAtATime()
+    {
+        Phone::setEnabled(true);
+        const auto desktop = qScopeGuard([] { Phone::setEnabled(false); });
+        m_window = std::make_unique<MainWindow>();
+        m_window->resize(400, 800);
+        m_window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
+        m_window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+        QWidget *sidebar = named("sidebar"), *home = named("home");
+        QVERIFY(home->isVisible());
+        QVERIFY(!sidebar->isVisible());
+        // La colonne n'élargit plus la fenêtre au-delà de l'écran (Android l'agrandissait à 597 pixels sur 411)
+        QVERIFY2(m_window->minimumSizeHint().width() <= 400, qPrintable(QString::number(m_window->minimumSizeHint().width())));
+        QCOMPARE(m_window->width(), 400);
+
+        QToolButton *back = nullptr;
+        for (QToolButton *b : named("topBar")->findChildren<QToolButton *>())
+            if (b->toolTip() == QStringLiteral("Conversations"))
+                back = b;
+        QVERIFY(back);
+        back->click();
+        QTRY_VERIFY(sidebar->isVisible());
+        QVERIFY(!home->isVisible());
+        QCOMPARE(sidebar->width(), m_window->width());
+
+        auto *list = m_window->findChild<QListWidget *>("convList");
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
+        QTRY_VERIFY(home->isVisible());
+        QVERIFY(!sidebar->isVisible());
+        QTest::keyClick(m_window.get(), Qt::Key_Back);
+        QTRY_VERIFY(sidebar->isVisible());
+    }
+
+    // Téléphone : une rangée de boutons plus large que l'écran passe à la verticale, le dialogue tient dans l'écran
+    void phoneDialogsFitTheScreen()
+    {
+        Phone::setEnabled(true);
+        const auto desktop = qScopeGuard([] { Phone::setEnabled(false); });
+        Phone::install();
+        const int screenWidth = QGuiApplication::primaryScreen()->availableGeometry().width();
+        QDialog dlg;
+        auto *lay = new QVBoxLayout(&dlg);
+        auto *text = new QLabel(QStringLiteral("Un texte"), &dlg);
+        text->setMinimumWidth(screenWidth + 100); // largeur imposée pour un écran d'ordinateur
+        lay->addWidget(text);
+        auto *row = new QHBoxLayout;
+        for (int i = 0; i < 6; ++i)
+            row->addWidget(new QPushButton(QStringLiteral("Bouton numéro %1, bien trop long").arg(i), &dlg));
+        lay->addLayout(row);
+        QVERIFY(row->sizeHint().width() > screenWidth);
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        QCOMPARE(row->direction(), QBoxLayout::TopToBottom);
+        QTRY_VERIFY2(dlg.frameGeometry().width() <= screenWidth, qPrintable(QString::number(dlg.width())));
     }
 
     void draftSurvivesRestart()

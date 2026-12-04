@@ -8,8 +8,8 @@ RESOURCES += $$PWD/../resources/resources.qrc # icône de l'application (fenêtr
 
 SOURCES += $$PWD/app/mainwindow.cpp $$PWD/app/mainwindow_ui.cpp $$PWD/app/mainwindow_dialogs.cpp \
            $$PWD/app/mainwindow_link.cpp $$PWD/app/mainwindow_sync.cpp $$PWD/app/mainwindow_files.cpp \
-           $$PWD/app/appstyle.cpp $$PWD/network/torservice.cpp
-HEADERS += $$PWD/app/mainwindow.h $$PWD/app/appstyle.h $$PWD/notifications/notifier.h $$PWD/network/torservice.h
+           $$PWD/app/appstyle.cpp $$PWD/app/phone.cpp $$PWD/network/torservice.cpp
+HEADERS += $$PWD/app/mainwindow.h $$PWD/app/appstyle.h $$PWD/app/phone.h $$PWD/notifications/notifier.h $$PWD/network/torservice.h
 
 # Notifications natives
 macx {
