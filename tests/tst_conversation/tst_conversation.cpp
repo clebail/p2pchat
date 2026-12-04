@@ -9,6 +9,7 @@
 #include "apptable.h"
 #include "gamerecord.h"
 #include "appview.h"
+#include "touchmode.h"
 #include "library.h"
 #include "package.h"
 #include "packagedialog.h"
@@ -2179,6 +2180,47 @@ private slots:
 
     // Le dessin d'un jeu en paquet : une scène mise à l'échelle sans déformation, des éléments qui répondent aux clics
     // (le dernier dessiné au-dessus), des touches ; une scène démesurée ou malformée n'est pas dessinée
+    // Écran tactile : appui bref, un clic (au relâchement) ; appui long, le clic droit (drapeau du démineur) ; doigt
+    // qui glisse, le clic puis le trait
+    void appViewLongPressFlags()
+    {
+        TouchMode::setEnabled(true);
+        const auto desktop = qScopeGuard([] { TouchMode::setEnabled(false); });
+        AppView view;
+        view.resize(400, 200);
+        QJsonArray items{QJsonObject{{"rect", QJsonArray{0, 0, 100, 100}}, {"id", "left"}},
+                         QJsonObject{{"rect", QJsonArray{100, 0, 100, 100}}, {"id", "right"}}};
+        view.setScene({{"size", QJsonArray{200, 100}}, {"items", items}});
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy clicked(&view, &AppView::itemClicked), flagged(&view, &AppView::itemFlagged),
+            dragged(&view, &AppView::itemDragged);
+
+        QTest::mousePress(&view, Qt::LeftButton, {}, QPoint(100, 100));
+        QCOMPARE(clicked.size(), 0); // pas encore : peut-être un appui long
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, QPoint(100, 100));
+        QCOMPARE(clicked.size(), 1);
+        QCOMPARE(clicked[0][0].toString(), QString("left"));
+
+        QTest::mousePress(&view, Qt::LeftButton, {}, QPoint(300, 100));
+        QTRY_COMPARE(flagged.size(), 1);
+        QCOMPARE(flagged[0][0].toString(), QString("right"));
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, QPoint(300, 100));
+        QCOMPARE(clicked.size(), 1); // l'appui long n'est pas aussi un clic
+
+        QTest::mousePress(&view, Qt::LeftButton, {}, QPoint(100, 100));
+        QMouseEvent move(QEvent::MouseMove, QPointF(300, 100), view.mapToGlobal(QPointF(300, 100)), Qt::NoButton,
+                         Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&view, &move);
+        QCOMPARE(clicked.size(), 2); // le départ du trait…
+        QCOMPARE(clicked[1][0].toString(), QString("left"));
+        QCOMPARE(dragged.size(), 1); // … puis l'élément suivant
+        QTest::qWait(AppView::LongPressMs + 100);
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, QPoint(300, 100));
+        QCOMPARE(flagged.size(), 1); // pas d'appui long au milieu d'un trait
+        QCOMPARE(clicked.size(), 2);
+    }
+
     void appViewDrawsScenesAndAnswers()
     {
         AppView view;

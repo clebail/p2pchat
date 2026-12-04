@@ -1,4 +1,5 @@
 #include "appview.h"
+#include "touchmode.h"
 
 #include <QBuffer>
 #include <QHash>
@@ -8,6 +9,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+
+#include <utility>
 
 namespace {
 
@@ -32,6 +35,14 @@ AppView::AppView(QWidget *parent) : QWidget(parent)
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true); // survol (hoverOnly)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    m_longPress.setSingleShot(true);
+    m_longPress.setInterval(LongPressMs);
+    connect(&m_longPress, &QTimer::timeout, this, [this] { // appui long : clic droit (le drapeau du démineur)
+        if (m_pending.isEmpty())
+            return;
+        m_flagged = true;
+        emit itemFlagged(std::exchange(m_pending, QString()));
+    });
 }
 
 QColor AppView::color(const QString &name)
@@ -327,8 +338,23 @@ void AppView::mousePressEvent(QMouseEvent *e)
     if (e->button() != Qt::LeftButton)
         return;
     m_dragged = itemAt(e->pos());
-    if (!m_dragged.isEmpty())
-        emit itemClicked(m_dragged);
+    if (m_dragged.isEmpty())
+        return;
+    if (TouchMode::enabled()) { // appui long possible : le clic attend
+        m_pending = m_dragged;
+        m_flagged = false;
+        m_longPress.start();
+        return;
+    }
+    emit itemClicked(m_dragged);
+}
+
+void AppView::mouseReleaseEvent(QMouseEvent *)
+{
+    m_longPress.stop();
+    m_flagged = false;
+    if (!m_pending.isEmpty())
+        emit itemClicked(std::exchange(m_pending, QString()));
 }
 
 void AppView::leaveEvent(QEvent *)
@@ -346,10 +372,14 @@ void AppView::mouseMoveEvent(QMouseEvent *e)
         m_hovered = id;
         update();
     }
-    if (!(e->buttons() & Qt::LeftButton))
+    if (!(e->buttons() & Qt::LeftButton) || m_flagged)
         return;
     if (id.isEmpty() || id == m_dragged)
         return;
+    if (!m_pending.isEmpty()) { // le doigt glisse : c'était un clic, le trait commence
+        m_longPress.stop();
+        emit itemClicked(std::exchange(m_pending, QString()));
+    }
     m_dragged = id;
     emit itemDragged(id);
 }

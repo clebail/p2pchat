@@ -1,4 +1,5 @@
 #include "scriptdailydialog.h"
+#include "touchmode.h"
 
 #include "chatstyle.h"
 #include "conversation.h"
@@ -53,7 +54,10 @@ ScriptDailyDialog::ScriptDailyDialog(Conversation &conversation, const QString &
 
     const Apps::Package *package = conversation.dailyPackage(game);
     setWindowTitle(tr("%1 du %2").arg(package ? package->name : game, QLocale().toString(day(), QLocale::LongFormat)));
-    resize(420, 700);
+    if (TouchMode::enabled())
+        setWindowState(windowState() | Qt::WindowMaximized); // téléphone : tout l'écran
+    else
+        resize(420, 700);
     if (!m_session->load(package))
         return;
     if (!package->icon.isEmpty())

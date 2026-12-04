@@ -179,7 +179,9 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
         connect(action, &QAction::triggered, games, open);
         connect(row, &QPushButton::clicked, games, [games, action] {
             games->close();
-            action->trigger();
+            // Une fois le menu refermé : Android plantait en ouvrant la fenêtre de l'app pendant le traitement du
+            // toucher, le menu encore là (surface OpenGL de la nouvelle fenêtre)
+            QTimer::singleShot(0, action, &QAction::trigger);
         });
         games->addAction(action);
     };

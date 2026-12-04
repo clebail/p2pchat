@@ -1,4 +1,5 @@
 #include "phone.h"
+#include "touchmode.h"
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
@@ -22,12 +23,6 @@
 #endif
 
 namespace {
-
-#ifdef Q_OS_ANDROID
-bool g_enabled = true;
-#else
-bool g_enabled = qEnvironmentVariableIntValue("P2P_PHONE") != 0;
-#endif
 
 // Marge autour d'un dialogue, en pixels indépendants de la densité
 constexpr int Margin = 8;
@@ -79,10 +74,10 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        if (event->type() == QEvent::Polish && g_enabled)
+        if (event->type() == QEvent::Polish && TouchMode::enabled())
             if (auto *area = qobject_cast<QAbstractScrollArea *>(watched))
                 Phone::enableTouchScroll(area);
-        if (event->type() == QEvent::Show && g_enabled && watched->isWidgetType()) {
+        if (event->type() == QEvent::Show && TouchMode::enabled() && watched->isWidgetType()) {
             auto *w = static_cast<QWidget *>(watched);
             if (w->isWindow() && qobject_cast<QDialog *>(w)) {
                 stackWideButtons(w);
@@ -98,12 +93,12 @@ protected:
 
 bool Phone::enabled()
 {
-    return g_enabled;
+    return TouchMode::enabled();
 }
 
 void Phone::setEnabled(bool on)
 {
-    g_enabled = on;
+    TouchMode::setEnabled(on);
 }
 
 void Phone::install()

@@ -1,4 +1,5 @@
 #include "packagedialog.h"
+#include "touchmode.h"
 
 #include "chatstyle.h"
 #include "appsession.h"
@@ -83,6 +84,12 @@ PackageDialog::PackageDialog(PackageHost &host, const Apps::Package &package, QW
     m_scene->hide();
     AppSession::connectView(m_scene, this, [this](const QJsonObject &event) { input(event); });
     splitter->setStretchFactor(1, 1);
+    if (TouchMode::enabled()) { // téléphone : la liste au-dessus, sur une petite hauteur ; la scène prend le reste
+        splitter->setOrientation(Qt::Vertical);
+        m_sidebar->setMinimumWidth(0);
+        splitter->setStretchFactor(0, 0);
+        splitter->setSizes({fontMetrics().height() * 8, 10000});
+    }
 
     m_hint = new QLabel(this);
     m_hint->setTextFormat(Qt::PlainText);
@@ -129,7 +136,10 @@ PackageDialog::PackageDialog(PackageHost &host, const Apps::Package &package, QW
     QJsonValue view;
     if (m_host && call(QStringLiteral("start"), {m_host->state()}, &view))
         m_view = view.toObject();
-    resize(860, 600);
+    if (TouchMode::enabled())
+        setWindowState(windowState() | Qt::WindowMaximized); // tout l'écran : la scène aussi grande que possible
+    else
+        resize(860, 600);
     input({{"changed", true}}); // comme à chaque nouvel état : la vue suit, la page est faite
 }
 

@@ -6,6 +6,7 @@
 #include <QLineF>
 #include <QPolygonF>
 #include <QList>
+#include <QTimer>
 #include <QWidget>
 
 // Le dessin d'un jeu en paquet (cf. APP_GUIDE.md, « Scenes ») : une scène, simple donnée JSON rendue par le
@@ -28,6 +29,8 @@
 // Couleurs : "#rrggbb", "#aarrggbb", ou un nom de la palette de l'application (palette()). Unités logiques : celles
 // de "size".
 // Texte toujours brut. Une scène illisible ou démesurée (plus de MaxItems éléments) n'est pas dessinée.
+// Écran tactile (TouchMode) : un appui long (LongPressMs, sans quitter l'élément) vaut un clic droit ; le clic part
+// donc au relâchement (ou dès que le doigt glisse sur un autre élément), plus à l'appui.
 // Clavier : keyPressed("Enter" | "Backspace" | "ArrowLeft"… , texte tapé) ; Échap reste à la fenêtre.
 class AppView : public QWidget
 {
@@ -35,6 +38,7 @@ class AppView : public QWidget
 public:
     static constexpr int MaxItems = 5000;
     static constexpr int MaxImageSide = 1024, MaxImageBytes = 512 * 1024;
+    static constexpr int LongPressMs = 500;
 
     explicit AppView(QWidget *parent = nullptr);
 
@@ -59,6 +63,7 @@ protected:
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *e) override;
     void mouseMoveEvent(QMouseEvent *e) override;
+    void mouseReleaseEvent(QMouseEvent *e) override;
     void leaveEvent(QEvent *e) override;
     void keyPressEvent(QKeyEvent *e) override;
 
@@ -86,6 +91,9 @@ private:
     QList<Item> m_items;
     QString m_dragged; // dernier élément passé, bouton enfoncé
     QString m_hovered; // élément sous le pointeur (cf. hoverOnly)
+    QString m_pending; // écran tactile : élément appuyé, clic pas encore parti (appui long possible)
+    bool m_flagged = false; // écran tactile : appui long fait, rien d'autre jusqu'au relâchement
+    QTimer m_longPress;
     QHash<QString, QByteArray> m_assets;
     mutable QHash<QString, QImage> m_images; // décodées à la première demande (nulle : refusée)
 };
