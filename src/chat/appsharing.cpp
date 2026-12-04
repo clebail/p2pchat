@@ -15,6 +15,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <utility>
 
 namespace {
 
@@ -40,13 +41,42 @@ AppSharing::AppSharing(GroupNode &node, GroupStore &store, QObject *parent)
     connect(m_table.get(), &Apps::Table::eventAdded, this, [this](const Apps::Event &e, bool mine) {
         if (e.kind == Request && !mine && e.player != m_table->me())
             onRequest(e.round, e.payload);
-        emit changed();
+        notifyChanged();
+    });
+    connect(m_table.get(), &Apps::Table::playersChanged, this, [this] {
+        ++m_settings;
+        notifyChanged();
     });
     // Un enregistrement d'une autre app : peut-être une que nous n'avons pas
     connect(&node, &GroupNode::gameRecordAdded, this, [this](const QJsonObject &record) {
         if (Apps::game(record) != QLatin1String(Apps::Package::PlatformId))
-            emit changed();
+            notifyChanged();
     });
+    connect(&node, &GroupNode::historyCleared, this, &AppSharing::notifyChanged);
+    // Le fichier d'une offre arrive (pas chaque morceau de chaque fichier de la conversation)
+    connect(&node, &GroupNode::fileChanged, this, [this](const QString &fileId) {
+        if (offered(fileId))
+            notifyChanged();
+    });
+}
+
+void AppSharing::notifyChanged()
+{
+    // Un rattrapage apporte des centaines d'enregistrements : un seul changed pour tous
+    if (std::exchange(m_changeQueued, true))
+        return;
+    QTimer::singleShot(0, this, [this] {
+        m_changeQueued = false;
+        emit changed();
+    });
+}
+
+bool AppSharing::offered(const QString &fileId) const
+{
+    for (const Apps::Event &e : m_table->events())
+        if (e.kind == Offer && e.payload.endsWith(fileId))
+            return true;
+    return false;
 }
 
 AppSharing::~AppSharing() = default;
@@ -63,8 +93,9 @@ void AppSharing::setInstalled(const QList<Apps::Package> &packages)
     for (const Apps::Package &p : packages)
         if (!p.fingerprint.isEmpty())
             m_installed.insert(p.id, p.versionTag());
+    ++m_settings;
     scheduleAnswers(); // des demandes restées sans réponse que nous savons servir désormais
-    emit changed();
+    notifyChanged();
 }
 
 bool AppSharing::installedVersion(const QString &app, const QString &version) const
@@ -98,16 +129,18 @@ QByteArray AppSharing::receivedArchive(GroupNode &node, const QString &fileId)
     return bytes.size() <= Apps::Package::MaxArchiveBytes ? bytes : QByteArray();
 }
 
+const std::optional<Apps::Package> &AppSharing::packageOf(const QString &fileId) const
+{
+    auto it = m_packages.find(fileId);
+    if (it == m_packages.end()) // arrivé : son contenu ne changera plus, vérifié une fois (SHA-256, Ed25519)
+        it = m_packages.insert(fileId, Apps::Package::fromArchive(receivedArchive(m_node, fileId)));
+    return *it;
+}
+
 bool AppSharing::verified(const QString &fileId, const QString &app, const QString &version) const
 {
-    const QString key = fileId + QLatin1Char(':') + keyOf(app, version);
-    const auto known = m_verdicts.constFind(key);
-    if (known != m_verdicts.constEnd())
-        return *known;
-    const std::optional<Apps::Package> p = Apps::Package::fromArchive(receivedArchive(m_node, fileId));
-    const bool ok = p && p->id == app && p->versionTag() == version;
-    m_verdicts.insert(key, ok);
-    return ok;
+    const std::optional<Apps::Package> &p = packageOf(fileId);
+    return p && p->id == app && p->versionTag() == version;
 }
 
 QString AppSharing::offeredFile(const QString &app, const QString &version) const
@@ -155,6 +188,46 @@ QSet<QString> AppSharing::dismissed() const
 
 QList<AppSharing::Missing> AppSharing::missing() const
 {
+    const QString me = m_table->me();
+    if (!m_scan.valid || m_scan.revision != m_node.gamesRevision() || m_scan.settings != m_settings
+        || m_scan.me != me) {
+        m_scan = {m_node.gamesRevision(), m_settings, me, true, {}};
+        m_scan.apps = scanMissing();
+    }
+    QList<Missing> out = m_scan.apps;
+    for (Missing &m : out) {
+        m.fileId = offeredFile(m.app, m.version);
+        for (const Apps::Event &e : m_table->events())
+            if (e.kind == Request && e.round == m.app && e.payload == m.version && e.player == me)
+                m.requested = true;
+    }
+    return out;
+}
+
+AppSharing::Bar AppSharing::bar() const
+{
+    Bar b;
+    const QList<Missing> all = missing();
+    if (all.isEmpty())
+        return b;
+    const Missing &m = all.first();
+    b.app = m.app;
+    b.version = m.version;
+    b.players = m.players;
+    // offeredFile ne rend un fichier arrivé que vérifié : c'est ce paquet-là
+    if (!m.fileId.isEmpty() && m_node.files().has(m.fileId)) {
+        const std::optional<Apps::Package> &p = packageOf(m.fileId);
+        b.state = Bar::Ready;
+        if (p)
+            b.name = p->icon.isEmpty() ? p->name : p->icon + QLatin1Char(' ') + p->name;
+    } else {
+        b.state = !m.fileId.isEmpty() ? Bar::Arriving : m.requested ? Bar::Requested : Bar::Ask;
+    }
+    return b;
+}
+
+QList<AppSharing::Missing> AppSharing::scanMissing() const
+{
     // Les enregistrements des apps installées citent leur version (cf. packageapp.h) ; les intégrées, rien
     const QStringList reserved = Apps::Package::reservedIds();
     const QString me = m_table->me();
@@ -185,12 +258,6 @@ QList<AppSharing::Missing> AppSharing::missing() const
         }
     }
     QList<Missing> out = found.values();
-    for (Missing &m : out) {
-        m.fileId = offeredFile(m.app, m.version);
-        for (const Apps::Event &e : m_table->events())
-            if (e.kind == Request && e.round == m.app && e.payload == m.version && e.player == me)
-                m.requested = true;
-    }
     std::sort(out.begin(), out.end(), [&latest](const Missing &a, const Missing &b) {
         return latest.value(a.app) > latest.value(b.app) || (latest.value(a.app) == latest.value(b.app) && a.app < b.app);
     });
@@ -219,7 +286,8 @@ void AppSharing::dismiss(const QString &app, const QString &version)
     while (list.size() > 100) // quelques-unes suffisent : les plus anciennes s'oublient
         list.removeFirst();
     m_table->setLocalState(QStringLiteral("Dismissed"), QJsonDocument(list).toJson(QJsonDocument::Compact));
-    emit changed();
+    ++m_settings;
+    notifyChanged();
 }
 
 void AppSharing::onRequest(const QString &app, const QString &version)

@@ -235,8 +235,7 @@ Conversation *MainWindow::openConversation(const QString &id)
         if (c == m_shown)
             updateAppBar();
     };
-    connect(&c->appSharing(), &AppSharing::changed, this, appsChanged);
-    connect(&c->node(), &GroupNode::fileChanged, this, appsChanged);
+    connect(&c->appSharing(), &AppSharing::changed, this, appsChanged); // fichier d'une offre arrivé compris
     connect(&c->node(), &GroupNode::messageAdded, this, [this, c] { fetchOfferedApps(c); }); // le fichier d'une offre
     connect(c->view(), &ChatView::searchResultChanged, this, [this](int current, int total) {
         m_searchCount->setText(m_searchEdit->text().trimmed().isEmpty() ? QString()

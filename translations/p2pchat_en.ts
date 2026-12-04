@@ -578,7 +578,7 @@
     </message>
     <message>
         <source>L&apos;app ne peut pas préparer la partie du jour : %1</source>
-        <translation>The app cannot prepare today's game: %1</translation>
+        <translation>The app cannot prepare today&apos;s game: %1</translation>
     </message>
 </context>
 <context>

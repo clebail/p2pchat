@@ -1334,6 +1334,62 @@ private slots:
         QTRY_COMPARE(b.conv->appSharing().offeredArchive("mines-plus", p.versionTag()), archive);
     }
 
+    // Le bandeau de B pour une app qui lui manque : à demander, demandée, offerte (fichier pas encore là), arrivée
+    // (vérifiée, avec son nom) ; ignorée : caché. Un rattrapage d'enregistrements ne donne qu'un changed
+    void appBarStates()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        const auto [archive, p] = minesVariant("mines-plus");
+        QTemporaryDir dir;
+        const QString path = dir.filePath("mines-plus.p2papp");
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(archive);
+        }
+        AppSharing &sharing = b.conv->appSharing();
+        QCOMPARE(sharing.bar().state, AppSharing::Bar::Hidden);
+        a.conv->setInstalledApps({p});
+        a.conv->appSharing().setAnswerDelay(0, 0);
+        Apps::Table t(a.conv->node(), a.conv->store(), "mines-plus");
+        QSignalSpy changed(&sharing, &AppSharing::changed);
+        for (int i = 0; i < 20; ++i)
+            QVERIFY(t.publish(QString("r%1").arg(i), "move", p.recordPrefix() + "x"));
+        QTRY_COMPARE(b.conv->node().gameRecords("mines-plus").size(), 20);
+        QTRY_VERIFY(changed.count() >= 1);
+        QVERIFY2(changed.count() < 20, qPrintable(QString::number(changed.count())));
+
+        AppSharing::Bar bar = sharing.bar();
+        QCOMPARE(bar.state, AppSharing::Bar::Ask);
+        QCOMPARE(bar.app, QString("mines-plus"));
+        QCOMPARE(bar.version, p.versionTag());
+        QCOMPARE(bar.players, QStringList({a.conv->node().ownPlayer()}));
+        QVERIFY(bar.name.isEmpty()); // pas encore vérifiée : le bandeau cite l'identifiant
+
+        // Demandée : A n'a pas (encore) de fichier à joindre
+        QVERIFY(sharing.request(bar.app, bar.version));
+        QCOMPARE(sharing.bar().state, AppSharing::Bar::Requested);
+
+        // Une offre dont le fichier n'est pas là : en route
+        QVERIFY(sharing.offer(bar.app, bar.version, QString(64, 'e')));
+        QCOMPARE(sharing.bar().state, AppSharing::Bar::Arriving);
+        QVERIFY(sharing.bar().name.isEmpty());
+
+        // A répond : le fichier arrive, vérifié ; son nom vient du paquet
+        a.conv->appSharing().setFileSource([&path](const QString &app) {
+            return app == "mines-plus" ? AppSharing::File{path, "💣 mines-plus"} : AppSharing::File{};
+        });
+        QVERIFY(sharing.request(bar.app, bar.version));
+        QTRY_COMPARE(sharing.bar().state, AppSharing::Bar::Ready);
+        QCOMPARE(sharing.bar().name, p.icon + " mines-plus");
+        QCOMPARE(sharing.offeredArchive(bar.app, bar.version), archive);
+
+        // Ignorée : plus de bandeau
+        sharing.dismiss(bar.app, bar.version);
+        QCOMPARE(sharing.bar().state, AppSharing::Bar::Hidden);
+    }
+
     // Ce qui manque à B : par app, la version la plus récemment utilisée (quel que soit l'ordre d'arrivée), et qui
     // s'en sert ; les apps les plus récentes d'abord ; une version ignorée laisse voir la précédente
     void missingKeepsTheNewestVersion()

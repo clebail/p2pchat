@@ -49,7 +49,25 @@ public:
     ~AppSharing() override;
 
     void setInstalled(const QList<Apps::Package> &packages); // ceux de ce poste, toutes sortes
-    QList<Missing> missing() const;                           // les plus récemment utilisées d'abord, sans les ignorées
+    // Les plus récemment utilisées d'abord, sans les ignorées. L'historique de jeu n'est relu que s'il a changé
+    QList<Missing> missing() const;
+
+    // Le bandeau au-dessus de la saisie (cf. MainWindow::updateAppBar) : la première app qui manque, et où on en est
+    struct Bar
+    {
+        enum State {
+            Hidden,    // rien ne manque
+            Ask,       // à demander
+            Requested, // demandée, personne n'a encore répondu
+            Arriving,  // offerte : son fichier n'est pas encore là
+            Ready,     // arrivée et vérifiée : à installer
+        };
+        State state = Hidden;
+        QString app, version;
+        QStringList players; // qui l'utilise, le plus récent d'abord
+        QString name;        // « 💣 Démineur plus » une fois l'archive arrivée et vérifiée ; vide sinon
+    };
+    Bar bar() const;
     bool request(const QString &app, const QString &version); // false : pas de réseau
     bool offer(const QString &app, const QString &version, const QString &fileId);
     void dismiss(const QString &app, const QString &version); // ne plus la proposer sur ce poste
@@ -71,7 +89,7 @@ public:
     void setAnswerDelay(int minMs, int maxMs); // tests
 
 signals:
-    void changed(); // missing() a pu changer
+    void changed(); // missing() a pu changer ; une fois pour tout ce qui arrive d'ici au prochain tour de la boucle
 
 private:
     void onRequest(const QString &app, const QString &version);
@@ -80,15 +98,31 @@ private:
     bool installedVersion(const QString &app, const QString &version) const;
     bool usedHere(const QString &app, const QString &version) const; // par nous, dans cette conversation
     bool verified(const QString &fileId, const QString &app, const QString &version) const; // fichier arrivé
+    const std::optional<Apps::Package> &packageOf(const QString &fileId) const; // fichier arrivé, vérifié une fois
+    void notifyChanged();
+    bool offered(const QString &fileId) const; // cité par une offre
     QStringList offers(const QString &app, const QString &version) const; // identifiants des fichiers offerts
     QSet<QString> dismissed() const;
+    QList<Missing> scanMissing() const; // missing() sans les offres ni nos demandes, depuis l'historique
 
     GroupNode &m_node;
     GroupStore &m_store;
     std::unique_ptr<Apps::Table> m_table;
     QHash<QString, QString> m_installed; // app -> sa version installée
     QSet<QString> m_scheduled;           // "app:version" : réponse prévue
-    mutable QHash<QString, bool> m_verdicts; // "fichier:app:version" -> paquet attendu (un fichier ne change pas)
+    mutable QHash<QString, std::optional<Apps::Package>> m_packages; // fichier arrivé -> son paquet (il ne change pas)
+    // missing() sans les offres ni nos demandes : refait quand l'historique de jeu, les joueurs, les apps installées
+    // ou les ignorées changent
+    struct Scan
+    {
+        quint64 revision = 0, settings = 0;
+        QString me;
+        bool valid = false;
+        QList<Missing> apps; // dans l'ordre de missing()
+    };
+    mutable Scan m_scan;
+    quint64 m_settings = 0; // compte les changements des apps installées, des ignorées et des joueurs
+    bool m_changeQueued = false;
     int m_minDelay = MinAnswerDelayMs, m_maxDelay = MaxAnswerDelayMs;
     std::function<File(const QString &app)> m_fileSource;
 };

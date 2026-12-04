@@ -128,6 +128,7 @@ public:
     const QList<QJsonObject> &gameRecords() const { return m_games; } // de tous les jeux
     // Change avec gameRecords(game) (cache des jeux) : un enregistrement d'un autre jeu n'y touche pas
     quint64 gamesRevision(const QString &game) const;
+    quint64 gamesRevision() const { return m_gamesRevision; } // change avec gameRecords() : tous les jeux
     // Un joueur est une personne (postes liés, cf. person.h) : sa clé de personne, sinon l'adresse du poste
     QString playerOf(const QString &onion) const;
     QString ownPlayer() const; // nous, même avant que le réseau soit prêt (adresse du poste pas encore connue)

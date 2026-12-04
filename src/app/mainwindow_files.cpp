@@ -322,37 +322,37 @@ AppSharing::File MainWindow::appToShare(const QString &app)
 // Le bandeau des apps que d'autres utilisent et que nous n'avons pas : la plus récente, et ce qu'on peut en faire
 void MainWindow::updateAppBar()
 {
-    const QList<AppSharing::Missing> missing = m_shown ? m_shown->appSharing().missing() : QList<AppSharing::Missing>();
-    m_appBar->setVisible(!missing.isEmpty());
-    if (missing.isEmpty())
+    // L'état vient d'AppSharing (cf. AppSharing::bar) : ici, seulement les noms et les textes
+    const AppSharing::Bar bar = m_shown ? m_shown->appSharing().bar() : AppSharing::Bar();
+    m_appBar->setVisible(bar.state != AppSharing::Bar::Hidden);
+    if (bar.state == AppSharing::Bar::Hidden)
         return;
-    const AppSharing::Missing &m = missing.first();
     QHash<QString, QString> names;
     for (const auto &[player, nick] : m_shown->otherPlayers())
         names.insert(player, nick);
-    const QString who = m.players.isEmpty() ? tr("Un membre") : names.value(m.players.first(), tr("Un membre"));
-    const int others = int(m.players.size()) - 1;
-    QString name = QStringLiteral("« %1 »").arg(m.app);
-    const QByteArray archive = m_shown->appSharing().offeredArchive(m.app, m.version);
-    if (!archive.isEmpty())
-        if (const std::optional<Apps::Package> p = Apps::Package::fromArchive(archive))
-            name = p->icon.isEmpty() ? p->name : p->icon + QLatin1Char(' ') + p->name;
-    m_appBar->setProperty("app", m.app);
-    m_appBar->setProperty("version", m.version);
+    const QString who = bar.players.isEmpty() ? tr("Un membre") : names.value(bar.players.first(), tr("Un membre"));
+    const int others = int(bar.players.size()) - 1;
+    const QString name = bar.name.isEmpty() ? QStringLiteral("« %1 »").arg(bar.app) : bar.name;
+    m_appBar->setProperty("app", bar.app);
+    m_appBar->setProperty("version", bar.version);
     m_appButton->setVisible(true);
     m_appButton->setEnabled(true);
-    if (!archive.isEmpty()) {
+    switch (bar.state) {
+    case AppSharing::Bar::Ready:
         m_appLabel->setText(tr("📦 %1 est arrivée : installez-la pour l'utiliser avec les autres membres.").arg(name));
         m_appButton->setText(tr("Installer…"));
-    } else if (!m.fileId.isEmpty()) {
+        break;
+    case AppSharing::Bar::Arriving:
         m_appLabel->setText(tr("📦 %1 arrive : un membre l'a jointe à la conversation.").arg(name));
         m_appButton->setText(tr("Téléchargement…"));
         m_appButton->setEnabled(false);
-    } else if (m.requested) {
+        break;
+    case AppSharing::Bar::Requested:
         m_appLabel->setText(tr("📦 %1 demandée : un membre qui l'a la joindra à la conversation dès qu'il sera en ligne.")
                                 .arg(name));
         m_appButton->setVisible(false);
-    } else {
+        break;
+    default:
         // Pas de %n : le français s'affiche tel qu'écrit ici, « (s) » compris
         m_appLabel->setText(others > 1 ? tr("📦 %1 et %2 autres membres utilisent %3, une app que vous n'avez pas.")
                                              .arg(who, QString::number(others), name)
