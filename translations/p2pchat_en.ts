@@ -2137,6 +2137,29 @@ with the invited person</translation>
     </message>
 </context>
 <context>
+    <name>Phone</name>
+    <message>
+        <source>Messages</source>
+        <translation>Messages</translation>
+    </message>
+    <message>
+        <source>Vérification des messages</source>
+        <translation>Checking for messages</translation>
+    </message>
+    <message>
+        <source>Vérification des messages…</source>
+        <translation>Checking for messages…</translation>
+    </message>
+    <message>
+        <source>Messages non vérifiés</source>
+        <translation>Messages not checked</translation>
+    </message>
+    <message>
+        <source>Android a fermé P2P Chat : les messages ne sont plus vérifiés. Touchez pour le rouvrir.</source>
+        <translation>Android closed P2P Chat: messages are no longer checked. Tap to reopen it.</translation>
+    </message>
+</context>
+<context>
     <name>Protocol</name>
     <message>
         <source>les citations</source>

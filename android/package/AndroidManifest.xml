@@ -6,6 +6,15 @@
     android:versionName="-- %%INSERT_VERSION_NAME%% --">
     <!-- %%INSERT_PERMISSIONS -->
     <!-- %%INSERT_FEATURES -->
+    <!-- Vérification périodique des messages (cf. src/org/p2pchat/Background.java) : notifications, alarme exacte
+         (seule à permettre de démarrer un service au premier plan depuis l'arrière-plan), service au premier plan,
+         processeur éveillé pendant la vérification -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <supports-screens
         android:anyDensity="true"
         android:largeScreens="true"
@@ -41,6 +50,14 @@
                 android:name="android.app.arguments"
                 android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
         </activity>
+
+        <receiver
+            android:name="org.p2pchat.CheckReceiver"
+            android:exported="false" />
+        <service
+            android:name="org.p2pchat.CheckService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

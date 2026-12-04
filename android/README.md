@@ -56,9 +56,19 @@ Par câble, débogage USB activé sur le téléphone :
 Ou à la main : copier le fichier .apk sur le téléphone, l'ouvrir et autoriser l'installation d'applis de cette
 source quand Android le demande.
 
+## Messages en arrière-plan
+
+En arrière-plan, Android coupe le réseau de l'appli et finit par la geler. Toutes les 15 minutes, une alarme lui rend
+le réseau pendant 2 minutes (service au premier plan, notification discrète « Vérification des messages… ») : Tor se
+reconnecte, les messages en attente arrivent et sont notifiés, les nôtres partent (cf.
+`package/src/org/p2pchat/Background.java`). La touche retour met l'appli en arrière-plan sans la quitter.
+
+Il faut que l'appli tourne : si Android ferme son processus (ou si on la balaie des applis récentes), une notification
+« Messages non vérifiés » invite à la rouvrir. Pour l'éviter, exclure P2P Chat de l'optimisation de la batterie
+(Paramètres > Applications > P2P Chat > Batterie : « Non restreinte »).
+
 ## Limites
 
 - Pas de trousseau : la configuration (clés comprises) est en clair dans le dossier privé de l'appli.
-- En arrière-plan, Android coupe le réseau de l'appli (et finit par la geler) : les messages n'arrivent que quand
-  elle est à l'écran. La touche retour la met en arrière-plan sans la quitter.
+- Messages reçus au plus 15 minutes après leur envoi, l'appli en arrière-plan ; aussitôt quand elle est à l'écran.
 - Jeux, apps et console partagée : fenêtres de bureau, telles quelles.

@@ -1,4 +1,5 @@
 #include "appstyle.h"
+#include "chatview.h"
 #include "composer.h"
 #include "conversations.h"
 #include "crypto.h"
@@ -26,6 +27,7 @@
 #include <QWidgetAction>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QScroller>
 #include <QScopeGuard>
 #include <QtTest>
 
@@ -205,6 +207,7 @@ private slots:
     {
         Phone::setEnabled(true);
         const auto desktop = qScopeGuard([] { Phone::setEnabled(false); });
+        Phone::install();
         m_window = std::make_unique<MainWindow>();
         m_window->resize(400, 800);
         m_window->show();
@@ -228,7 +231,13 @@ private slots:
         QVERIFY(!home->isVisible());
         QCOMPARE(sidebar->width(), m_window->width());
 
+        // Défilement au doigt : la discussion et la liste se font glisser ; la zone de saisie garde le glisser pour
+        // sélectionner le texte
         auto *list = m_window->findChild<QListWidget *>("convList");
+        QVERIFY(QScroller::hasScroller(list->viewport()));
+        QVERIFY(QScroller::hasScroller(m_window->findChild<ChatView *>()->viewport()));
+        QVERIFY(!QScroller::hasScroller(m_window->findChild<Composer *>()->viewport()));
+        // Un appui bref reste un clic
         QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
         QTRY_VERIFY(home->isVisible());
         QVERIFY(!sidebar->isVisible());

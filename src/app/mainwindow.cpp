@@ -147,6 +147,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_phone(Phone::en
             showConversation(c);
         showAndRaise();
     });
+    // Android : réseau rendu le temps d'une vérification, après des minutes sans (l'appli en arrière-plan) : on
+    // rappelle tout le monde sans attendre la fin des délais entre essais
+    Phone::startBackgroundChecks([this] {
+        qInfo().noquote() << "[réseau] vérification des messages";
+        if (!m_torError.isEmpty())
+            startTor();
+        else
+            for (const auto &c : m_convs)
+                c->node().retrySoon();
+    });
 #ifdef Q_OS_MACOS
     // macOS : la croix masque la fenêtre, un clic sur l'icône du Dock la rouvre
     m_hideOnClose = true;

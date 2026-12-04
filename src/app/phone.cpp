@@ -1,17 +1,23 @@
 #include "phone.h"
 
 #include <QAbstractButton>
+#include <QAbstractItemView>
+#include <QAbstractScrollArea>
 #include <QApplication>
 #include <QBoxLayout>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QEvent>
 #include <QLayout>
+#include <QPlainTextEdit>
 #include <QScreen>
+#include <QScroller>
+#include <QTextEdit>
 #include <QTimer>
 #include <QWidget>
 
 #ifdef Q_OS_ANDROID
+#  include <QJniEnvironment>
 #  include <QJniObject>
 #endif
 
@@ -52,6 +58,19 @@ void stackWideButtons(QWidget *window)
     }
 }
 
+#ifdef Q_OS_ANDROID
+std::function<void()> g_onCheck;
+
+// Appelé par Android (CheckService), hors du fil de Qt
+void JNICALL checkStarted(JNIEnv *, jclass)
+{
+    QMetaObject::invokeMethod(qApp, [] {
+        if (g_onCheck)
+            g_onCheck();
+    }, Qt::QueuedConnection);
+}
+#endif
+
 class DialogFitter : public QObject
 {
 public:
@@ -60,6 +79,9 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
+        if (event->type() == QEvent::Polish && g_enabled)
+            if (auto *area = qobject_cast<QAbstractScrollArea *>(watched))
+                Phone::enableTouchScroll(area);
         if (event->type() == QEvent::Show && g_enabled && watched->isWidgetType()) {
             auto *w = static_cast<QWidget *>(watched);
             if (w->isWindow() && qobject_cast<QDialog *>(w)) {
@@ -91,6 +113,27 @@ void Phone::install()
         return;
     installed = true;
     qApp->installEventFilter(new DialogFitter(qApp));
+}
+
+void Phone::enableTouchScroll(QAbstractScrollArea *area)
+{
+    // Zone de saisie : le doigt y sélectionne le texte
+    if (const auto *edit = qobject_cast<QTextEdit *>(area); edit && !edit->isReadOnly())
+        return;
+    if (const auto *edit = qobject_cast<QPlainTextEdit *>(area); edit && !edit->isReadOnly())
+        return;
+    if (QScroller::hasScroller(area->viewport()))
+        return;
+    if (auto *view = qobject_cast<QAbstractItemView *>(area)) { // au pixel près, pas d'élément en élément
+        view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        view->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    }
+    // Android transmet le doigt comme une souris : glisser, bouton enfoncé, fait défiler (un appui bref reste un clic)
+    QScroller::grabGesture(area->viewport(), QScroller::LeftMouseButtonGesture);
+    QScrollerProperties props = QScroller::scroller(area->viewport())->scrollerProperties();
+    props.setScrollMetric(QScrollerProperties::VerticalOvershootPolicy, QScrollerProperties::OvershootAlwaysOff);
+    props.setScrollMetric(QScrollerProperties::HorizontalOvershootPolicy, QScrollerProperties::OvershootAlwaysOff);
+    QScroller::scroller(area->viewport())->setScrollerProperties(props);
 }
 
 void Phone::fitToScreen(QWidget *window)
@@ -127,5 +170,43 @@ void Phone::moveToBack()
         const QJniObject activity = QNativeInterface::QAndroidApplication::context();
         activity.callMethod<jboolean>("moveTaskToBack", "(Z)Z", jboolean(true));
     });
+#endif
+}
+
+void Phone::startBackgroundChecks(std::function<void()> onCheck)
+{
+#ifdef Q_OS_ANDROID
+    g_onCheck = std::move(onCheck);
+    QJniEnvironment env;
+    const JNINativeMethod methods[] = {{"checkStarted", "()V", reinterpret_cast<void *>(checkStarted)}};
+    if (!env.registerNativeMethods("org/p2pchat/Background", methods, 1))
+        return;
+    const QStringList texts{
+        QCoreApplication::translate("Phone", "Messages"),
+        QCoreApplication::translate("Phone", "Vérification des messages"),
+        QCoreApplication::translate("Phone", "Vérification des messages…"),
+        QCoreApplication::translate("Phone", "Messages non vérifiés"),
+        QCoreApplication::translate("Phone", "Android a fermé P2P Chat : les messages ne sont plus vérifiés. "
+                                             "Touchez pour le rouvrir.")};
+    const jobjectArray array = env->NewObjectArray(jsize(texts.size()), env.findClass("java/lang/String"), nullptr);
+    for (int i = 0; i < texts.size(); ++i)
+        env->SetObjectArrayElement(array, i, QJniObject::fromString(texts.at(i)).object<jstring>());
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    QJniObject::callStaticMethod<void>("org/p2pchat/Background", "start",
+                                       "(Landroid/content/Context;[Ljava/lang/String;)V", context.object(), array);
+    env->DeleteLocalRef(array);
+    const auto setActive = [](Qt::ApplicationState state) {
+        QJniObject::callStaticMethod<void>("org/p2pchat/Background", "setActive", "(Z)V",
+                                           jboolean(state == Qt::ApplicationActive));
+    };
+    QObject::connect(qApp, &QGuiApplication::applicationStateChanged, qApp, setActive);
+    setActive(QGuiApplication::applicationState());
+    QTimer::singleShot(2000, qApp, [] {
+        QJniObject::callStaticMethod<void>("org/p2pchat/Background", "requestNotifications",
+                                           "(Landroid/content/Context;)V",
+                                           QNativeInterface::QAndroidApplication::context().object());
+    });
+#else
+    Q_UNUSED(onCheck)
 #endif
 }

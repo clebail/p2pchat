@@ -17,8 +17,8 @@ ui_*.h
 object_script.*
 
 # Exécutables et livrables
-p2pchat
-p2pchat.exe
+/p2pchat
+/p2pchat.exe
 P2PChat.app/
 *.dmg
 *.zip
