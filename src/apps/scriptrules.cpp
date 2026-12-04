@@ -20,19 +20,27 @@ void ScriptRules::prepare(Script &script) const
     script.setContext(context(), m_package.assets);
 }
 
-QJsonValue ScriptRules::compute(const QDate &dayUtc, Stop *stop) const
+QJsonValue ScriptRules::compute(const QDate &dayUtc, Stop *stop, QString *error) const
 {
     Script script; // ce fil-ci : un moteur à lui
     script.setStop(stop);
-    if (!script.load(m_package.source))
-        return QJsonValue();
-    prepare(script);
-    return script.call(QStringLiteral("day"), {Daily::roundOf(dayUtc)}, DayBudgetMs).value_or(QJsonValue());
+    std::optional<QJsonValue> data;
+    if (script.load(m_package.source)) {
+        prepare(script);
+        data = script.call(QStringLiteral("day"), {Daily::roundOf(dayUtc)}, DayBudgetMs);
+    }
+    if (error)
+        *error = !data ? script.error() : data->isNull() ? QStringLiteral("day n'a rien rendu") : QString();
+    return data.value_or(QJsonValue());
 }
 
-void ScriptRules::install(const QDate &dayUtc, const QJsonValue &data)
+void ScriptRules::install(const QDate &dayUtc, const QJsonValue &data, const QString &error)
 {
     m_days.insert(dayUtc, data);
+    if (data.isNull())
+        m_dayErrors.insert(dayUtc, error.isEmpty() ? QStringLiteral("day n'a rien rendu") : error);
+    else
+        m_dayErrors.remove(dayUtc);
 }
 
 Script *ScriptRules::script()
@@ -56,7 +64,7 @@ QJsonValue ScriptRules::dayData(const QDate &dayUtc)
             s ? s->call(QStringLiteral("day"), {Daily::roundOf(dayUtc)}, DayBudgetMs) : std::nullopt;
         if (!data && s)
             m_error = s->error();
-        install(dayUtc, data.value_or(QJsonValue()));
+        install(dayUtc, data.value_or(QJsonValue()), data ? QString() : m_error);
     }
     return m_days.value(dayUtc);
 }

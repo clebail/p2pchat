@@ -754,11 +754,20 @@ void Conversation::prepareDaily(const QString &game)
     // Les règles ne sont lues que pour calculer (compute est pur) ; elles vivent tant que nous (cf. ~Conversation)
     const Apps::ScriptRules *rules = &board->rules();
     const QString group = d.groupId;
-    auto done = std::make_shared<QList<QPair<QDate, QJsonValue>>>();
+    struct Day
+    {
+        QDate day;
+        QJsonValue data;
+        QString error;
+    };
+    auto done = std::make_shared<QList<Day>>();
     d.stop = std::make_shared<Apps::Stop>();
     d.worker = QThread::create([missing, rules, done, stop = d.stop] {
-        for (const QDate &day : missing)
-            done->append({day, rules->compute(day, stop.get())});
+        for (const QDate &day : missing) {
+            QString error;
+            QJsonValue data = rules->compute(day, stop.get(), &error);
+            done->append({day, std::move(data), error});
+        }
     });
     connect(d.worker, &QThread::finished, d.worker, &QObject::deleteLater);
     connect(d.worker, &QThread::finished, this, [this, game, done, group] {
@@ -766,8 +775,8 @@ void Conversation::prepareDaily(const QString &game)
         g.worker = nullptr;
         g.stop.reset();
         if (g.board && g.groupId == group)
-            for (const auto &[day, data] : *done)
-                g.board->rules().install(day, data);
+            for (const Day &d : *done)
+                g.board->rules().install(d.day, d.data, d.error);
         prepareDaily(game); // ce qui a pu s'ajouter entre-temps, puis les annonces
         emit dailyChanged(game);
     });

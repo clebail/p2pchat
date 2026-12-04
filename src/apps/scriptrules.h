@@ -29,11 +29,13 @@ public:
     QJsonObject context() const;
 
     // Données d'un jour (la grille…) : prêtes, sinon calculées par compute (pur, appelé hors du fil de l'interface,
-    // interrompu par stop : le résultat ne compte plus ; null : échec) puis rangées par install (dans le fil de
-    // l'interface)
+    // interrompu par stop : le résultat ne compte plus ; null : échec, expliqué dans error) puis rangées par install
+    // (dans le fil de l'interface)
     bool ready(const QDate &dayUtc) const { return m_days.contains(dayUtc); }
-    QJsonValue compute(const QDate &dayUtc, Stop *stop) const;
-    void install(const QDate &dayUtc, const QJsonValue &data);
+    QJsonValue compute(const QDate &dayUtc, Stop *stop, QString *error = nullptr) const;
+    void install(const QDate &dayUtc, const QJsonValue &data, const QString &error = {});
+    // Pourquoi les données d'un jour prêtes sont nulles (le jeu ne se charge pas, day a échoué) ; vide sinon
+    QString dayError(const QDate &dayUtc) const { return m_dayErrors.value(dayUtc); }
     // Contenu publié par un joueur ce jour-là (données prêtes) : son score s'il est valable
     std::optional<Daily::Score> check(const QDate &dayUtc, const QString &payload);
 
@@ -50,6 +52,7 @@ private:
     Package m_package;
     QString m_groupId;
     QHash<QDate, QJsonValue> m_days;
+    QHash<QDate, QString> m_dayErrors;
     std::unique_ptr<Script> m_script; // fil de l'interface : check, dayData
     bool m_broken = false;            // le jeu ne se charge pas
     QString m_error;

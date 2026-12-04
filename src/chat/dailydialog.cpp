@@ -25,6 +25,8 @@ DailyDialog::DailyDialog(Conversation &conversation, const QString &game, QWidge
 
     m_waiting = new QLabel(tr("Préparation de la partie…"), this);
     m_waiting->setAlignment(Qt::AlignCenter);
+    m_waiting->setTextFormat(Qt::PlainText); // peut citer l'erreur du paquet
+    m_waiting->setWordWrap(true);
     m_waiting->setMinimumHeight(240);
     m_layout->addWidget(m_waiting, 1);
 
@@ -99,6 +101,13 @@ void DailyDialog::refresh()
     }
     if (!m_conversation || !board() || !m_conversation->dailyReady(m_game))
         return; // dailyChanged nous rappellera
+    // Pas de partie du jour : le paquet ne se charge pas, ou day a échoué (aucun résultat ne compte ce jour-là)
+    const QString failed = board()->rules().dayError(m_day);
+    if (!m_shown && !failed.isEmpty()) {
+        m_waiting->setText(tr("L'app ne peut pas préparer la partie du jour : %1")
+                               .arg(Apps::Package::displayText(failed, 300)));
+        return;
+    }
     if (!m_shown) {
         m_shown = true;
         m_waiting->hide();

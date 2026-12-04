@@ -576,6 +576,10 @@
         <source>Cette app n&apos;est plus installée : la partie s&apos;arrête là.</source>
         <translation>This app is no longer installed: the game ends here.</translation>
     </message>
+    <message>
+        <source>L&apos;app ne peut pas préparer la partie du jour : %1</source>
+        <translation>The app cannot prepare today's game: %1</translation>
+    </message>
 </context>
 <context>
     <name>DeviceLink::Guest</name>
@@ -2031,6 +2035,10 @@ It keeps its conversations, under its own identity, but is no longer synchronize
     <message>
         <source>%1 manches d&apos;une autre version de cette app ne s&apos;affichent pas ici.</source>
         <translation>%1 rounds from another version of this app are not shown here.</translation>
+    </message>
+    <message>
+        <source>L&apos;app est en erreur (%1) : %2</source>
+        <translation>The app failed (%1): %2</translation>
     </message>
 </context>
 <context>

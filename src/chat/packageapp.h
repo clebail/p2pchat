@@ -56,6 +56,8 @@ public:
     QJsonObject state() const override;
     QJsonObject context() const override;
     QString act(const QJsonObject &request) override;
+    // La remarque sous la page : la dernière erreur du paquet hors de la fenêtre (rebuild, announce, menu, action ;
+    // effacée quand la même fonction réussit), et les manches d'une autre version
     QString notice() const override;
     QString progress() const override;
     void setProgress(const QString &progress) override;
@@ -69,6 +71,8 @@ private:
     bool own(Apps::Event *event) const; // de cette version (empreinte retirée du contenu) ?
     void announcePending();
     void notifyChanged(); // changed, une fois pour tout ce qui arrive d'ici au prochain tour de la boucle
+    // Retient (ou efface) l'erreur d'un appel au paquet ; rend r
+    std::optional<QJsonValue> noted(const QString &function, std::optional<QJsonValue> r) const;
 
     Apps::Table &m_table;
     Apps::Package m_package;
@@ -78,6 +82,7 @@ private:
     mutable quint64 m_revision = 0;
     mutable bool m_valid = false;
     mutable int m_otherVersions = 0;
+    mutable QString m_errorIn, m_error; // fonction en erreur, son message
     QString m_prefix; // version citée (cf. Package::recordPrefix) ; vide : jeu intégré
     QList<QJsonObject> m_pending; // événements à annoncer (regroupés : au chargement, un seul rebuild)
     QSet<QString> m_announced;

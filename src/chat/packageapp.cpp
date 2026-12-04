@@ -26,7 +26,7 @@ PackageApp::PackageApp(Apps::Table &table, Apps::Package package, Hooks hooks, Q
     m_prefix = m_package.recordPrefix();
     if (!m_script->load(m_package.source)) {
         qWarning().noquote() << "[jeux]" << m_package.id << ":" << m_script->error();
-        m_script.reset();
+        m_script.reset(); // la fenêtre ne s'ouvre pas (cf. loaded)
     }
     connect(&table, &Apps::Table::eventAdded, this, [this](Apps::Event e) {
         if (!own(&e)) {
@@ -76,18 +76,35 @@ QString PackageApp::menuText() const
     if (!m_script || !m_script->has(QStringLiteral("menu")))
         return {};
     m_script->setContext(baseContext(), m_package.assets);
-    const std::optional<QJsonValue> r = m_script->call(QStringLiteral("menu"), {s});
+    const std::optional<QJsonValue> r = noted(QStringLiteral("menu"), m_script->call(QStringLiteral("menu"), {s}));
     return r && r->isString() ? r->toString().left(80) : QString();
+}
+
+std::optional<QJsonValue> PackageApp::noted(const QString &function, std::optional<QJsonValue> r) const
+{
+    if (!r) {
+        m_errorIn = function;
+        m_error = m_script->error();
+        qWarning().noquote() << "[jeux]" << m_package.id << ":" << function << ":" << m_error;
+    } else if (m_errorIn == function) {
+        m_errorIn.clear();
+        m_error.clear();
+    }
+    return r;
 }
 
 QString PackageApp::notice() const
 {
-    const int n = otherVersions();
+    const int n = otherVersions(); // l'état d'abord : son erreur éventuelle
+    QStringList lines;
+    if (!m_errorIn.isEmpty())
+        lines << tr("L'app est en erreur (%1) : %2").arg(m_errorIn, Apps::Package::displayText(m_error, 300));
     // Deux phrases : en français, le texte source s'affiche tel quel (pas de « (s) »)
-    if (n <= 0)
-        return {};
-    return n == 1 ? tr("Une manche d'une autre version de cette app ne s'affiche pas ici.")
-                  : tr("%1 manches d'une autre version de cette app ne s'affichent pas ici.").arg(n);
+    if (n == 1)
+        lines << tr("Une manche d'une autre version de cette app ne s'affiche pas ici.");
+    else if (n > 1)
+        lines << tr("%1 manches d'une autre version de cette app ne s'affichent pas ici.").arg(n);
+    return lines.join(QLatin1Char('\n'));
 }
 
 QJsonObject PackageApp::baseContext() const
@@ -124,11 +141,11 @@ QJsonObject PackageApp::state() const
     if (!m_script)
         return m_state;
     m_script->setContext(baseContext(), m_package.assets);
-    const std::optional<QJsonValue> r = m_script->call(QStringLiteral("rebuild"), QJsonArray{QJsonValue(events)}, RebuildBudgetMs);
+    const std::optional<QJsonValue> r = noted(
+        QStringLiteral("rebuild"),
+        m_script->call(QStringLiteral("rebuild"), QJsonArray{QJsonValue(events)}, RebuildBudgetMs));
     if (r)
-        m_state = r->toObject();
-    else
-        qWarning().noquote() << "[jeux]" << m_package.id << ":" << m_script->error();
+        m_state = r->toObject(); // sinon vide : la page le montre comme elle peut, la remarque dit pourquoi
     return m_state;
 }
 
@@ -149,10 +166,11 @@ QString PackageApp::act(const QJsonObject &request)
     if (!m_script)
         return {};
     m_script->setContext(baseContext(), m_package.assets);
-    const std::optional<QJsonValue> r = m_script->call(QStringLiteral("action"), {s, request});
+    const std::optional<QJsonValue> r = noted(QStringLiteral("action"),
+                                               m_script->call(QStringLiteral("action"), {s, request}));
     if (!r || !r->isObject()) {
         if (!r)
-            qWarning().noquote() << "[jeux]" << m_package.id << ":" << m_script->error();
+            notifyChanged(); // la remarque a changé
         return {};
     }
     const QJsonObject record = r->toObject();
@@ -183,7 +201,8 @@ void PackageApp::announcePending()
         for (const QJsonObject &event : pending) {
             if (m_announced.contains(event.value("id").toString()))
                 continue;
-            const std::optional<QJsonValue> lines = m_script->call(QStringLiteral("announce"), {s, event});
+            const std::optional<QJsonValue> lines =
+                noted(QStringLiteral("announce"), m_script->call(QStringLiteral("announce"), {s, event}));
             for (const QJsonValue &v : lines.value_or(QJsonArray()).toArray()) {
                 const QJsonObject line = v.toObject();
                 const QString key = line.value("key").toString(), text = line.value("text").toString();

@@ -64,7 +64,9 @@ Also keep in mind:
 - **Numbers**: parse what a record says strictly (`/^[0-9]{1,9}$/`, then `Number`); `parseInt("12abc")` is 12.
 - **Bounded**: each call is stopped after 1 second (`rebuild`: 10 seconds, `day`: 20 seconds), and its result must
   stay under 1 MB. Loading too: the top level of `app.js` gets 1 second. The members of `app` are read once, after
-  loading: a getter or a `Proxy` there runs then, not at each call. An app that fails shows its error in its window; it never blocks the conversation.
+  loading: a getter or a `Proxy` there runs then, not at each call. An app that fails shows its error in its window: under the page for what runs outside it (`rebuild`,
+  `announce`, `menu`, `action`, until the same function succeeds again), instead of the game for a `daily` app whose
+  `day` fails. It never blocks the conversation.
 - **Plain text**: every text, in pages or scenes, is shown as is, never as HTML.
 
 `ctx` is frozen. It always has:

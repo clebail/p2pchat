@@ -1227,6 +1227,37 @@ private slots:
         QVERIFY2(timer.elapsed() < 3000, qPrintable(QString::number(timer.elapsed())));
     }
 
+    // Un jeu du jour qui ne se charge pas, ou dont day échoue : sa fenêtre le dit au lieu d'attendre pour toujours
+    void dailyErrorsAreShown()
+    {
+        pair();
+        Person &b = person('b');
+        QTRY_VERIFY(b.conv->daily(LettroGame));
+        b.conv->setInstalledApps({lettroWith("lettro-noday", "app.day = function () { throw new Error('pas de mot'); };"),
+                                  lettroWith("lettro-syntax", "}{")});
+        auto told = [](QDialog &dialog, const QString &part) {
+            for (QLabel *l : dialog.findChildren<QLabel *>())
+                if (l->isVisibleTo(&dialog) && l->text().contains(part))
+                    return true;
+            return false;
+        };
+        {
+            QTRY_VERIFY(b.conv->daily("lettro-noday"));
+            ScriptDailyDialog dialog(*b.conv, "lettro-noday");
+            dialog.show();
+            QTRY_VERIFY(told(dialog, "ne peut pas préparer la partie du jour"));
+            QVERIFY(told(dialog, "pas de mot"));
+            QVERIFY(dialog.view()->isHidden());
+        }
+        {
+            QTRY_VERIFY(b.conv->daily("lettro-syntax"));
+            ScriptDailyDialog dialog(*b.conv, "lettro-syntax");
+            dialog.show();
+            QVERIFY(told(dialog, "L'app ne peut pas démarrer"));
+            QTRY_VERIFY(told(dialog, "ne peut pas préparer la partie du jour"));
+        }
+    }
+
     // Un jeu du jour installé désinstallé pendant que sa fenêtre est ouverte : la fenêtre le dit et s'arrête, le chrono
     // et la fin de partie ne touchent plus à rien (sans cela : table introuvable, arrêt du programme)
     void dailyDialogSurvivesUninstall()
@@ -2226,6 +2257,78 @@ const app = {
         for (QLabel *l : broken.findChildren<QLabel *>())
             told = told || l->text().contains("ne peut pas démarrer");
         QVERIFY(told);
+    }
+
+    // Les erreurs du paquet se voient dans sa fenêtre : page en erreur (la page d'avant reste), input trop long ; hors
+    // de la fenêtre (rebuild, announce), dans la remarque sous la page, effacée quand la fonction réussit de nouveau
+    void packageErrorsAreShown()
+    {
+        Apps::Package package;
+        package.id = "notes";
+        package.name = "Notes";
+        package.source = QStringLiteral(R"JS(
+const app = {
+    start(state, ctx) { return { broken: false }; },
+    page(state, view, ctx) {
+        if (view.broken)
+            throw new Error("page cassée");
+        return { main: [{ text: "notes : " + state.notes.length }] };
+    },
+    input(state, view, event, ctx) {
+        if (event.click === "break")
+            return { view: { broken: true } };
+        if (event.click === "loop")
+            for (;;) {}
+        return { view: view };
+    },
+};
+)JS");
+        NotesHost host;
+        PackageDialog dialog(host, package);
+        auto shown = [&dialog](const QString &part) {
+            for (QLabel *l : dialog.findChildren<QLabel *>())
+                if (l->isVisibleTo(&dialog) && l->text().contains(part))
+                    return true;
+            return false;
+        };
+        dialog.show();
+        QVERIFY(shown("notes : 0"));
+        dialog.input({{"click", "break"}});
+        QVERIFY(shown("L'app ne répond pas : "));
+        QVERIFY(shown("page cassée"));
+        QVERIFY(shown("notes : 0"));
+        dialog.input({{"click", "loop"}});
+        QVERIFY(shown("trop long"));
+
+        // Hors de la fenêtre : rebuild, puis announce
+        pair();
+        Person &a = person('a');
+        const Apps::Package p = minesVariant("mines-errors", 1, R"JS(
+const rebuildFine = app.rebuild;
+app.rebuild = function (events, ctx) {
+    if (events.length === 0)
+        throw new Error("état cassé");
+    return rebuildFine(events, ctx);
+};
+app.announce = function () { throw new Error("annonce cassée"); };
+)JS").second;
+        a.conv->setInstalledApps({p});
+        PackageApp *host2 = a.conv->packageApp("mines-errors");
+        QVERIFY(host2->loaded());
+        QVERIFY2(host2->notice().contains("L'app est en erreur (rebuild) : "), qPrintable(host2->notice()));
+        QVERIFY(host2->notice().contains("état cassé"));
+        {
+            PackageDialog d2(*host2, p);
+            bool noted = false;
+            for (QLabel *l : d2.findChildren<QLabel *>())
+                noted = noted || l->text().contains("état cassé");
+            QVERIFY(noted);
+        }
+        Apps::Table t(a.conv->node(), a.conv->store(), "mines-errors");
+        QVERIFY(t.publish("r1", "move", p.recordPrefix() + "x"));
+        QTRY_VERIFY2(host2->notice().contains("(announce)"), qPrintable(host2->notice())); // rebuild réussit
+        QVERIFY(!host2->notice().contains("état cassé"));
+        QVERIFY(host2->notice().contains("annonce cassée"));
     }
 
     // L'hôte d'une fenêtre ouverte disparaît (app désinstallée, ou remplacée) : la page reste, une note le dit, les
