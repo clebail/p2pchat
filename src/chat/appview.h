@@ -30,8 +30,12 @@
 // de "size".
 // Texte toujours brut. Une scène illisible ou démesurée (plus de MaxItems éléments) n'est pas dessinée.
 // Écran tactile (TouchMode) : un appui long (LongPressMs, sans quitter l'élément) vaut un clic droit ; le clic part
-// donc au relâchement (ou dès que le doigt glisse sur un autre élément), plus à l'appui.
+// donc au relâchement (ou dès que le doigt glisse sur un autre élément), plus à l'appui. Deux doigts : zoom (jusqu'à
+// MaxZoom) et déplacement de la scène, sans rien envoyer au jeu ; un doigt joue. Zoom oublié quand la taille de la
+// scène change (autre niveau).
 // Clavier : keyPressed("Enter" | "Backspace" | "ArrowLeft"… , texte tapé) ; Échap reste à la fenêtre.
+class QTouchEvent;
+
 class AppView : public QWidget
 {
     Q_OBJECT
@@ -39,6 +43,7 @@ public:
     static constexpr int MaxItems = 5000;
     static constexpr int MaxImageSide = 1024, MaxImageBytes = 512 * 1024;
     static constexpr int LongPressMs = 500;
+    static constexpr qreal MaxZoom = 4;
 
     explicit AppView(QWidget *parent = nullptr);
 
@@ -50,6 +55,7 @@ public:
     QPointF itemCenter(const QString &id) const;
     static QColor color(const QString &name); // palette, ou "#rrggbb" ; invalide si inconnue
 
+    qreal zoom() const { return m_zoom; }
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override { return {200, 200}; }
 
@@ -60,6 +66,8 @@ signals:
     void keyPressed(const QString &key, const QString &text);
 
 protected:
+    bool event(QEvent *e) override;
+    void resizeEvent(QResizeEvent *e) override;
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *e) override;
     void mouseMoveEvent(QMouseEvent *e) override;
@@ -84,7 +92,14 @@ private:
         bool bold = false, round = false;
     };
     QString itemAt(const QPointF &pos) const; // id de l'élément cliquable sous ce point (pixels)
-    QTransform transform() const; // unités logiques -> pixels
+    QTransform fitTransform() const; // unités logiques -> pixels, la scène entière dans le widget
+    QTransform transform() const;    // le même, zoom compris
+    // Souris, ou un seul doigt (TouchMode)
+    void pressAt(const QPointF &pos);
+    void moveAt(const QPointF &pos, bool pressed);
+    void releaseAt();
+    void touch(QTouchEvent *e);
+    void clampPan(); // la scène zoomée couvre le widget : pas de bord vide au-delà
 
     QJsonObject m_scene;
     QSizeF m_size;
@@ -94,6 +109,11 @@ private:
     QString m_pending; // écran tactile : élément appuyé, clic pas encore parti (appui long possible)
     bool m_flagged = false; // écran tactile : appui long fait, rien d'autre jusqu'au relâchement
     QTimer m_longPress;
+    qreal m_zoom = 1;
+    QPointF m_pan; // décalage de la scène zoomée, en pixels
+    bool m_pinching = false; // deux doigts posés depuis le dernier toucher (fini quand tous sont levés)
+    qreal m_pinchDistance = 0, m_pinchZoom = 1;
+    QPointF m_pinchAnchor; // point de la scène (pixels, sans zoom) sous le centre des deux doigts
     QHash<QString, QByteArray> m_assets;
     mutable QHash<QString, QImage> m_images; // décodées à la première demande (nulle : refusée)
 };

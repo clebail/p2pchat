@@ -2221,6 +2221,57 @@ private slots:
         QCOMPARE(clicked.size(), 2);
     }
 
+    // Écran tactile : deux doigts zooment (le point pincé reste sous les doigts) sans jouer ; un doigt joue
+    void appViewPinchZooms()
+    {
+        TouchMode::setEnabled(true);
+        const auto desktop = qScopeGuard([] { TouchMode::setEnabled(false); });
+        AppView view;
+        view.resize(400, 200); // scène de 200 × 100 : deux pixels par unité
+        QJsonArray items{QJsonObject{{"rect", QJsonArray{0, 0, 100, 100}}, {"id", "left"}},
+                         QJsonObject{{"rect", QJsonArray{100, 0, 100, 100}}, {"id", "right"}}};
+        view.setScene({{"size", QJsonArray{200, 100}}, {"items", items}});
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy clicked(&view, &AppView::itemClicked), flagged(&view, &AppView::itemFlagged);
+        QPointingDevice *finger = QTest::createTouchDevice();
+
+        // Un doigt : un clic
+        QTest::touchEvent(&view, finger).press(0, QPoint(300, 100));
+        QTest::touchEvent(&view, finger).release(0, QPoint(300, 100));
+        QCOMPARE(clicked.size(), 1);
+        QCOMPARE(clicked[0][0].toString(), QString("right"));
+
+        // Deux doigts autour de (100, 100), écartés du double
+        QTest::touchEvent(&view, finger).press(0, QPoint(80, 100)).press(1, QPoint(120, 100));
+        QTest::touchEvent(&view, finger).move(0, QPoint(80, 100)).move(1, QPoint(120, 100));
+        QTest::touchEvent(&view, finger).move(0, QPoint(60, 100)).move(1, QPoint(140, 100));
+        QCOMPARE(view.zoom(), 2.0);
+        QCOMPARE(view.itemCenter("left"), QPointF(100, 100)); // le point pincé ne bouge pas
+        QTest::qWait(AppView::LongPressMs + 100);
+        QTest::touchEvent(&view, finger).release(0, QPoint(60, 100)).release(1, QPoint(140, 100));
+        QCOMPARE(clicked.size(), 1); // ni clic ni drapeau
+        QCOMPARE(flagged.size(), 0);
+
+        // Zoomé, un doigt joue toujours : (300, 100) tombe désormais sur la case de droite, agrandie
+        QCOMPARE(view.itemCenter("right"), QPointF(500, 100));
+        QTest::touchEvent(&view, finger).press(0, QPoint(390, 100));
+        QTest::touchEvent(&view, finger).release(0, QPoint(390, 100));
+        QCOMPARE(clicked.size(), 2);
+        QCOMPARE(clicked[1][0].toString(), QString("right"));
+
+        // Pas de bord vide : déplacée vers la droite, la scène s'arrête à son bord gauche
+        QTest::touchEvent(&view, finger).press(0, QPoint(100, 50)).press(1, QPoint(100, 150));
+        QTest::touchEvent(&view, finger).move(0, QPoint(100, 50)).move(1, QPoint(100, 150));
+        QTest::touchEvent(&view, finger).move(0, QPoint(390, 50)).move(1, QPoint(390, 150));
+        QTest::touchEvent(&view, finger).release(0, QPoint(390, 50)).release(1, QPoint(390, 150));
+        QCOMPARE(view.itemCenter("left"), QPointF(200, 100));
+
+        // Autre niveau (autre taille) : vue d'ensemble
+        view.setScene({{"size", QJsonArray{100, 100}}, {"items", items}});
+        QCOMPARE(view.zoom(), 1.0);
+    }
+
     void appViewDrawsScenesAndAnswers()
     {
         AppView view;

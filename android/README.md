@@ -71,6 +71,7 @@ Il faut que l'appli tourne : si Android ferme son processus (ou si on la balaie 
 
 - Pas de trousseau : la configuration (clés comprises) est en clair dans le dossier privé de l'appli.
 - Messages reçus au plus 15 minutes après leur envoi, l'appli en arrière-plan ; aussitôt quand elle est à l'écran.
-- Jeux et apps en plein écran ; un appui long vaut un clic droit (le drapeau du démineur). La console partagée
+- Jeux et apps en plein écran ; un appui long vaut un clic droit (le drapeau du démineur), deux doigts zooment et
+  déplacent le plateau (Cocoban, go). La console partagée
   n'est pas proposée.
 - Lettro : la touche d'effacement (⌫) s'affiche comme un carré vide, faute du symbole dans les polices d'Android.

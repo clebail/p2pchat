@@ -9,6 +9,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QTouchEvent>
 
 #include <utility>
 
@@ -35,6 +36,8 @@ AppView::AppView(QWidget *parent) : QWidget(parent)
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true); // survol (hoverOnly)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    if (TouchMode::enabled())
+        setAttribute(Qt::WA_AcceptTouchEvents); // deux doigts : zoom (cf. touch)
     m_longPress.setSingleShot(true);
     m_longPress.setInterval(LongPressMs);
     connect(&m_longPress, &QTimer::timeout, this, [this] { // appui long : clic droit (le drapeau du démineur)
@@ -94,7 +97,12 @@ void AppView::setScene(const QJsonObject &scene)
     m_items.clear();
     const QList<qreal> size = numbers(scene.value(QStringLiteral("size")), 2);
     const QJsonArray items = scene.value(QStringLiteral("items")).toArray();
+    const QSizeF before = m_size;
     m_size = size.isEmpty() || size[0] <= 0 || size[1] <= 0 ? QSizeF() : QSizeF(size[0], size[1]);
+    if (m_size != before) { // autre niveau : vue d'ensemble
+        m_zoom = 1;
+        m_pan = {};
+    }
     if (m_size.isEmpty() || items.size() > MaxItems) {
         update();
         return;
@@ -188,7 +196,7 @@ QSize AppView::sizeHint() const
     return (m_size * qMax(scale, 0.0)).toSize().expandedTo(minimumSizeHint());
 }
 
-QTransform AppView::transform() const
+QTransform AppView::fitTransform() const
 {
     if (m_size.isEmpty())
         return {};
@@ -197,6 +205,105 @@ QTransform AppView::transform() const
     t.translate((width() - m_size.width() * scale) / 2, (height() - m_size.height() * scale) / 2);
     t.scale(scale, scale);
     return t;
+}
+
+QTransform AppView::transform() const
+{
+    return fitTransform() * QTransform::fromScale(m_zoom, m_zoom) * QTransform::fromTranslate(m_pan.x(), m_pan.y());
+}
+
+void AppView::clampPan()
+{
+    if (m_zoom <= 1) {
+        m_zoom = 1;
+        m_pan = {};
+        return;
+    }
+    // La scène zoomée : bord contre bord quand elle dépasse, centrée sinon
+    const QRectF r = fitTransform().mapRect(QRectF(QPointF(), m_size));
+    const auto clamp = [this](qreal pan, qreal low, qreal high, qreal extent) {
+        const qreal size = (high - low) * m_zoom;
+        if (size <= extent)
+            return (extent - size) / 2 - low * m_zoom;
+        return qBound(extent - high * m_zoom, pan, -low * m_zoom);
+    };
+    m_pan = {clamp(m_pan.x(), r.left(), r.right(), width()), clamp(m_pan.y(), r.top(), r.bottom(), height())};
+}
+
+void AppView::resizeEvent(QResizeEvent *e)
+{
+    QWidget::resizeEvent(e);
+    clampPan();
+}
+
+bool AppView::event(QEvent *e)
+{
+    switch (e->type()) {
+    case QEvent::TouchBegin:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+    case QEvent::TouchCancel:
+        touch(static_cast<QTouchEvent *>(e));
+        e->accept();
+        return true;
+    default:
+        return QWidget::event(e);
+    }
+}
+
+void AppView::touch(QTouchEvent *e)
+{
+    QList<QPointF> down;
+    for (const QEventPoint &p : e->points())
+        if (p.state() != QEventPoint::Released)
+            down << p.position();
+    if (e->type() == QEvent::TouchCancel)
+        down.clear();
+    if (!m_pinching && down.size() >= 2) { // un deuxième doigt : le geste d'un doigt est abandonné
+        m_pinching = true;
+        m_longPress.stop();
+        m_pending.clear();
+        m_dragged.clear();
+        m_pinchDistance = 0;
+    }
+    if (m_pinching) {
+        if (down.isEmpty()) { // tous levés
+            m_pinching = false;
+            m_flagged = false;
+            return;
+        }
+        if (down.size() < 2)
+            return; // un doigt reste : il ne joue pas
+        const QPointF center = (down[0] + down[1]) / 2;
+        const qreal distance = QLineF(down[0], down[1]).length();
+        if (m_pinchDistance <= 0) { // début, ou de nouveau deux doigts
+            m_pinchDistance = qMax<qreal>(distance, 1);
+            m_pinchZoom = m_zoom;
+            m_pinchAnchor = (center - m_pan) / m_zoom;
+            return;
+        }
+        m_zoom = qBound<qreal>(1, m_pinchZoom * distance / m_pinchDistance, MaxZoom);
+        m_pan = center - m_pinchAnchor * m_zoom; // le point pincé reste sous les doigts
+        clampPan();
+        update();
+        return;
+    }
+    if (e->points().isEmpty())
+        return;
+    const QEventPoint &p = e->points().first();
+    switch (p.state()) {
+    case QEventPoint::Pressed:
+        pressAt(p.position());
+        break;
+    case QEventPoint::Updated:
+        moveAt(p.position(), true);
+        break;
+    case QEventPoint::Released:
+        releaseAt();
+        break;
+    default:
+        break;
+    }
 }
 
 QPointF AppView::itemCenter(const QString &id) const
@@ -335,9 +442,13 @@ void AppView::mousePressEvent(QMouseEvent *e)
             emit itemFlagged(id);
         return;
     }
-    if (e->button() != Qt::LeftButton)
-        return;
-    m_dragged = itemAt(e->pos());
+    if (e->button() == Qt::LeftButton)
+        pressAt(e->position());
+}
+
+void AppView::pressAt(const QPointF &pos)
+{
+    m_dragged = itemAt(pos);
     if (m_dragged.isEmpty())
         return;
     if (TouchMode::enabled()) { // appui long possible : le clic attend
@@ -350,6 +461,11 @@ void AppView::mousePressEvent(QMouseEvent *e)
 }
 
 void AppView::mouseReleaseEvent(QMouseEvent *)
+{
+    releaseAt();
+}
+
+void AppView::releaseAt()
 {
     m_longPress.stop();
     m_flagged = false;
@@ -367,12 +483,17 @@ void AppView::leaveEvent(QEvent *)
 
 void AppView::mouseMoveEvent(QMouseEvent *e)
 {
-    const QString id = itemAt(e->pos());
+    moveAt(e->position(), e->buttons() & Qt::LeftButton);
+}
+
+void AppView::moveAt(const QPointF &pos, bool pressed)
+{
+    const QString id = itemAt(pos);
     if (id != m_hovered) {
         m_hovered = id;
         update();
     }
-    if (!(e->buttons() & Qt::LeftButton) || m_flagged)
+    if (!pressed || m_flagged)
         return;
     if (id.isEmpty() || id == m_dragged)
         return;
