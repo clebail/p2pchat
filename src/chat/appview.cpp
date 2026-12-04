@@ -97,6 +97,7 @@ void AppView::setScene(const QJsonObject &scene)
     m_items.clear();
     const QList<qreal> size = numbers(scene.value(QStringLiteral("size")), 2);
     const QJsonArray items = scene.value(QStringLiteral("items")).toArray();
+    m_swipeScene = scene.value(QStringLiteral("swipe")).toBool();
     const QSizeF before = m_size;
     m_size = size.isEmpty() || size[0] <= 0 || size[1] <= 0 ? QSizeF() : QSizeF(size[0], size[1]);
     if (m_size != before) { // autre niveau : vue d'ensemble
@@ -299,7 +300,7 @@ void AppView::touch(QTouchEvent *e)
         moveAt(p.position(), true);
         break;
     case QEventPoint::Released:
-        releaseAt();
+        releaseAt(p.position());
         break;
     default:
         break;
@@ -448,6 +449,9 @@ void AppView::mousePressEvent(QMouseEvent *e)
 
 void AppView::pressAt(const QPointF &pos)
 {
+    m_tracking = TouchMode::enabled() && m_swipeScene;
+    m_swiping = false;
+    m_pressPos = pos;
     m_dragged = itemAt(pos);
     if (m_dragged.isEmpty())
         return;
@@ -460,15 +464,27 @@ void AppView::pressAt(const QPointF &pos)
     emit itemClicked(m_dragged);
 }
 
-void AppView::mouseReleaseEvent(QMouseEvent *)
+void AppView::mouseReleaseEvent(QMouseEvent *e)
 {
-    releaseAt();
+    releaseAt(e->position());
 }
 
-void AppView::releaseAt()
+void AppView::releaseAt(const QPointF &pos)
 {
     m_longPress.stop();
     m_flagged = false;
+    const bool swiped = std::exchange(m_tracking, false) && QLineF(m_pressPos, pos).length() >= SwipePx;
+    if (swiped || std::exchange(m_swiping, false)) {
+        m_pending.clear();
+        const QPointF d = pos - m_pressPos;
+        if (qAbs(d.x()) >= SwipePx || qAbs(d.y()) >= SwipePx) // le sens dominant ; revenu au départ : rien
+            emit keyPressed(qAbs(d.x()) > qAbs(d.y()) ? (d.x() > 0 ? QStringLiteral("ArrowRight")
+                                                                    : QStringLiteral("ArrowLeft"))
+                                                       : (d.y() > 0 ? QStringLiteral("ArrowDown")
+                                                                    : QStringLiteral("ArrowUp")),
+                            QString());
+        return;
+    }
     if (!m_pending.isEmpty())
         emit itemClicked(std::exchange(m_pending, QString()));
 }
@@ -495,6 +511,14 @@ void AppView::moveAt(const QPointF &pos, bool pressed)
     }
     if (!pressed || m_flagged)
         return;
+    if (m_tracking) { // scène "swipe" : le doigt glisse, une flèche au relâchement, pas de trait
+        if (!m_swiping && QLineF(m_pressPos, pos).length() >= SwipePx) {
+            m_swiping = true;
+            m_longPress.stop();
+            m_pending.clear();
+        }
+        return;
+    }
     if (id.isEmpty() || id == m_dragged)
         return;
     if (!m_pending.isEmpty()) { // le doigt glisse : c'était un clic, le trait commence

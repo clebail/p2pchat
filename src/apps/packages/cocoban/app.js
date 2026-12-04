@@ -421,7 +421,8 @@ function scene(ctx, n, g, board) {
         if (board.player === i)
             items.push(sprite(player, x, y));
     }
-    return { size: [width, level.height + top], items: items };
+    // Écran tactile : glisser le doigt fait un pas (ou pousse), comme une flèche du clavier
+    return { size: [width, level.height + top], swipe: true, items: items };
 }
 
 function levelPage(state, view, ctx) {

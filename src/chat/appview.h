@@ -32,7 +32,8 @@
 // Écran tactile (TouchMode) : un appui long (LongPressMs, sans quitter l'élément) vaut un clic droit ; le clic part
 // donc au relâchement (ou dès que le doigt glisse sur un autre élément), plus à l'appui. Deux doigts : zoom (jusqu'à
 // MaxZoom) et déplacement de la scène, sans rien envoyer au jeu ; un doigt joue. Zoom oublié quand la taille de la
-// scène change (autre niveau).
+// scène change (autre niveau). Scène avec "swipe": true : un doigt qui glisse (SwipePx au moins) vaut une flèche du
+// clavier dans sa direction (un pas de Cocoban), au lieu d'un trait.
 // Clavier : keyPressed("Enter" | "Backspace" | "ArrowLeft"… , texte tapé) ; Échap reste à la fenêtre.
 class QTouchEvent;
 
@@ -44,6 +45,7 @@ public:
     static constexpr int MaxImageSide = 1024, MaxImageBytes = 512 * 1024;
     static constexpr int LongPressMs = 500;
     static constexpr qreal MaxZoom = 4;
+    static constexpr int SwipePx = 30;
 
     explicit AppView(QWidget *parent = nullptr);
 
@@ -97,7 +99,7 @@ private:
     // Souris, ou un seul doigt (TouchMode)
     void pressAt(const QPointF &pos);
     void moveAt(const QPointF &pos, bool pressed);
-    void releaseAt();
+    void releaseAt(const QPointF &pos);
     void touch(QTouchEvent *e);
     void clampPan(); // la scène zoomée couvre le widget : pas de bord vide au-delà
 
@@ -108,6 +110,10 @@ private:
     QString m_hovered; // élément sous le pointeur (cf. hoverOnly)
     QString m_pending; // écran tactile : élément appuyé, clic pas encore parti (appui long possible)
     bool m_flagged = false; // écran tactile : appui long fait, rien d'autre jusqu'au relâchement
+    bool m_swipeScene = false; // "swipe" : glisser vaut une flèche
+    bool m_tracking = false;   // doigt posé sur une scène "swipe"
+    bool m_swiping = false;    // … et il a glissé : ni clic ni appui long
+    QPointF m_pressPos;
     QTimer m_longPress;
     qreal m_zoom = 1;
     QPointF m_pan; // décalage de la scène zoomée, en pixels

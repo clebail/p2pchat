@@ -2272,6 +2272,51 @@ private slots:
         QCOMPARE(view.zoom(), 1.0);
     }
 
+    // Écran tactile, scène "swipe" : un doigt qui glisse vaut une flèche dans sa direction ; un appui bref reste un clic
+    void appViewSwipeSendsArrows()
+    {
+        TouchMode::setEnabled(true);
+        const auto desktop = qScopeGuard([] { TouchMode::setEnabled(false); });
+        AppView view;
+        view.resize(400, 200);
+        QJsonArray items{QJsonObject{{"rect", QJsonArray{0, 0, 100, 100}}, {"id", "left"}},
+                         QJsonObject{{"rect", QJsonArray{100, 0, 100, 100}}, {"id", "right"}}};
+        view.setScene({{"size", QJsonArray{200, 100}}, {"swipe", true}, {"items", items}});
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy clicked(&view, &AppView::itemClicked), dragged(&view, &AppView::itemDragged),
+            keys(&view, &AppView::keyPressed);
+        const auto swipe = [&view](QPoint from, QPoint to) {
+            QTest::mousePress(&view, Qt::LeftButton, {}, from);
+            const QPoint mid = (from + to) / 2;
+            for (const QPoint at : {mid, to}) {
+                QMouseEvent move(QEvent::MouseMove, at, view.mapToGlobal(at), Qt::NoButton, Qt::LeftButton,
+                                 Qt::NoModifier);
+                QApplication::sendEvent(&view, &move);
+            }
+            QTest::mouseRelease(&view, Qt::LeftButton, {}, to);
+        };
+        swipe({100, 100}, {300, 110}); // de la case de gauche à celle de droite : une flèche, pas un trait
+        swipe({300, 150}, {290, 20});
+        swipe({50, 50}, {10, 60});
+        QCOMPARE(keys.size(), 3);
+        QCOMPARE(keys[0][0].toString(), QString("ArrowRight"));
+        QCOMPARE(keys[1][0].toString(), QString("ArrowUp"));
+        QCOMPARE(keys[2][0].toString(), QString("ArrowLeft"));
+        QCOMPARE(clicked.size(), 0);
+        QCOMPARE(dragged.size(), 0);
+        swipe({100, 100}, {105, 95}); // à peine bougé : un clic
+        QCOMPARE(keys.size(), 3);
+        QCOMPARE(clicked.size(), 1);
+        QCOMPARE(clicked[0][0].toString(), QString("left"));
+
+        // Sans "swipe" (Haze) : glisser trace toujours
+        view.setScene({{"size", QJsonArray{200, 100}}, {"items", items}});
+        swipe({100, 100}, {300, 110});
+        QCOMPARE(keys.size(), 3);
+        QCOMPARE(dragged.size(), 1);
+    }
+
     void appViewDrawsScenesAndAnswers()
     {
         AppView view;
