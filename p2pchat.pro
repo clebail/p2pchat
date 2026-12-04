@@ -18,8 +18,19 @@ macx {
     QMAKE_TARGET_BUNDLE_PREFIX = org.p2pchat   # identifiant : org.p2pchat.P2PChat
 }
 
+# Android : APK installé à la main (cf. android/README.md) ; Tor, compilé par android/build-deps.sh, livré comme
+# bibliothèque (libtor.so) et lancé depuis le dossier des bibliothèques natives
+android {
+    ANDROID_PACKAGE_SOURCE_DIR = $$PWD/android/package
+    # Pas dans ANDROID_EXTRA_LIBS : Qt chargerait l'exécutable dans l'appli. Copié par « make apk » (étape install)
+    # à côté des bibliothèques, il est empaqueté sans être chargé.
+    tor.path = /libs/$$ANDROID_TARGET_ARCH
+    tor.files = $$P2P_ANDROID_DEPS/bin/libtor.so
+    INSTALLS += tor
+}
+
 # Linux : « make install » => menu des applications + icône (notifications, barre des tâches)
-unix:!macx {
+unix:!macx:!android {
     isEmpty(PREFIX): PREFIX = $$(HOME)/.local
     target.path = $$PREFIX/bin
     desktop.path = $$PREFIX/share/applications

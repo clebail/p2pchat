@@ -5,6 +5,9 @@
 
 #include <QAbstractTextDocumentLayout>
 #include <QContextMenuEvent>
+#include <QGuiApplication>
+#include <QInputMethod>
+#include <QInputMethodEvent>
 #include <QMenu>
 #include <QKeyEvent>
 #include <QMimeData>
@@ -88,12 +91,47 @@ Composer::Composer(QWidget *parent) : QPlainTextEdit(parent)
     updateHeight();
 }
 
+QString Composer::text() const
+{
+    QString t = toPlainText();
+    if (!m_preedit.isEmpty())
+        t.insert(qBound(0, textCursor().position(), int(t.size())), m_preedit);
+    return t;
+}
+
 void Composer::setText(const QString &text)
 {
+    if (!m_preedit.isEmpty()) {
+        // Le clavier oublie le mot (sinon il reviendrait au prochain appui) ; s'il le valide en l'oubliant, le texte
+        // remplacé juste après l'efface
+        m_preedit.clear();
+        QPlainTextEdit::setPlaceholderText(m_placeholder);
+        if (hasFocus())
+            QGuiApplication::inputMethod()->reset();
+    }
     m_programmatic = true;
     setPlainText(text);
     m_programmatic = false;
     moveCursor(QTextCursor::End);
+}
+
+void Composer::setPlaceholderText(const QString &text)
+{
+    m_placeholder = text;
+    QPlainTextEdit::setPlaceholderText(m_preedit.isEmpty() ? text : QString());
+}
+
+void Composer::inputMethodEvent(QInputMethodEvent *event)
+{
+    const QString before = m_preedit;
+    m_preedit = event->preeditString();
+    if (m_preedit.isEmpty() != before.isEmpty())
+        QPlainTextEdit::setPlaceholderText(m_preedit.isEmpty() ? m_placeholder : QString());
+    m_changed = false;
+    QPlainTextEdit::inputMethodEvent(event);
+    // Selon la version de Qt, un changement du seul mot composé n'émet pas toujours textChanged
+    if (!m_changed && m_preedit != before && !m_programmatic)
+        emit textEdited(text());
 }
 
 int Composer::cursorPosition() const
@@ -232,11 +270,12 @@ void Composer::contextMenuEvent(QContextMenuEvent *event)
 
 void Composer::onTextChanged()
 {
+    m_changed = true;
     // Longueur maximale (le collage peut la dépasser)
     if (document()->characterCount() - 1 > m_maxLength) {
         const int pos = cursorPosition();
         m_programmatic = true;
-        setPlainText(text().left(m_maxLength));
+        setPlainText(toPlainText().left(m_maxLength));
         m_programmatic = false;
         setCursorPosition(qMin(pos, m_maxLength));
     }

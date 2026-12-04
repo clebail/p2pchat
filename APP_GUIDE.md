@@ -370,6 +370,10 @@ rectangle, circle or image with an `id` answers clicks, drags and right clicks; 
 `#rrggbb`, `#aarrggbb` or a name of the application's palette: `ink`, `accent`, `danger`, `correct`, `present`,
 `absent`, `key`, `empty`, `typed`, `wood`, `white`, `black`. 5,000 elements at most.
 
+On a touch screen (the Android app), two fingers zoom and pan the scene, and a long press is a right click. With
+`swipe: true` in the scene, a finger sliding across it (instead of dragging over elements) sends an arrow key in its
+direction: `{ key: "ArrowLeft" }`… (Cocoban: one step, or a push).
+
 ## Packing and sharing
 
 ```

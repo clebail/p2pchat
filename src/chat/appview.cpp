@@ -1,4 +1,6 @@
 #include "appview.h"
+#include "chatstyle.h"
+#include "touchmode.h"
 
 #include <QBuffer>
 #include <QHash>
@@ -8,8 +10,52 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QTouchEvent>
+
+#include <utility>
 
 namespace {
+
+// Un doigt d'un toucher (Qt 5 : QTouchEvent::TouchPoint ; Qt 6 : QEventPoint)
+struct Finger
+{
+    enum State { Pressed, Moved, Released, Still } state;
+    QPointF pos;
+};
+
+QList<Finger> fingers(const QTouchEvent *e)
+{
+    QList<Finger> out;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    for (const QEventPoint &p : e->points()) {
+        const QEventPoint::State s = p.state();
+        out.append({s == QEventPoint::Pressed    ? Finger::Pressed
+                    : s == QEventPoint::Updated  ? Finger::Moved
+                    : s == QEventPoint::Released ? Finger::Released
+                                                 : Finger::Still,
+                    p.position()});
+    }
+#else
+    for (const QTouchEvent::TouchPoint &p : e->touchPoints()) {
+        const Qt::TouchPointState s = p.state();
+        out.append({s == Qt::TouchPointPressed    ? Finger::Pressed
+                    : s == Qt::TouchPointMoved    ? Finger::Moved
+                    : s == Qt::TouchPointReleased ? Finger::Released
+                                                  : Finger::Still,
+                    p.pos()});
+    }
+#endif
+    return out;
+}
+
+QPointF positionOf(const QMouseEvent *e)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    return e->position();
+#else
+    return e->localPos();
+#endif
+}
 
 QList<qreal> numbers(const QJsonValue &v, int count)
 {
@@ -32,6 +78,16 @@ AppView::AppView(QWidget *parent) : QWidget(parent)
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true); // survol (hoverOnly)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    if (TouchMode::enabled())
+        setAttribute(Qt::WA_AcceptTouchEvents); // deux doigts : zoom (cf. touch)
+    m_longPress.setSingleShot(true);
+    m_longPress.setInterval(LongPressMs);
+    connect(&m_longPress, &QTimer::timeout, this, [this] { // appui long : clic droit (le drapeau du démineur)
+        if (m_pending.isEmpty())
+            return;
+        m_flagged = true;
+        emit itemFlagged(std::exchange(m_pending, QString()));
+    });
 }
 
 QColor AppView::color(const QString &name)
@@ -83,7 +139,13 @@ void AppView::setScene(const QJsonObject &scene)
     m_items.clear();
     const QList<qreal> size = numbers(scene.value(QStringLiteral("size")), 2);
     const QJsonArray items = scene.value(QStringLiteral("items")).toArray();
+    m_swipeScene = scene.value(QStringLiteral("swipe")).toBool();
+    const QSizeF before = m_size;
     m_size = size.isEmpty() || size[0] <= 0 || size[1] <= 0 ? QSizeF() : QSizeF(size[0], size[1]);
+    if (m_size != before) { // autre niveau : vue d'ensemble
+        m_zoom = 1;
+        m_pan = {};
+    }
     if (m_size.isEmpty() || items.size() > MaxItems) {
         update();
         return;
@@ -177,7 +239,7 @@ QSize AppView::sizeHint() const
     return (m_size * qMax(scale, 0.0)).toSize().expandedTo(minimumSizeHint());
 }
 
-QTransform AppView::transform() const
+QTransform AppView::fitTransform() const
 {
     if (m_size.isEmpty())
         return {};
@@ -186,6 +248,106 @@ QTransform AppView::transform() const
     t.translate((width() - m_size.width() * scale) / 2, (height() - m_size.height() * scale) / 2);
     t.scale(scale, scale);
     return t;
+}
+
+QTransform AppView::transform() const
+{
+    return fitTransform() * QTransform::fromScale(m_zoom, m_zoom) * QTransform::fromTranslate(m_pan.x(), m_pan.y());
+}
+
+void AppView::clampPan()
+{
+    if (m_zoom <= 1) {
+        m_zoom = 1;
+        m_pan = {};
+        return;
+    }
+    // La scène zoomée : bord contre bord quand elle dépasse, centrée sinon
+    const QRectF r = fitTransform().mapRect(QRectF(QPointF(), m_size));
+    const auto clamp = [this](qreal pan, qreal low, qreal high, qreal extent) {
+        const qreal size = (high - low) * m_zoom;
+        if (size <= extent)
+            return (extent - size) / 2 - low * m_zoom;
+        return qBound(extent - high * m_zoom, pan, -low * m_zoom);
+    };
+    m_pan = {clamp(m_pan.x(), r.left(), r.right(), width()), clamp(m_pan.y(), r.top(), r.bottom(), height())};
+}
+
+void AppView::resizeEvent(QResizeEvent *e)
+{
+    QWidget::resizeEvent(e);
+    clampPan();
+}
+
+bool AppView::event(QEvent *e)
+{
+    switch (e->type()) {
+    case QEvent::TouchBegin:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+    case QEvent::TouchCancel:
+        touch(static_cast<QTouchEvent *>(e));
+        e->accept();
+        return true;
+    default:
+        return QWidget::event(e);
+    }
+}
+
+void AppView::touch(QTouchEvent *e)
+{
+    const QList<Finger> all = fingers(e);
+    QList<QPointF> down;
+    for (const Finger &f : all)
+        if (f.state != Finger::Released)
+            down << f.pos;
+    if (e->type() == QEvent::TouchCancel)
+        down.clear();
+    if (!m_pinching && down.size() >= 2) { // un deuxième doigt : le geste d'un doigt est abandonné
+        m_pinching = true;
+        m_longPress.stop();
+        m_pending.clear();
+        m_dragged.clear();
+        m_pinchDistance = 0;
+    }
+    if (m_pinching) {
+        if (down.isEmpty()) { // tous levés
+            m_pinching = false;
+            m_flagged = false;
+            return;
+        }
+        if (down.size() < 2)
+            return; // un doigt reste : il ne joue pas
+        const QPointF center = (down[0] + down[1]) / 2;
+        const qreal distance = QLineF(down[0], down[1]).length();
+        if (m_pinchDistance <= 0) { // début, ou de nouveau deux doigts
+            m_pinchDistance = qMax<qreal>(distance, 1);
+            m_pinchZoom = m_zoom;
+            m_pinchAnchor = (center - m_pan) / m_zoom;
+            return;
+        }
+        m_zoom = qBound<qreal>(1, m_pinchZoom * distance / m_pinchDistance, MaxZoom);
+        m_pan = center - m_pinchAnchor * m_zoom; // le point pincé reste sous les doigts
+        clampPan();
+        update();
+        return;
+    }
+    if (all.isEmpty())
+        return;
+    const Finger &f = all.first();
+    switch (f.state) {
+    case Finger::Pressed:
+        pressAt(f.pos);
+        break;
+    case Finger::Moved:
+        moveAt(f.pos, true);
+        break;
+    case Finger::Released:
+        releaseAt(f.pos);
+        break;
+    case Finger::Still:
+        break;
+    }
 }
 
 QPointF AppView::itemCenter(const QString &id) const
@@ -234,7 +396,7 @@ void AppView::paintEvent(QPaintEvent *)
         const int pixels = qRound(it.textSize * scale);
         if (it.text.isEmpty() || pixels < 1)
             return;
-        QFont f = font();
+        QFont f = ChatStyle::withSymbols(font()); // ⌫ de Lettro
         f.setBold(it.bold);
         f.setPixelSize(pixels);
         p.save();
@@ -324,11 +486,50 @@ void AppView::mousePressEvent(QMouseEvent *e)
             emit itemFlagged(id);
         return;
     }
-    if (e->button() != Qt::LeftButton)
+    if (e->button() == Qt::LeftButton)
+        pressAt(positionOf(e));
+}
+
+void AppView::pressAt(const QPointF &pos)
+{
+    m_tracking = TouchMode::enabled() && m_swipeScene;
+    m_swiping = false;
+    m_pressPos = pos;
+    m_dragged = itemAt(pos);
+    if (m_dragged.isEmpty())
         return;
-    m_dragged = itemAt(e->pos());
-    if (!m_dragged.isEmpty())
-        emit itemClicked(m_dragged);
+    if (TouchMode::enabled()) { // appui long possible : le clic attend
+        m_pending = m_dragged;
+        m_flagged = false;
+        m_longPress.start();
+        return;
+    }
+    emit itemClicked(m_dragged);
+}
+
+void AppView::mouseReleaseEvent(QMouseEvent *e)
+{
+    releaseAt(positionOf(e));
+}
+
+void AppView::releaseAt(const QPointF &pos)
+{
+    m_longPress.stop();
+    m_flagged = false;
+    const bool swiped = std::exchange(m_tracking, false) && QLineF(m_pressPos, pos).length() >= SwipePx;
+    if (swiped || std::exchange(m_swiping, false)) {
+        m_pending.clear();
+        const QPointF d = pos - m_pressPos;
+        if (qAbs(d.x()) >= SwipePx || qAbs(d.y()) >= SwipePx) // le sens dominant ; revenu au départ : rien
+            emit keyPressed(qAbs(d.x()) > qAbs(d.y()) ? (d.x() > 0 ? QStringLiteral("ArrowRight")
+                                                                    : QStringLiteral("ArrowLeft"))
+                                                       : (d.y() > 0 ? QStringLiteral("ArrowDown")
+                                                                    : QStringLiteral("ArrowUp")),
+                            QString());
+        return;
+    }
+    if (!m_pending.isEmpty())
+        emit itemClicked(std::exchange(m_pending, QString()));
 }
 
 void AppView::leaveEvent(QEvent *)
@@ -341,15 +542,32 @@ void AppView::leaveEvent(QEvent *)
 
 void AppView::mouseMoveEvent(QMouseEvent *e)
 {
-    const QString id = itemAt(e->pos());
+    moveAt(positionOf(e), e->buttons() & Qt::LeftButton);
+}
+
+void AppView::moveAt(const QPointF &pos, bool pressed)
+{
+    const QString id = itemAt(pos);
     if (id != m_hovered) {
         m_hovered = id;
         update();
     }
-    if (!(e->buttons() & Qt::LeftButton))
+    if (!pressed || m_flagged)
         return;
+    if (m_tracking) { // scène "swipe" : le doigt glisse, une flèche au relâchement, pas de trait
+        if (!m_swiping && QLineF(m_pressPos, pos).length() >= SwipePx) {
+            m_swiping = true;
+            m_longPress.stop();
+            m_pending.clear();
+        }
+        return;
+    }
     if (id.isEmpty() || id == m_dragged)
         return;
+    if (!m_pending.isEmpty()) { // le doigt glisse : c'était un clic, le trait commence
+        m_longPress.stop();
+        emit itemClicked(std::exchange(m_pending, QString()));
+    }
     m_dragged = id;
     emit itemDragged(id);
 }

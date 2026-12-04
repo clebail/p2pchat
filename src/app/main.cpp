@@ -7,6 +7,7 @@
 #include "singleinstance.h"
 #include "terminalclient.h"
 #include "vault.h"
+#include "phone.h"
 #include "plainbox.h"
 
 #include <QApplication>
@@ -132,6 +133,7 @@ int main(int argc, char *argv[])
         QFile::setPermissions(settings.fileName(), QFile::ReadOwner | QFile::WriteOwner);
     }
     Language::apply(Language::resolve(Language::setting(settings), QLocale::system().uiLanguages()));
+    Phone::install(); // dialogues à la taille de l'écran, dès le premier (pseudo, trousseau)
 
     // Une seule instance : sinon, on montre celle qui est déjà ouverte (peut-être dans la zone de notification)
     SingleInstance instance(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));

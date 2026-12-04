@@ -8,6 +8,7 @@ class QSystemTrayIcon;
 //  - Linux   : org.freedesktop.Notifications (D-Bus)
 //  - macOS   : UserNotifications (centre de notifications) + pastille sur l'icône du Dock
 //  - Windows : bulle de l'icône de la zone de notification
+//  - Android : notifications d'Android (cf. android/package/src/org/p2pchat/Background.java)
 class Notifier : public QObject
 {
     Q_OBJECT

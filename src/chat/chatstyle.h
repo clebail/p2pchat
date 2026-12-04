@@ -43,6 +43,9 @@ constexpr qreal EmojiBoost = 1.3; // émojis seuls un peu plus gros : Noto Color
 constexpr qreal EmojiBoost = 1.0;
 #endif
 
+// La police donnée, avec sous Android « Noto Sans Symbols » en secours : ⌫ ✕ ▾ ✘ n'existent que là, et Qt ne va pas
+// l'y chercher de lui-même (carrés vides). Sans effet ailleurs.
+QFont withSymbols(QFont font);
 QFont messageFont();
 QFont smallFont(bool bold = false);
 QFont reactionFont();

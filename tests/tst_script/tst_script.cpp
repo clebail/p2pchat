@@ -1534,8 +1534,9 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         } else if (damage == "unreadable") {
             QVERIFY(write("unreadable.p2papp", archiveOf("unreadable")));
             QFile f(dir.filePath("unreadable.p2papp"));
-            QVERIFY(f.setPermissions(QFileDevice::Permissions()));
-            if (f.open(QIODevice::ReadOnly)) // administrateur, ou système sans ces droits
+            // Windows : des droits Unix, seule la lecture seule existe (setPermissions refuse, ou le fichier reste
+            // lisible) ; administrateur : lisible malgré tout
+            if (!f.setPermissions(QFileDevice::Permissions()) || f.open(QIODevice::ReadOnly))
                 QSKIP("fichier toujours lisible ici");
         }
         const Library library(dir.path());

@@ -40,17 +40,28 @@ void MainWindow::buildUi()
     resize(820, 720);
     setStyleSheet(AppStyle::styleSheet());
 
-    // Colonne des conversations à gauche, conversation affichée à droite
-    auto *window = new QWidget(this);
-    window->setObjectName("central");
-    auto *columns = new QHBoxLayout(window);
-    columns->setContentsMargins(0, 0, 0, 0);
-    columns->setSpacing(0);
-    m_sidebar = buildSidebar(window);
-    columns->addWidget(m_sidebar);
-    auto *central = new QWidget(window);
+    // Colonne des conversations à gauche, conversation affichée à droite ; sur téléphone, l'une ou l'autre
+    QWidget *window = nullptr;
+    auto *central = new QWidget;
     central->setObjectName("central");
-    columns->addWidget(central, 1);
+    if (m_phone) {
+        m_screens = new QStackedWidget(this);
+        window = m_screens;
+        m_sidebar = buildSidebar(m_screens);
+        m_screens->addWidget(m_sidebar);
+        m_screens->addWidget(central);
+        m_screens->setCurrentWidget(central);
+    } else {
+        window = new QWidget(this);
+        window->setObjectName("central");
+        auto *columns = new QHBoxLayout(window);
+        columns->setContentsMargins(0, 0, 0, 0);
+        columns->setSpacing(0);
+        m_sidebar = buildSidebar(window);
+        columns->addWidget(m_sidebar);
+        columns->addWidget(central, 1);
+    }
+    m_main = central;
     auto *layout = new QVBoxLayout(central);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -113,13 +124,16 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
     top->setContentsMargins(8, 10, 8, 10);
     m_sidebarButton = new QToolButton(topBar);
     m_sidebarButton->setObjectName("menuButton");
-    m_sidebarButton->setIcon(AppStyle::sidebarIcon()); // dessiné : « ☰ » manque à certaines polices (macOS)
+    // Dessinées : « ☰ » manque à certaines polices (macOS)
+    m_sidebarButton->setIcon(m_phone ? AppStyle::backIcon() : AppStyle::sidebarIcon());
     m_sidebarButton->setIconSize(QSize(24, 24));
     m_sidebarButton->setFixedSize(40, 40);
     m_sidebarButton->setCursor(Qt::PointingHandCursor);
-    m_sidebarButton->setToolTip(tr("Afficher ou masquer les conversations"));
+    m_sidebarButton->setToolTip(m_phone ? tr("Conversations") : tr("Afficher ou masquer les conversations"));
+    if (m_phone)
+        m_sidebarButton->setFocusPolicy(Qt::NoFocus); // focus laissé à la saisie : une frappe ne le déclenche pas
     connect(m_sidebarButton, &QToolButton::clicked, this, [this] {
-        m_sidebarWanted = !m_sidebar->isVisible();
+        m_sidebarWanted = m_phone || !m_sidebar->isVisible();
         setSidebarVisible(m_sidebarWanted);
     });
     top->addWidget(m_sidebarButton, 0, Qt::AlignTop);
@@ -165,7 +179,9 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
         connect(action, &QAction::triggered, games, open);
         connect(row, &QPushButton::clicked, games, [games, action] {
             games->close();
-            action->trigger();
+            // Une fois le menu refermé : Android plantait en ouvrant la fenêtre de l'app pendant le traitement du
+            // toucher, le menu encore là (surface OpenGL de la nouvelle fenêtre)
+            QTimer::singleShot(0, action, &QAction::trigger);
         });
         games->addAction(action);
     };
@@ -213,6 +229,7 @@ QMenu *MainWindow::buildMainMenu(QWidget *parent)
         const TerminalSession *term = m_sharing->session();
         const bool host = term && term->role() == TerminalSession::Host;
         m_termShareAct->setEnabled(m_sharing->canShare() && m_node->hasConnections());
+        m_termShareAct->setVisible(!m_phone); // pas de console sur un téléphone
         m_termCtlAct->setVisible(host);
         if (host)
             m_termCtlAct->setText(term->control() ? tr("Retirer le contrôle à %1").arg(term->peerNick())
@@ -282,6 +299,7 @@ QWidget *MainWindow::buildSearchBar(QWidget *parent)
         auto *b = new QToolButton(m_searchBar);
         b->setObjectName("searchButton");
         b->setText(text);
+        b->setFont(ChatStyle::withSymbols(b->font())); // ✕
         b->setToolTip(tip);
         b->setFixedSize(32, 32);
         b->setCursor(Qt::PointingHandCursor);
@@ -344,6 +362,9 @@ QWidget *MainWindow::buildHome(QWidget *parent)
     connect(inviteBtn, &QPushButton::clicked, this, &MainWindow::invite);
     connect(joinBtn, &QPushButton::clicked, this, &MainWindow::join);
     for (QPushButton *b : {inviteBtn, joinBtn}) {
+        // Écran étroit (téléphone), police large : le bouton rétrécit (texte rogné) plutôt que d'élargir la fenêtre
+        // au-delà de l'écran. Ailleurs, la place ne manque pas : il garde sa taille naturelle.
+        b->setMinimumWidth(1);
         auto *row = new QHBoxLayout;
         row->addStretch();
         row->addWidget(b);
@@ -375,6 +396,7 @@ QWidget *MainWindow::buildClosableBar(QWidget *parent, const QList<QWidget *> &c
     auto *close = new QToolButton(box);
     close->setObjectName("replyClose");
     close->setText(QStringLiteral("✕"));
+    close->setFont(ChatStyle::withSymbols(close->font()));
     close->setFixedSize(24, 24);
     close->setCursor(Qt::PointingHandCursor);
     close->setToolTip(closeTip);
@@ -445,7 +467,8 @@ QWidget *MainWindow::buildSidebar(QWidget *parent)
     auto *side = new QWidget(parent);
     side->setObjectName("sidebar");
     side->setAttribute(Qt::WA_StyledBackground);
-    side->setFixedWidth(260);
+    if (!m_phone) // téléphone : toute la largeur
+        side->setFixedWidth(260);
     auto *lay = new QVBoxLayout(side);
     lay->setContentsMargins(0, 14, 0, 8);
     lay->setSpacing(6);

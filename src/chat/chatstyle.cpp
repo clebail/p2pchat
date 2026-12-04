@@ -12,9 +12,30 @@
 
 namespace ChatStyle {
 
+QFont withSymbols(QFont font)
+{
+#ifdef Q_OS_ANDROID
+    // Deux fichiers portent ce nom, et Qt garde le petit (Subsetted2), qui n'a pas ces symboles : on charge le grand
+    static const QString symbols = [] {
+        return QFontDatabase::addApplicationFont(
+                   QStringLiteral("/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf")) >= 0
+                   ? QStringLiteral("Noto Sans Symbols")
+                   : QString();
+    }();
+    QStringList families = font.families();
+    if (families.isEmpty())
+        families << font.family();
+    if (!symbols.isEmpty() && !families.contains(symbols)) {
+        families << symbols;
+        font.setFamilies(families);
+    }
+#endif
+    return font;
+}
+
 QFont reactionFont()
 {
-    QFont f = QApplication::font();
+    QFont f = withSymbols(QApplication::font());
     f.setPointSizeF(f.pointSizeF() * 0.95);
     return f;
 }
@@ -23,7 +44,7 @@ QFont emojiFont(const QFont &base, qreal scale)
 {
     QFont f = base;
     if (!Markup::emojiFontFamily().isEmpty())
-        f.setFamilies({Markup::emojiFontFamily()});
+        f.setFamilies(withSymbols(QFont(Markup::emojiFontFamily())).families());
     if (scale != 1.0)
         f.setPointSizeF(f.pointSizeF() * scale);
     return f;
@@ -81,14 +102,14 @@ qreal reactionTextWidth(const ChatEntry::Reaction &r)
 
 QFont messageFont()
 {
-    QFont f = QApplication::font();
+    QFont f = withSymbols(QApplication::font());
     f.setPointSizeF(f.pointSizeF() * 1.12);
     return f;
 }
 
 QFont smallFont(bool bold)
 {
-    QFont f = QApplication::font();
+    QFont f = withSymbols(QApplication::font());
     f.setPointSizeF(f.pointSizeF() * 0.85);
     f.setBold(bold);
     return f;
@@ -131,7 +152,7 @@ void prepareMessageLayout(QTextLayout &tl, const ChatEntry &e, const QString &se
             QTextLayout::FormatRange r;
             r.start = run.first;
             r.length = run.second;
-            r.format.setFontFamilies({Markup::emojiFontFamily()});
+            r.format.setFontFamilies(withSymbols(QFont(Markup::emojiFontFamily())).families());
             formats.append(r);
         }
     }

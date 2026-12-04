@@ -100,6 +100,36 @@ private slots:
         QCOMPARE(m_edit->cursorPosition(), 4);
     }
 
+    // Clavier d'Android : le mot en cours de frappe reste « composé », hors du texte, jusqu'à sa validation (espace,
+    // fermeture du clavier). Il compte pourtant : envoi sans fermer le clavier, texte indicatif masqué.
+    void wordBeingComposedCounts()
+    {
+        m_edit->setPlaceholderText("Message");
+        QSignalSpy edited(m_edit.get(), &Composer::textEdited);
+        QInputMethodEvent compose("Bonj", {});
+        QApplication::sendEvent(m_edit.get(), &compose);
+        QCOMPARE(m_edit->text(), QString("Bonj"));
+        QCOMPARE(m_edit->toPlainText(), QString()); // pas encore dans le texte
+        QVERIFY(m_edit->placeholderText().isEmpty()); // sinon dessiné par-dessus le mot
+        QCOMPARE(edited.count(), 1);
+        QCOMPARE(edited.last().first().toString(), QString("Bonj"));
+        m_edit->setPlaceholderText("Message (transmis plus tard)"); // changé pendant la composition : plus tard
+        QVERIFY(m_edit->placeholderText().isEmpty());
+
+        QInputMethodEvent commit;
+        commit.setCommitString("Bonjour ");
+        QApplication::sendEvent(m_edit.get(), &commit);
+        QCOMPARE(m_edit->text(), QString("Bonjour "));
+        QCOMPARE(m_edit->placeholderText(), QString("Message (transmis plus tard)"));
+
+        QInputMethodEvent compose2("to", {});
+        QApplication::sendEvent(m_edit.get(), &compose2);
+        QCOMPARE(m_edit->text(), QString("Bonjour to"));
+        m_edit->setText({}); // message envoyé : le mot composé part avec
+        QCOMPARE(m_edit->text(), QString());
+        QCOMPARE(m_edit->placeholderText(), QString("Message (transmis plus tard)"));
+    }
+
     void maxLength()
     {
         m_edit->setMaxLength(10);

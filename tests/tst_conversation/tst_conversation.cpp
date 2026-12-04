@@ -9,6 +9,7 @@
 #include "apptable.h"
 #include "gamerecord.h"
 #include "appview.h"
+#include "touchmode.h"
 #include "library.h"
 #include "package.h"
 #include "packagedialog.h"
@@ -26,6 +27,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QNetworkProxy>
 #include <QTimer>
 #include <QPushButton>
@@ -75,8 +77,9 @@ private:
     };
     std::unique_ptr<QTemporaryDir> m_dir;
     std::map<char, Person> m_people;
-    // L'horloge des jeux (cf. Conversation::setClock) : midi UTC du jour, puis le temps qui passe. Aucun test ne passe
-    // minuit sans le vouloir ; passToNextDay en passe un
+    // L'horloge des jeux (cf. Conversation::setClock) : midi UTC du jour, ou maintenant s'il est plus tard (un résultat
+    // daté d'avant l'arrivée d'un membre ne lui parvient pas, cf. History::cutoffFor), puis le temps qui passe. Aucun
+    // test ne passe minuit sans le vouloir (sauf lancé dans la dernière minute du jour UTC) ; passToNextDay en passe un
     qint64 m_clockBase = 0, m_clockShift = 0;
     QElapsedTimer m_clockRun;
 
@@ -192,7 +195,8 @@ private:
 private slots:
     void init()
     {
-        m_clockBase = QDateTime(QDateTime::currentDateTimeUtc().date(), QTime(12, 0), Qt::UTC).toMSecsSinceEpoch();
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        m_clockBase = qMax(QDateTime(now.date(), QTime(12, 0), Qt::UTC).toMSecsSinceEpoch(), now.toMSecsSinceEpoch());
         m_clockShift = 0;
         m_clockRun.start();
         m_dir = std::make_unique<QTemporaryDir>();
@@ -1160,6 +1164,7 @@ private slots:
     {
         pair();
         Person &b = person('b');
+        QTRY_VERIFY(b.conv->daily(LettroGame)); // tableau prêt (le groupe connu) : sinon, pas de mot du jour
         const QDate today = testDay();
         const QString word = dayData(*b.conv, LettroGame, today).value("word").toString();
         const QString other = word == "ARBRE" ? "TERRE" : "ARBRE";
@@ -1177,7 +1182,11 @@ private slots:
                     QTest::keyClicks(dialog.view(), guess.toLower());
                     QTest::keyClick(dialog.view(), Qt::Key_Return);
                 }
-                QVERIFY(dialog.state().value("readOnly").toBool()); // finie pour le paquet
+                // Finie pour le paquet (sinon : le jeu, son message et l'état, pour comprendre)
+                QVERIFY2(dialog.state().value("readOnly").toBool(),
+                         qPrintable(QStringLiteral("%1, mot %2 : « %3 » %4")
+                                        .arg(game, word, dialog.hint(),
+                                             QString::fromUtf8(QJsonDocument(dialog.state()).toJson(QJsonDocument::Compact)))));
                 bool told = false;
                 for (QLabel *l : dialog.findChildren<QLabel *>())
                     told = told || l->text().startsWith("Résultat non publié");
@@ -1330,6 +1339,7 @@ private slots:
     {
         pair();
         Person &b = person('b');
+        QTRY_VERIFY(b.conv->daily(LettroGame)); // tableau prêt (le groupe connu) : sinon, pas de mot du jour
         const QDate today = testDay();
         const QString word = dayData(*b.conv, LettroGame, today).value("word").toString();
         b.conv->setInstalledApps({lettroWith("lettro-bis", {})});
@@ -2177,6 +2187,143 @@ private slots:
 
     // Le dessin d'un jeu en paquet : une scène mise à l'échelle sans déformation, des éléments qui répondent aux clics
     // (le dernier dessiné au-dessus), des touches ; une scène démesurée ou malformée n'est pas dessinée
+    // Écran tactile : appui bref, un clic (au relâchement) ; appui long, le clic droit (drapeau du démineur) ; doigt
+    // qui glisse, le clic puis le trait
+    void appViewLongPressFlags()
+    {
+        TouchMode::setEnabled(true);
+        const auto desktop = qScopeGuard([] { TouchMode::setEnabled(false); });
+        AppView view;
+        view.resize(400, 200);
+        QJsonArray items{QJsonObject{{"rect", QJsonArray{0, 0, 100, 100}}, {"id", "left"}},
+                         QJsonObject{{"rect", QJsonArray{100, 0, 100, 100}}, {"id", "right"}}};
+        view.setScene({{"size", QJsonArray{200, 100}}, {"items", items}});
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy clicked(&view, &AppView::itemClicked), flagged(&view, &AppView::itemFlagged),
+            dragged(&view, &AppView::itemDragged);
+
+        QTest::mousePress(&view, Qt::LeftButton, {}, QPoint(100, 100));
+        QCOMPARE(clicked.size(), 0); // pas encore : peut-être un appui long
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, QPoint(100, 100));
+        QCOMPARE(clicked.size(), 1);
+        QCOMPARE(clicked[0][0].toString(), QString("left"));
+
+        QTest::mousePress(&view, Qt::LeftButton, {}, QPoint(300, 100));
+        QTRY_COMPARE(flagged.size(), 1);
+        QCOMPARE(flagged[0][0].toString(), QString("right"));
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, QPoint(300, 100));
+        QCOMPARE(clicked.size(), 1); // l'appui long n'est pas aussi un clic
+
+        QTest::mousePress(&view, Qt::LeftButton, {}, QPoint(100, 100));
+        QMouseEvent move(QEvent::MouseMove, QPoint(300, 100), view.mapToGlobal(QPoint(300, 100)), Qt::NoButton,
+                         Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&view, &move);
+        QCOMPARE(clicked.size(), 2); // le départ du trait…
+        QCOMPARE(clicked[1][0].toString(), QString("left"));
+        QCOMPARE(dragged.size(), 1); // … puis l'élément suivant
+        QTest::qWait(AppView::LongPressMs + 100);
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, QPoint(300, 100));
+        QCOMPARE(flagged.size(), 1); // pas d'appui long au milieu d'un trait
+        QCOMPARE(clicked.size(), 2);
+    }
+
+    // Écran tactile : deux doigts zooment (le point pincé reste sous les doigts) sans jouer ; un doigt joue
+    void appViewPinchZooms()
+    {
+        TouchMode::setEnabled(true);
+        const auto desktop = qScopeGuard([] { TouchMode::setEnabled(false); });
+        AppView view;
+        view.resize(400, 200); // scène de 200 × 100 : deux pixels par unité
+        QJsonArray items{QJsonObject{{"rect", QJsonArray{0, 0, 100, 100}}, {"id", "left"}},
+                         QJsonObject{{"rect", QJsonArray{100, 0, 100, 100}}, {"id", "right"}}};
+        view.setScene({{"size", QJsonArray{200, 100}}, {"items", items}});
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy clicked(&view, &AppView::itemClicked), flagged(&view, &AppView::itemFlagged);
+        auto *finger = QTest::createTouchDevice(); // QPointingDevice (Qt 6), QTouchDevice (Qt 5)
+
+        // Un doigt : un clic
+        QTest::touchEvent(&view, finger).press(0, QPoint(300, 100), &view);
+        QTest::touchEvent(&view, finger).release(0, QPoint(300, 100), &view);
+        QCOMPARE(clicked.size(), 1);
+        QCOMPARE(clicked[0][0].toString(), QString("right"));
+
+        // Deux doigts autour de (100, 100), écartés du double
+        QTest::touchEvent(&view, finger).press(0, QPoint(80, 100), &view).press(1, QPoint(120, 100), &view);
+        QTest::touchEvent(&view, finger).move(0, QPoint(80, 100), &view).move(1, QPoint(120, 100), &view);
+        QTest::touchEvent(&view, finger).move(0, QPoint(60, 100), &view).move(1, QPoint(140, 100), &view);
+        QCOMPARE(view.zoom(), 2.0);
+        QCOMPARE(view.itemCenter("left"), QPointF(100, 100)); // le point pincé ne bouge pas
+        QTest::qWait(AppView::LongPressMs + 100);
+        QTest::touchEvent(&view, finger).release(0, QPoint(60, 100), &view).release(1, QPoint(140, 100), &view);
+        QCOMPARE(clicked.size(), 1); // ni clic ni drapeau
+        QCOMPARE(flagged.size(), 0);
+
+        // Zoomé, un doigt joue toujours : (300, 100) tombe désormais sur la case de droite, agrandie
+        QCOMPARE(view.itemCenter("right"), QPointF(500, 100));
+        QTest::touchEvent(&view, finger).press(0, QPoint(390, 100), &view);
+        QTest::touchEvent(&view, finger).release(0, QPoint(390, 100), &view);
+        QCOMPARE(clicked.size(), 2);
+        QCOMPARE(clicked[1][0].toString(), QString("right"));
+
+        // Pas de bord vide : déplacée vers la droite, la scène s'arrête à son bord gauche
+        QTest::touchEvent(&view, finger).press(0, QPoint(100, 50), &view).press(1, QPoint(100, 150), &view);
+        QTest::touchEvent(&view, finger).move(0, QPoint(100, 50), &view).move(1, QPoint(100, 150), &view);
+        QTest::touchEvent(&view, finger).move(0, QPoint(390, 50), &view).move(1, QPoint(390, 150), &view);
+        QTest::touchEvent(&view, finger).release(0, QPoint(390, 50), &view).release(1, QPoint(390, 150), &view);
+        QCOMPARE(view.itemCenter("left"), QPointF(200, 100));
+
+        // Autre niveau (autre taille) : vue d'ensemble
+        view.setScene({{"size", QJsonArray{100, 100}}, {"items", items}});
+        QCOMPARE(view.zoom(), 1.0);
+    }
+
+    // Écran tactile, scène "swipe" : un doigt qui glisse vaut une flèche dans sa direction ; un appui bref reste un clic
+    void appViewSwipeSendsArrows()
+    {
+        TouchMode::setEnabled(true);
+        const auto desktop = qScopeGuard([] { TouchMode::setEnabled(false); });
+        AppView view;
+        view.resize(400, 200);
+        QJsonArray items{QJsonObject{{"rect", QJsonArray{0, 0, 100, 100}}, {"id", "left"}},
+                         QJsonObject{{"rect", QJsonArray{100, 0, 100, 100}}, {"id", "right"}}};
+        view.setScene({{"size", QJsonArray{200, 100}}, {"swipe", true}, {"items", items}});
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QSignalSpy clicked(&view, &AppView::itemClicked), dragged(&view, &AppView::itemDragged),
+            keys(&view, &AppView::keyPressed);
+        const auto swipe = [&view](QPoint from, QPoint to) {
+            QTest::mousePress(&view, Qt::LeftButton, {}, from);
+            const QPoint mid = (from + to) / 2;
+            for (const QPoint at : {mid, to}) {
+                QMouseEvent move(QEvent::MouseMove, at, view.mapToGlobal(at), Qt::NoButton, Qt::LeftButton,
+                                 Qt::NoModifier);
+                QApplication::sendEvent(&view, &move);
+            }
+            QTest::mouseRelease(&view, Qt::LeftButton, {}, to);
+        };
+        swipe({100, 100}, {300, 110}); // de la case de gauche à celle de droite : une flèche, pas un trait
+        swipe({300, 150}, {290, 20});
+        swipe({50, 50}, {10, 60});
+        QCOMPARE(keys.size(), 3);
+        QCOMPARE(keys[0][0].toString(), QString("ArrowRight"));
+        QCOMPARE(keys[1][0].toString(), QString("ArrowUp"));
+        QCOMPARE(keys[2][0].toString(), QString("ArrowLeft"));
+        QCOMPARE(clicked.size(), 0);
+        QCOMPARE(dragged.size(), 0);
+        swipe({100, 100}, {105, 95}); // à peine bougé : un clic
+        QCOMPARE(keys.size(), 3);
+        QCOMPARE(clicked.size(), 1);
+        QCOMPARE(clicked[0][0].toString(), QString("left"));
+
+        // Sans "swipe" (Haze) : glisser trace toujours
+        view.setScene({{"size", QJsonArray{200, 100}}, {"items", items}});
+        swipe({100, 100}, {300, 110});
+        QCOMPARE(keys.size(), 3);
+        QCOMPARE(dragged.size(), 1);
+    }
+
     void appViewDrawsScenesAndAnswers()
     {
         AppView view;
@@ -2638,6 +2785,18 @@ int main(int argc, char *argv[])
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     QLocale::setDefault(QLocale(QLocale::French, QLocale::France)); // les paquets écrivent dans la langue de l'appli
+#ifdef Q_OS_WIN
+    // Qt 5 sous Windows : QMessageBox::showEvent demande le menu système de la fenêtre à l'interface native de la
+    // plateforme, absente en « offscreen » (pointeur nul, plantage ; cf. tst_mainwindow). Inutile ici.
+    struct SkipMessageBoxShow : QObject
+    {
+        bool eventFilter(QObject *o, QEvent *e) override
+        {
+            return e->type() == QEvent::Show && qobject_cast<QMessageBox *>(o);
+        }
+    } skipShow;
+    app.installEventFilter(&skipShow);
+#endif
     TestConversation t;
     return QTest::qExec(&t, argc, argv);
 }

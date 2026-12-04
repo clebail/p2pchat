@@ -136,7 +136,10 @@ p2pchat --check-app my-game.p2papp                    # checks the signature, pr
 
 `.github/workflows/ci.yml` (GitHub Actions): on every push and pull request, builds the application and the tests
 on Linux (gcc, Qt 5 and Qt 6, with a second pass under sanitizers), macOS (clang, Qt 6 and OpenSSL from Homebrew) and Windows
-(MSVC, Qt 5.15.2, OpenSSL from vcpkg), then runs `make check`.
+(MSVC, Qt 5.15.2, OpenSSL from vcpkg), then runs `make check`. It also builds the Android APK (Qt 6.11.3 for
+arm64, NDK 28; Tor and its dependencies from `android/build-deps.sh`, cached until the script changes), the only build
+of the Android-specific code (JNI, Java, manifest); no tests run there. The APK is kept as an artifact of the run for
+14 days, signed with the CI's debug key: uninstall the app before installing it on a phone that has another build.
 
 ---
 

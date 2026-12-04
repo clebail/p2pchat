@@ -33,7 +33,7 @@ DailyDialog::DailyDialog(Conversation &conversation, const QString &game, QWidge
     m_row = new QHBoxLayout;
     m_chrono = new QLabel(this);
     m_chrono->setTextFormat(Qt::PlainText); // le score est écrit par le paquet
-    QFont big = m_chrono->font();
+    QFont big = ChatStyle::withSymbols(m_chrono->font()); // ✘ Pas trouvé
     big.setPointSizeF(big.pointSizeF() * 1.3);
     big.setBold(true);
     m_chrono->setFont(big);
@@ -43,6 +43,7 @@ DailyDialog::DailyDialog(Conversation &conversation, const QString &game, QWidge
     m_results = new QLabel(this);
     m_results->setTextFormat(Qt::RichText);
     m_results->setWordWrap(true);
+    m_results->setFont(ChatStyle::withSymbols(m_results->font()));
     m_layout->addWidget(m_results);
     m_streak = new QLabel(this);
     m_streak->setTextFormat(Qt::RichText); // 🔥 en police d'émojis (cf. ChatStyle::emojiHtml)

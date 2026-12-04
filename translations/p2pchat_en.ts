@@ -2014,6 +2014,24 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <source>Cette application ne peut pas être installée : fichier trop gros.</source>
         <translation>This app cannot be installed: the file is too large.</translation>
     </message>
+    <message>
+        <source>Message (transmis plus tard)</source>
+        <translation>Message (delivered later)</translation>
+    </message>
+    <message>
+        <source>Partager l&apos;historique des 30 derniers jours
+avec la personne invitée</source>
+        <translation>Share the last 30 days of history
+with the invited person</translation>
+    </message>
+    <message>
+        <source>Rester connecté en arrière-plan</source>
+        <translation>Stay connected in the background</translation>
+    </message>
+    <message>
+        <source>Les messages arrivent aussitôt, au prix d&apos;un peu de batterie. Sinon, ils sont vérifiés toutes les 15 minutes.</source>
+        <translation>Messages arrive right away, at the cost of a little battery. Otherwise, they are checked every 15 minutes.</translation>
+    </message>
 </context>
 <context>
     <name>Notifier</name>
@@ -2124,6 +2142,37 @@ It keeps its conversations, under its own identity, but is no longer synchronize
     <message>
         <source>connexion fermée</source>
         <translation>connection closed</translation>
+    </message>
+</context>
+<context>
+    <name>Phone</name>
+    <message>
+        <source>Messages</source>
+        <translation>Messages</translation>
+    </message>
+    <message>
+        <source>Vérification des messages</source>
+        <translation>Checking for messages</translation>
+    </message>
+    <message>
+        <source>Vérification des messages…</source>
+        <translation>Checking for messages…</translation>
+    </message>
+    <message>
+        <source>Messages non vérifiés</source>
+        <translation>Messages not checked</translation>
+    </message>
+    <message>
+        <source>Android a fermé P2P Chat : les messages ne sont plus vérifiés. Touchez pour le rouvrir.</source>
+        <translation>Android closed P2P Chat: messages are no longer checked. Tap to reopen it.</translation>
+    </message>
+    <message>
+        <source>Connexion permanente</source>
+        <translation>Permanent connection</translation>
+    </message>
+    <message>
+        <source>Connecté : les messages arrivent dès leur envoi</source>
+        <translation>Connected: messages arrive as soon as they are sent</translation>
     </message>
 </context>
 <context>

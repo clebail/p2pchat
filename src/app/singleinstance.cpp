@@ -36,6 +36,10 @@ bool SingleInstance::acquire()
         m_lock.reset();
         return false;
     }
+#ifdef Q_OS_ANDROID
+    // Un seul processus par appli, relancé par le système : le verrou suffit (et /tmp, où irait le socket, est interdit)
+    return true;
+#endif
     // Socket laissé par une instance plantée : il ne gêne plus, le verrou est à nous
     QLocalServer::removeServer(m_serverName);
     m_server = new QLocalServer(this);

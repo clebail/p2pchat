@@ -23,8 +23,12 @@ public:
 
     explicit Composer(QWidget *parent = nullptr);
 
-    QString text() const { return toPlainText(); }
-    void setText(const QString &text); // n'émet pas textEdited
+    // Avec le mot que le clavier est en train de composer (Android : il ne rejoint le texte qu'une fois validé, par
+    // une espace ou la fermeture du clavier)
+    QString text() const;
+    void setText(const QString &text); // n'émet pas textEdited ; abandonne le mot en cours de composition
+    // Texte indicatif, masqué pendant la composition d'un mot (Qt l'afficherait par-dessus : le champ est vide)
+    void setPlaceholderText(const QString &text);
     int cursorPosition() const;
     void setCursorPosition(int position);
     void setMaxLength(int length) { m_maxLength = length; }
@@ -48,6 +52,7 @@ signals:
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
+    void inputMethodEvent(QInputMethodEvent *event) override;
     bool canInsertFromMimeData(const QMimeData *source) const override;
     void insertFromMimeData(const QMimeData *source) override;
     void resizeEvent(QResizeEvent *event) override;
@@ -66,5 +71,8 @@ private:
     int m_minHeight = 0;
     QWidget *m_popup = nullptr;
     bool m_programmatic = false;
+    QString m_preedit;     // mot en cours de composition
+    bool m_changed = false; // textChanged reçu (cf. inputMethodEvent)
+    QString m_placeholder;
     ComposerHighlighter *m_highlighter = nullptr;
 };

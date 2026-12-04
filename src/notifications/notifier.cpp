@@ -1,16 +1,21 @@
 #include "notifier.h"
 
 #include <QFile>
+#include <QGuiApplication>
 #include <QIcon>
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
 
-#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+#if (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)) || defined(Q_OS_FREEBSD) // Android : Q_OS_LINUX aussi
 #  define P2P_DBUS_NOTIFY
 #  include <QDBusConnection>
 #  include <QDBusInterface>
 #  include <QDBusPendingCallWatcher>
 #  include <QDBusPendingReply>
+#endif
+
+#ifdef Q_OS_ANDROID
+#  include <QJniObject>
 #endif
 
 #ifndef Q_OS_MACOS // la version macOS est dans notifier_mac.mm
@@ -31,6 +36,17 @@ Notifier::Notifier(QObject *parent) : QObject(parent)
         QFile::copy(":/icons/p2pchat.png", m_iconPath);
     QDBusConnection::sessionBus().connect(Service, Path, Service, "ActionInvoked", this,
                                           SLOT(onActionInvoked(uint, QString)));
+#endif
+#ifdef Q_OS_ANDROID
+    // De retour à l'écran (par la notification ou non) : les notifications de messages s'effacent, et la dernière
+    // conversation notifiée s'affiche
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive &&
+            QJniObject::callStaticMethod<jboolean>("org/p2pchat/Background", "clearMessages",
+                                                   "(Landroid/content/Context;)Z",
+                                                   QNativeInterface::QAndroidApplication::context().object()))
+            emit activated();
+    });
 #endif
 }
 
@@ -65,6 +81,14 @@ void Notifier::notify(const QString &title, const QString &body)
         });
         return;
     }
+#endif
+#ifdef Q_OS_ANDROID
+    QJniObject::callStaticMethod<void>("org/p2pchat/Background", "notify",
+                                       "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V",
+                                       QNativeInterface::QAndroidApplication::context().object(),
+                                       QJniObject::fromString(title).object<jstring>(),
+                                       QJniObject::fromString(body).object<jstring>());
+    return;
 #endif
     if (m_tray && m_tray->isVisible())
         m_tray->showMessage(title, body, QIcon(":/icons/p2pchat.png"), 6000);

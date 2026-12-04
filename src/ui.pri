@@ -22,6 +22,7 @@ SOURCES += \
     $$PWD/chat/packageapp.cpp \
     $$PWD/chat/plainbox.cpp \
     $$PWD/chat/scriptdailydialog.cpp \
+    $$PWD/chat/touchmode.cpp \
     $$PWD/chat/mentioncompleter.cpp
 
 HEADERS += \
@@ -40,5 +41,6 @@ HEADERS += \
     $$PWD/chat/packageapp.h \
     $$PWD/chat/plainbox.h \
     $$PWD/chat/scriptdailydialog.h \
+    $$PWD/chat/touchmode.h \
     $$PWD/chat/hoverbar.h \
     $$PWD/chat/mentioncompleter.h
