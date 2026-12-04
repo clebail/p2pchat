@@ -1,6 +1,5 @@
 #include "scriptrules.h"
 
-#include <QLocale>
 
 namespace Apps {
 
@@ -11,14 +10,17 @@ ScriptRules::ScriptRules(Package package, const QString &groupId)
 
 ScriptRules::~ScriptRules() = default;
 
-void ScriptRules::prepare(Script &script) const
+QJsonObject ScriptRules::context() const
 {
-    script.setContext({{QStringLiteral("seed"), m_groupId},
-                       {QStringLiteral("lang"), QLocale().language() == QLocale::French ? "fr" : "en"}},
-                      m_package.assets);
+    return {{QStringLiteral("seed"), m_groupId}, {QStringLiteral("lang"), Package::uiLanguage()}};
 }
 
-std::any ScriptRules::compute(const QDate &dayUtc, Stop *stop) const
+void ScriptRules::prepare(Script &script) const
+{
+    script.setContext(context(), m_package.assets);
+}
+
+QJsonValue ScriptRules::compute(const QDate &dayUtc, Stop *stop) const
 {
     Script script; // ce fil-ci : un moteur à lui
     script.setStop(stop);
@@ -28,10 +30,9 @@ std::any ScriptRules::compute(const QDate &dayUtc, Stop *stop) const
     return script.call(QStringLiteral("day"), {Daily::roundOf(dayUtc)}, DayBudgetMs).value_or(QJsonValue());
 }
 
-void ScriptRules::install(const QDate &dayUtc, const std::any &data)
+void ScriptRules::install(const QDate &dayUtc, const QJsonValue &data)
 {
-    const QJsonValue *value = std::any_cast<QJsonValue>(&data);
-    m_days.insert(dayUtc, value ? *value : QJsonValue());
+    m_days.insert(dayUtc, data);
 }
 
 Script *ScriptRules::script()

@@ -5,9 +5,11 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include <QMutex>
 #include <QRegularExpression>
 
 namespace Apps {
@@ -66,7 +68,7 @@ std::optional<Package> Package::fromFiles(const QMap<QString, QByteArray> &files
     const QJsonObject m = doc.object();
     Package p;
     p.id = m.value(QStringLiteral("id")).toString();
-    const QString ui = QLocale().name().section(QLatin1Char('_'), 0, 0); // « fr », « en »…
+    const QString ui = uiLanguage();
     p.name = displayText(localized(m.value(QStringLiteral("name")), ui), 60);
     p.icon = displayText(m.value(QStringLiteral("icon")).toString(), 8);
     p.kind = displayText(m.value(QStringLiteral("kind")).toString(), 20);
@@ -139,22 +141,37 @@ QString Package::displayText(const QString &text, int max)
 
 QMap<QString, QByteArray> Package::filesOf(const QString &dir, QString *error)
 {
+    // Tout ce qui ne peut pas entrer dans le paquet est une erreur : signé sans lui, il serait faux sans le dire
+    auto failed = [error](const QString &why) {
+        if (error)
+            *error = why;
+        return QMap<QString, QByteArray>();
+    };
     QMap<QString, QByteArray> files;
     QByteArray bytes;
-    for (const QString &name : {QStringLiteral("manifest.json"), QStringLiteral("app.js")})
-        if (readFile(dir + QLatin1Char('/') + name, &bytes))
-            files.insert(name, bytes);
-    if (!files.contains(QStringLiteral("manifest.json"))) {
-        if (error)
-            *error = QStringLiteral("manifest.json introuvable");
-        return {};
+    for (const QString &name : {QStringLiteral("manifest.json"), QStringLiteral("app.js")}) {
+        const QString path = dir + QLatin1Char('/') + name;
+        if (!QFileInfo::exists(path)) {
+            if (name == QLatin1String("manifest.json"))
+                return failed(QStringLiteral("manifest.json introuvable"));
+            continue; // fromFiles dira qu'app.js manque
+        }
+        if (!readFile(path, &bytes))
+            return failed(QStringLiteral("%1 illisible ou trop gros").arg(name));
+        files.insert(name, bytes);
     }
     const QDir assets(dir + QStringLiteral("/assets"));
+    if (!assets.entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty())
+        return failed(QStringLiteral("assets/ ne peut pas contenir de dossier"));
     for (const QString &name : assets.entryList(QDir::Files, QDir::Name)) {
         if (files.size() > MaxFiles) // fromFiles dira pourquoi
             break;
-        if (readFile(assets.filePath(name), &bytes))
-            files.insert(QStringLiteral("assets/") + name, bytes);
+        const QString path = QStringLiteral("assets/") + name;
+        if (!allowedPath(path))
+            return failed(QStringLiteral("nom de fichier refusé : %1").arg(displayText(path, 80)));
+        if (!readFile(assets.filePath(name), &bytes))
+            return failed(QStringLiteral("%1 illisible ou trop gros").arg(displayText(path, 80)));
+        files.insert(path, bytes);
     }
     return files;
 }
@@ -169,7 +186,22 @@ std::optional<Package> Package::fromDirectory(const QString &dir, QString *error
 
 std::optional<Package> Package::builtIn(const QString &id, QString *error)
 {
-    return fromDirectory(QStringLiteral(":/apps/") + id, error);
+    // Lus une fois par langue (les textes traduits du manifeste en dépendent) : les ressources ne changent pas
+    static QMutex mutex;
+    static QHash<QString, Package> read;
+    const QString key = uiLanguage() + QLatin1Char('/') + id;
+    {
+        QMutexLocker lock(&mutex);
+        const auto it = read.constFind(key);
+        if (it != read.constEnd())
+            return *it;
+    }
+    std::optional<Package> p = fromDirectory(QStringLiteral(":/apps/") + id, error);
+    if (p) {
+        QMutexLocker lock(&mutex);
+        read.insert(key, *p);
+    }
+    return p;
 }
 
 QStringList Package::builtInIds()
@@ -254,6 +286,53 @@ std::optional<Package> Package::fromArchive(const QByteArray &archive, QString *
         p->author = author;
     }
     return p;
+}
+
+QString Package::uiLanguage()
+{
+    return QLocale().language() == QLocale::French ? QStringLiteral("fr") : QStringLiteral("en");
+}
+
+bool Package::isKnownKind(const QString &kind)
+{
+    return kind == QLatin1String("daily") || kind == QLatin1String("free") || kind == QLatin1String("match");
+}
+
+QString Package::versionTag() const
+{
+    return fingerprint.left(TagLength);
+}
+
+QString Package::recordPrefix() const
+{
+    return fingerprint.isEmpty() ? QString() : versionTag() + QLatin1Char(':');
+}
+
+bool Package::stripPrefix(const QString &prefix, QString *payload)
+{
+    if (prefix.isEmpty())
+        return true;
+    if (!payload->startsWith(prefix))
+        return false;
+    payload->remove(0, prefix.size());
+    return true;
+}
+
+bool Package::isVersionTag(const QString &text)
+{
+    if (text.size() != TagLength)
+        return false;
+    for (const QChar c : text)
+        if (!((c >= QLatin1Char('0') && c <= QLatin1Char('9')) || (c >= QLatin1Char('a') && c <= QLatin1Char('f'))))
+            return false;
+    return true;
+}
+
+QString Package::citedVersion(const QString &payload)
+{
+    const QString tag = payload.left(TagLength);
+    return payload.size() > TagLength && payload.at(TagLength) == QLatin1Char(':') && isVersionTag(tag) ? tag
+                                                                                                       : QString();
 }
 
 } // namespace Apps

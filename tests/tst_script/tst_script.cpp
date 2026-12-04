@@ -1,6 +1,7 @@
 #include "crypto.h"
 #include "library.h"
 #include "package.h"
+#include "packagetool.h"
 #include "script.h"
 #include "scriptrules.h"
 
@@ -9,6 +10,8 @@
 #include <QJSEngine>
 #include <QJsonDocument>
 #include <QRandomGenerator>
+#include <QDir>
+#include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -420,7 +423,7 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         // Données du jour calculées dans un autre fil (moteur à lui), puis rangées : les mêmes
         ScriptRules worker(package, "conversation");
         const QDate christmas(2026, 12, 25);
-        std::any data;
+        QJsonValue data;
         QThread *thread = QThread::create([&] { data = worker.compute(christmas, nullptr); });
         thread->start();
         QVERIFY(thread->wait(10000));
@@ -1325,6 +1328,80 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         QVERIFY(Package::pack(files, QByteArray()).isEmpty()); // pas de clé
     }
 
+    // p2pchat --pack-app / --check-app (cf. packagetool.h) : un dossier empaqueté puis vérifié ; rien de ce qui ne
+    // peut pas entrer dans le paquet n'est laissé de côté sans le dire
+    void packageTool()
+    {
+        QTemporaryDir dir;
+        const QString app = dir.filePath("app"), archive = dir.filePath("app.p2papp");
+        QVERIFY(QDir().mkpath(app + "/assets"));
+        const QMap<QString, QByteArray> files = Package::filesOf(":/apps/cocoban");
+        for (auto it = files.cbegin(); it != files.cend(); ++it) {
+            QFile f(app + "/" + it.key());
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(it.value());
+        }
+        QCOMPARE(Package::filesOf(app), files);
+        const QByteArray seed = Ed25519::generateSeed();
+        auto run = [](const std::function<int(QTextStream &, QTextStream &)> &tool, QString *out, QString *err) {
+            out->clear();
+            err->clear();
+            QTextStream o(out), e(err);
+            const int status = tool(o, e);
+            o.flush();
+            e.flush();
+            return status;
+        };
+        QString out, err;
+        auto pack = [&](QTextStream &o, QTextStream &e) { return PackageTool::pack(app, archive, seed, o, e); };
+        auto check = [&](QTextStream &o, QTextStream &e) { return PackageTool::check(archive, o, e); };
+        QCOMPARE(run(pack, &out, &err), 0);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QVERIFY(out.contains(Package::fingerprintOf(files)));
+        QCOMPARE(run(check, &out, &err), 0);
+        QVERIFY(out.contains("cocoban"));
+        QVERIFY(out.contains(Package::fingerprintOf(files)));
+        QVERIFY(out.contains(QString::fromLatin1(Ed25519::publicKey(seed).toHex())));
+
+        // Archive modifiée après la signature : refusée
+        {
+            QFile f(archive);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            QJsonObject inside = o.value("files").toObject();
+            inside.insert("app.js", QString::fromLatin1(QByteArray("const app = {};").toBase64()));
+            o.insert("files", inside);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(o).toJson());
+        }
+        QCOMPARE(run(check, &out, &err), 1);
+        QVERIFY(out.isEmpty());
+        QVERIFY2(err.contains("signature invalide"), qPrintable(err));
+        QCOMPARE(run([&](QTextStream &o, QTextStream &e) { return PackageTool::check(dir.filePath("absent"), o, e); },
+                     &out, &err), 1);
+
+        // Ce qu'on ne peut pas empaqueter : une ressource trop grosse, un dossier dans assets/, pas de clé
+        auto refused = [&](const QString &why) {
+            return run(pack, &out, &err) == 1 && out.isEmpty() && err.contains(why);
+        };
+        {
+            QFile big(app + "/assets/big.bin");
+            QVERIFY(big.open(QIODevice::WriteOnly));
+            big.write(QByteArray(Package::MaxBytes + 1, 'x'));
+        }
+        QVERIFY2(refused("assets/big.bin"), qPrintable(err));
+        QVERIFY(err.contains("trop gros"));
+        QVERIFY(QFile::remove(app + "/assets/big.bin"));
+        QVERIFY(QDir().mkpath(app + "/assets/sub"));
+        QVERIFY2(refused("dossier"), qPrintable(err));
+        QVERIFY(QDir(app + "/assets/sub").removeRecursively());
+        QCOMPARE(run(pack, &out, &err), 0);
+        QCOMPARE(run([&](QTextStream &o, QTextStream &e) { return PackageTool::pack(app, archive, {}, o, e); },
+                     &out, &err), 1);
+        QVERIFY(err.contains("identité"));
+    }
+
     // Les jeux installés : vérifiés à l'installation et à chaque chargement, une version par jeu, identifiants des
     // jeux intégrés réservés
     void libraryInstallsAndUninstalls()
@@ -1377,6 +1454,22 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         QVERIFY(error.contains("intégré"));
         QVERIFY(!library.install("{}", &error));
         QVERIFY(!QFile::exists(library.dir() + "/mines.p2papp"));
+        // Une sorte que cette version ne connaît pas : ni installée, ni chargée si elle est déjà sur le disque
+        QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+        m.insert("id", "weekly");
+        m.insert("kind", "weekly");
+        files.insert("manifest.json", QJsonDocument(m).toJson());
+        const QByteArray weekly = Package::pack(files, seed);
+        QVERIFY(Package::fromArchive(weekly));
+        QVERIFY(!library.check(weekly, &error));
+        QVERIFY(error.contains("weekly"));
+        QVERIFY(!library.install(weekly));
+        QFile w(library.dir() + "/weekly.p2papp");
+        QVERIFY(w.open(QIODevice::WriteOnly));
+        w.write(weekly);
+        w.close();
+        QVERIFY(!Library(library.dir()).find("weekly"));
+        QVERIFY(w.remove());
 
         QVERIFY(library.uninstall("mines-bis"));
         QVERIFY(!library.uninstall("mines-bis"));

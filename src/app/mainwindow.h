@@ -277,7 +277,6 @@ private:
     QListWidget *m_convList = nullptr;
     QToolButton *m_sidebarButton = nullptr;
     QToolButton *m_appsButton = nullptr; // 🧩 : les jeux et les apps, intégrés puis installés
-    QList<QAction *> m_installedAppActions; // menu 🧩 : une ligne par app installée
     Apps::Library *m_library = nullptr;  // jeux installés, pour toutes les conversations
     bool m_sidebarWanted = true; // choix de l'utilisateur (la colonne se replie d'elle-même si c'est étroit)
     Composer *m_input = nullptr;

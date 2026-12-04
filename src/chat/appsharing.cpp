@@ -20,12 +20,6 @@ namespace {
 
 const QString Request = QStringLiteral("request"), Offer = QStringLiteral("offer");
 
-bool isVersion(const QString &text)
-{
-    static const QRegularExpression form(QStringLiteral("^[0-9a-f]{16}$"));
-    return form.match(text).hasMatch();
-}
-
 bool isFileId(const QString &text)
 {
     static const QRegularExpression form(QStringLiteral("^[0-9a-f]{64}$"));
@@ -68,7 +62,7 @@ void AppSharing::setInstalled(const QList<Apps::Package> &packages)
     m_installed.clear();
     for (const Apps::Package &p : packages)
         if (!p.fingerprint.isEmpty())
-            m_installed.insert(p.id, p.fingerprint.left(TagLength));
+            m_installed.insert(p.id, p.versionTag());
     scheduleAnswers(); // des demandes restées sans réponse que nous savons servir désormais
     emit changed();
 }
@@ -111,7 +105,7 @@ bool AppSharing::verified(const QString &fileId, const QString &app, const QStri
     if (known != m_verdicts.constEnd())
         return *known;
     const std::optional<Apps::Package> p = Apps::Package::fromArchive(receivedArchive(m_node, fileId));
-    const bool ok = p && p->id == app && p->fingerprint.left(TagLength) == version;
+    const bool ok = p && p->id == app && p->versionTag() == version;
     m_verdicts.insert(key, ok);
     return ok;
 }
@@ -162,7 +156,6 @@ QSet<QString> AppSharing::dismissed() const
 QList<AppSharing::Missing> AppSharing::missing() const
 {
     // Les enregistrements des apps installées citent leur version (cf. packageapp.h) ; les intégrées, rien
-    static const QRegularExpression cited(QStringLiteral("^([0-9a-f]{16}):"));
     const QStringList reserved = Apps::Package::reservedIds();
     const QString me = m_table->me();
     const QSet<QString> ignored = dismissed();
@@ -173,11 +166,10 @@ QList<AppSharing::Missing> AppSharing::missing() const
         // Pas un identifiant de paquet : aucune app à demander (et rien d'autre à afficher que ce qu'un membre a écrit)
         if (!Apps::Package::isId(app) || reserved.contains(app) || m_installed.contains(app))
             continue;
-        const QRegularExpressionMatch m = cited.match(Apps::payload(r));
+        const QString version = Apps::Package::citedVersion(Apps::payload(r));
         const QString player = m_node.playerOf(r.value(QStringLiteral("a")).toString());
-        if (!m.hasMatch() || player == me)
+        if (version.isEmpty() || player == me)
             continue;
-        const QString version = m.captured(1);
         const qint64 ts = Protocol::Message::timestamp(r);
         if (ignored.contains(keyOf(app, version)))
             continue;
@@ -207,14 +199,14 @@ QList<AppSharing::Missing> AppSharing::missing() const
 
 bool AppSharing::request(const QString &app, const QString &version)
 {
-    if (!isVersion(version) || app.isEmpty())
+    if (!Apps::Package::isVersionTag(version) || app.isEmpty())
         return false;
     return m_table->publish(app, Request, version);
 }
 
 bool AppSharing::offer(const QString &app, const QString &version, const QString &fileId)
 {
-    if (!isVersion(version) || !isFileId(fileId))
+    if (!Apps::Package::isVersionTag(version) || !isFileId(fileId))
         return false;
     m_scheduled.remove(keyOf(app, version));
     return m_table->publish(app, Offer, version + QLatin1Char(';') + fileId);
@@ -234,7 +226,7 @@ void AppSharing::onRequest(const QString &app, const QString &version)
 {
     // Seulement une app dont nous nous sommes déjà servis ici : une demande ne fait pas dire ce que ce poste a installé
     const QString key = keyOf(app, version);
-    if (!isVersion(version) || !installedVersion(app, version) || m_scheduled.contains(key) || !usedHere(app, version))
+    if (!Apps::Package::isVersionTag(version) || !installedVersion(app, version) || m_scheduled.contains(key) || !usedHere(app, version))
         return;
     // Déjà servie : notre offre, ou un fichier arrivé et vérifié (sans lire ni joindre le nôtre pour s'en assurer)
     const QString me = m_table->me(), offered = offeredFile(app, version);

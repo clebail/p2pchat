@@ -33,7 +33,6 @@ class AppSharing : public QObject
 {
     Q_OBJECT
 public:
-    static constexpr int TagLength = 16;
     // Délai avant de répondre à une demande, tiré entre les deux : si plusieurs membres ont l'app, le premier répond
     // et les autres voient son offre
     static constexpr int MinAnswerDelayMs = 1000, MaxAnswerDelayMs = 8000;

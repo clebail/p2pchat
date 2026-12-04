@@ -503,8 +503,8 @@ private:
     // Les données du jour d'un jeu, tirées par son paquet (la grille, le mot…)
     static QJsonObject dayData(Conversation &c, const QString &game, const QDate &day)
     {
-        auto *rules = dynamic_cast<Apps::ScriptRules *>(&c.daily(game)->rules());
-        return rules ? rules->dayData(day).toObject() : QJsonObject();
+        Daily::Board *board = c.daily(game);
+        return board ? board->rules().dayData(day).toObject() : QJsonObject();
     }
     static QVector<int> hazeSolution(Conversation &c, const QDate &day)
     {
@@ -925,7 +925,7 @@ private slots:
         QVERIFY(b.conv->packageApp("mines"));
         Apps::Package unknown = v1;
         unknown.kind = "weekly";
-        QVERIFY(!Conversation::canHost(unknown));
+        QVERIFY(!Apps::Package::isKnownKind(unknown.kind));
         b.conv->setInstalledApps({unknown});
         QVERIFY(!b.conv->packageApp("mines-plus")); // pas une sorte qu'il connaît
     }
@@ -946,7 +946,7 @@ private slots:
             return *Apps::Package::fromArchive(Apps::Package::pack(files, a.conv->store().personSeed()));
         };
         const Apps::Package v1 = version(1), v2 = version(2);
-        QVERIFY(Conversation::canHost(v1));
+        QVERIFY(Apps::Package::isKnownKind(v1.kind));
         QVERIFY(!b.conv->dailyGames().contains("lettro-bis"));
         a.conv->setInstalledApps({v1});
         b.conv->setInstalledApps({v1});
@@ -1058,6 +1058,44 @@ private slots:
             lettro += args.value(0).toString() == LettroGame;
         QCOMPARE(lettro, 1);
         QCOMPARE(a.conv->daily(LettroGame)->results(today, a.conv->dailyPlayerOf()).size(), 1); // le meilleur
+    }
+
+    // Le menu 🧩 : jeux du jour intégrés, apps intégrées, puis installées ; ✔ devant un jeu du jour joué aujourd'hui,
+    // une fois ses données prêtes
+    void appsMenuModel()
+    {
+        pair();
+        Person &a = person('a');
+        QTRY_VERIFY(a.conv->daily(LettroGame));
+        a.conv->setInstalledApps({lettroWith("lettro-bis", "")});
+        const QList<Conversation::AppEntry> before = a.conv->apps();
+        QStringList ids;
+        QList<int> sections;
+        for (const Conversation::AppEntry &e : before) {
+            ids << e.id;
+            sections << e.section;
+        }
+        QVERIFY(std::is_sorted(sections.cbegin(), sections.cend()));
+        QCOMPARE(ids.last(), QString("lettro-bis"));
+        QCOMPARE(before.last().section, Conversation::AppEntry::Installed);
+        QVERIFY(before.last().daily && !before.last().played);
+        QVERIFY(ids.contains("go") && ids.contains(LettroGame));
+        for (const Conversation::AppEntry &e : before)
+            if (e.id == LettroGame)
+                QCOMPARE(e.section, Conversation::AppEntry::BuiltInDaily);
+
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        QTRY_VERIFY(a.conv->daily("lettro-bis"));
+        const QString word = dayData(*a.conv, "lettro-bis", today).value("word").toString();
+        QVERIFY(a.conv->submitDaily("lettro-bis", lettroPayload({word}, 20000)));
+        a.conv->prepareDaily("lettro-bis");
+        QTRY_VERIFY(a.conv->dailyReady("lettro-bis"));
+        const Conversation::AppEntry after = a.conv->apps().last();
+        QVERIFY(after.played);
+        QVERIFY2(after.text.startsWith("✔ lettro-bis"), qPrintable(after.text));
+        for (const Conversation::AppEntry &e : a.conv->apps())
+            if (e.id == LettroGame)
+                QVERIFY(!e.played);
     }
 
     // Partie finie, mais result en erreur ou qui ne compte pas : rien n'est publié, la partie reste en cours (sans
@@ -1176,7 +1214,7 @@ private slots:
             return app == "mines-plus" ? AppSharing::File{path, "💣 Démineur plus"} : AppSharing::File{};
         });
         QVERIFY(b.conv->appSharing().missing().isEmpty());
-        const QString version = p.fingerprint.left(AppSharing::TagLength);
+        const QString version = p.versionTag();
         const QString fileId = QString::fromLatin1(QCryptographicHash::hash(archive, QCryptographicHash::Sha256).toHex());
         auto offers = [&a](const QString &file) {
             int n = 0;
@@ -1203,14 +1241,14 @@ private slots:
         QTRY_COMPARE(b.conv->appSharing().missing().size(), 1);
         AppSharing::Missing missing = b.conv->appSharing().missing().first();
         QCOMPARE(missing.app, QString("mines-plus"));
-        QCOMPARE(missing.version, p.fingerprint.left(AppSharing::TagLength));
+        QCOMPARE(missing.version, p.versionTag());
         QCOMPARE(missing.players, QStringList({a.conv->node().ownPlayer()}));
         QVERIFY(missing.fileId.isEmpty() && missing.requested);
         QVERIFY(a.conv->appSharing().missing().isEmpty()); // il l'a
 
         // Un enregistrement sous un nom qui ne peut pas être celui d'un paquet : rien à demander, rien d'affiché
         Apps::Table odd(a.conv->node(), a.conv->store(), "Démineur <b>plus</b>");
-        QVERIFY(odd.publish("r1", "move", p.fingerprint.left(AppSharing::TagLength) + ":x"));
+        QVERIFY(odd.publish("r1", "move", p.versionTag() + ":x"));
         QTRY_COMPARE(b.conv->node().gameRecords("Démineur <b>plus</b>").size(), 1);
         QCOMPARE(b.conv->appSharing().missing().size(), 1);
 
@@ -1298,7 +1336,7 @@ private slots:
         const std::optional<Apps::Package> poll =
             Apps::Package::fromArchive(Apps::Package::pack(files, a.conv->store().personSeed(), &error), &error);
         QVERIFY2(poll, qPrintable(error));
-        QVERIFY(Conversation::canHost(*poll));
+        QVERIFY(Apps::Package::isKnownKind(poll->kind));
         a.conv->setInstalledApps({*poll});
         b.conv->setInstalledApps({*poll});
         PackageApp *hostA = a.conv->packageApp("poll");
@@ -1953,7 +1991,7 @@ const app = {
             asked = form;
             return QJsonObject{{"text", "Bonjour"}, {"who", "B"}};
         });
-        auto *add = dialog.findChild<QPushButton *>("add");
+        auto *add = dialog.findChild<QPushButton *>("button:add");
         QVERIFY(add);
         add->click();
         QCOMPARE(asked.value("fields").toArray()[1].toObject().value("options").toArray()[0].toObject().value("label").toString(),
@@ -1971,15 +2009,15 @@ const app = {
         QVERIFY(table);
         QCOMPARE(table->item(0, 0)->text(), QString("<b>Bob</b>")); // texte brut
         QCOMPARE(table->item(0, 1)->text(), QString("2"));
-        QVERIFY(!dialog.findChild<QPushButton *>("off")->isEnabled());
+        QVERIFY(!dialog.findChild<QPushButton *>("button:off")->isEnabled());
 
         // Formulaire annulé : rien ; hors réseau : l'action échoue, on le dit
         dialog.setFormAnswer([](const QJsonObject &) { return std::nullopt; });
-        dialog.findChild<QPushButton *>("add")->click();
+        dialog.findChild<QPushButton *>("button:add")->click();
         QCOMPARE(host.requests.size(), 1);
         host.online = false;
         dialog.setFormAnswer([](const QJsonObject &) { return QJsonObject{{"text", "x"}, {"who", "B"}}; });
-        dialog.findChild<QPushButton *>("add")->click();
+        dialog.findChild<QPushButton *>("button:add")->click();
         QCOMPARE(host.requests.size(), 2);
         QVERIFY(labels().filter("Impossible pour l'instant").size() == 1);
         QCOMPARE(host.notes.size(), 1);
@@ -1987,10 +2025,10 @@ const app = {
         // Bouton à confirmer : refusé, rien ; accepté, l'événement part
         const int before = int(dialog.view().value("log").toArray().size());
         dialog.setConfirm([](const QString &question) { return question == "Pas celle-ci"; });
-        dialog.findChild<QPushButton *>("delete")->click();
+        dialog.findChild<QPushButton *>("button:delete")->click();
         QCOMPARE(dialog.view().value("log").toArray().size(), before);
         dialog.setConfirm([](const QString &question) { return question == "Vraiment ?"; });
-        dialog.findChild<QPushButton *>("delete")->click();
+        dialog.findChild<QPushButton *>("button:delete")->click();
         QTRY_COMPARE(dialog.view().value("log").toArray().size(), before + 1);
 
         // Clic sur la scène : un message ; sur la liste du panneau ; choix dans la colonne

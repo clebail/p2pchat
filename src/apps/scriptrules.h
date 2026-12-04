@@ -17,19 +17,25 @@ namespace Apps {
 // Facultatif, pour la conversation (cf. call) :
 //   announce({solved, rank, ms, time, me, name}, ctx) -> la ligne du fil pour un résultat valable (time : le chrono
 //                                                     écrit par l'application, name : le joueur, me : nous)
-class ScriptRules : public Daily::Rules
+class ScriptRules
 {
 public:
     static constexpr int DayBudgetMs = 20000; // day : calcul lourd, hors du fil de l'interface (la grille de Haze)
 
     ScriptRules(Package package, const QString &groupId);
-    ~ScriptRules() override;
+    ~ScriptRules();
 
-    QString game() const override { return m_package.id; }
-    bool ready(const QDate &dayUtc) const override { return m_days.contains(dayUtc); }
-    std::any compute(const QDate &dayUtc, Stop *stop) const override; // QJsonValue (null : échec ou arrêt)
-    void install(const QDate &dayUtc, const std::any &data) override;
-    std::optional<Daily::Score> check(const QDate &dayUtc, const QString &payload) override;
+    // Le contexte du paquet (seed, lang), le même pour les règles et pour la fenêtre du jour (cf. scriptdailydialog.h)
+    QJsonObject context() const;
+
+    // Données d'un jour (la grille…) : prêtes, sinon calculées par compute (pur, appelé hors du fil de l'interface,
+    // interrompu par stop : le résultat ne compte plus ; null : échec) puis rangées par install (dans le fil de
+    // l'interface)
+    bool ready(const QDate &dayUtc) const { return m_days.contains(dayUtc); }
+    QJsonValue compute(const QDate &dayUtc, Stop *stop) const;
+    void install(const QDate &dayUtc, const QJsonValue &data);
+    // Contenu publié par un joueur ce jour-là (données prêtes) : son score s'il est valable
+    std::optional<Daily::Score> check(const QDate &dayUtc, const QString &payload);
 
     QJsonValue dayData(const QDate &dayUtc); // calculées ici si elles ne sont pas prêtes
     const Package &package() const { return m_package; }

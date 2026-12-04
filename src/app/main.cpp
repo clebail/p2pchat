@@ -3,7 +3,7 @@
 #include "language.h"
 #include "mainwindow.h"
 #include "markup.h"
-#include "package.h"
+#include "packagetool.h"
 #include "singleinstance.h"
 #include "terminalclient.h"
 #include "vault.h"
@@ -66,55 +66,32 @@ bool openVault(QSettings &settings)
     }
 }
 
-// p2pchat --check-app <fichier.p2papp> : vérifie un paquet d'application et le décrit (cf. Apps::Package)
-int checkApp(const char *path)
+// p2pchat --check-app <fichier> | --pack-app <dossier> <fichier> (cf. Apps::PackageTool), sans interface ni profil
+// créé : dans la langue de l'application, la clé de personne lue dans le coffre s'il s'ouvre sans rien demander
+int runPackageTool(int argc, char *argv[])
 {
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setOrganizationName("p2pchat");
+    QCoreApplication::setApplicationName("p2pchat");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings settings;
+    Language::apply(Language::resolve(Language::setting(settings), QLocale::system().uiLanguages()));
     QTextStream out(stdout), err(stderr);
-    QFile f(QString::fromLocal8Bit(path));
-    QString error;
-    const std::optional<Apps::Package> p =
-        f.open(QIODevice::ReadOnly) ? Apps::Package::fromArchive(f.read(Apps::Package::MaxArchiveBytes + 1), &error)
-                                    : std::nullopt;
-    if (!p) {
-        err << QObject::tr("Paquet refusé : %1").arg(error.isEmpty() ? f.errorString() : error) << Qt::endl;
-        return 1;
-    }
-    out << p->icon << ' ' << p->name << " (" << p->id << ", version " << p->version << ", " << p->kind << ")\n"
-        << p->description << "\n"
-        << QObject::tr("Empreinte : %1").arg(p->fingerprint) << "\n"
-        << QObject::tr("Auteur : %1").arg(QString::fromLatin1(p->author.toHex())) << "\n"
-        << QObject::tr("Taille : %1 octets").arg(p->size) << Qt::endl;
-    return 0;
-}
-
-// p2pchat --pack-app <dossier> <fichier.p2papp> : empaquette une application (manifest.json, app.js, assets/), signé par
-// notre clé de personne (celle de nos postes liés) : l'identité du profil, coffre ouvert
-int packApp(QSettings &settings, const char *dir, const char *path)
-{
-    QTextStream out(stdout), err(stderr);
-    if (!openVault(settings))
-        return 1;
-    GroupStore group(settings);
-    if (group.personSeed().size() != 32) {
-        err << QObject::tr("Pas d'identité à signer : lancez d'abord P2P Chat une fois (ou ce poste a été délié).")
+    if (std::strcmp(argv[1], "--check-app") == 0)
+        return Apps::PackageTool::check(QString::fromLocal8Bit(argv[2]), out, err);
+    if (!QFileInfo::exists(settings.fileName())) {
+        err << QCoreApplication::translate("PackageTool", "Pas de profil : lancez d'abord P2P Chat une fois.")
             << Qt::endl;
         return 1;
     }
+    const std::unique_ptr<KeyStore> store = KeyStore::system(settings.fileName());
     QString error;
-    const QMap<QString, QByteArray> files = Apps::Package::filesOf(QString::fromLocal8Bit(dir), &error);
-    const QByteArray archive = files.isEmpty() ? QByteArray() : Apps::Package::pack(files, group.personSeed(), &error);
-    if (archive.isEmpty()) {
-        err << QObject::tr("Paquet impossible : %1").arg(error) << Qt::endl;
+    if (Vault::open(settings, store.get(), &GroupStore::sealPrivate, &error) == Vault::Locked) {
+        err << QCoreApplication::translate("PackageTool", "Configuration illisible : %1").arg(error) << Qt::endl;
         return 1;
     }
-    QFile f(QString::fromLocal8Bit(path));
-    if (!f.open(QIODevice::WriteOnly) || f.write(archive) != archive.size()) {
-        err << QObject::tr("Écriture impossible : %1").arg(f.errorString()) << Qt::endl;
-        return 1;
-    }
-    out << QObject::tr("Paquet écrit : %1").arg(f.fileName()) << "\n"
-        << QObject::tr("Empreinte : %1").arg(Apps::Package::fingerprintOf(files)) << Qt::endl;
-    return 0;
+    return Apps::PackageTool::pack(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]),
+                                   GroupStore(settings).personSeed(), out, err);
 }
 
 } // namespace
@@ -124,6 +101,9 @@ int main(int argc, char *argv[])
     // Fenêtre de console partagée : simple relais terminal <-> P2P Chat, sans interface graphique
     if (argc >= 3 && std::strcmp(argv[1], "--terminal") == 0)
         return runTerminalClient(argv[2], argc >= 4 ? argv[3] : nullptr, argc >= 5 ? argv[4] : nullptr);
+    if ((argc >= 3 && std::strcmp(argv[1], "--check-app") == 0) ||
+        (argc >= 4 && std::strcmp(argv[1], "--pack-app") == 0))
+        return runPackageTool(argc, argv);
     QApplication app(argc, argv);
     QApplication::setOrganizationName("p2pchat");
     QApplication::setApplicationName("p2pchat");
@@ -142,19 +122,6 @@ int main(int argc, char *argv[])
 #endif
     QSettings::setDefaultFormat(QSettings::IniFormat); // même format sur Linux, macOS et Windows
     QSettings settings;
-    // Paquets d'application en ligne de commande (dans la langue de l'application ; sans créer de profil)
-    const bool checking = argc >= 3 && std::strcmp(argv[1], "--check-app") == 0;
-    const bool packing = argc >= 4 && std::strcmp(argv[1], "--pack-app") == 0;
-    if (checking || packing) {
-        Language::apply(Language::resolve(Language::setting(settings), QLocale::system().uiLanguages()));
-        if (checking)
-            return checkApp(argv[2]);
-        if (!QFileInfo::exists(settings.fileName())) {
-            QTextStream(stderr) << QObject::tr("Pas de profil : lancez d'abord P2P Chat une fois.") << Qt::endl;
-            return 1;
-        }
-        return packApp(settings, argv[2], argv[3]);
-    }
     // Premier lancement : le fichier est créé ici, lisible par nous seuls, avant d'y écrire quoi que ce soit (les
     // écritures suivantes gardent ses droits)
     if (!QFileInfo::exists(settings.fileName())) {

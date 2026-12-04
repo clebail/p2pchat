@@ -15,6 +15,7 @@ SOURCES += \
     $$PWD/chat/conversation.cpp \
     $$PWD/chat/dailydialog.cpp \
     $$PWD/chat/appinstall.cpp \
+    $$PWD/chat/appsession.cpp \
     $$PWD/chat/appsharing.cpp \
     $$PWD/chat/appview.cpp \
     $$PWD/chat/packagedialog.cpp \
@@ -32,6 +33,7 @@ HEADERS += \
     $$PWD/chat/conversation.h \
     $$PWD/chat/dailydialog.h \
     $$PWD/chat/appinstall.h \
+    $$PWD/chat/appsession.h \
     $$PWD/chat/appsharing.h \
     $$PWD/chat/appview.h \
     $$PWD/chat/packagedialog.h \

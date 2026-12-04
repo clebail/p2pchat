@@ -1,5 +1,7 @@
 #include "dailyboard.h"
 
+#include "scriptrules.h"
+
 #include <QDateTime>
 
 #include <algorithm>
@@ -15,6 +17,10 @@ QDate todayUtc(qint64 nowMs)
 {
     return QDateTime::fromMSecsSinceEpoch(nowMs).toUTC().date(); // toUTC : ni Qt::UTC ni QTimeZone (Qt 5 et 6)
 }
+
+Board::Board(std::unique_ptr<Apps::ScriptRules> rules) : m_rules(std::move(rules)) {}
+
+Board::~Board() = default;
 
 void Board::add(const Apps::Event &event)
 {

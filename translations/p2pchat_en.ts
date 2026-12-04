@@ -65,6 +65,21 @@
     </message>
 </context>
 <context>
+    <name>AppSession</name>
+    <message>
+        <source>paquet introuvable</source>
+        <translation>package not found</translation>
+    </message>
+    <message>
+        <source>L&apos;app ne peut pas démarrer : %1</source>
+        <translation>The app cannot start: %1</translation>
+    </message>
+    <message>
+        <source>L&apos;app ne répond pas : %1</source>
+        <translation>The app is not responding: %1</translation>
+    </message>
+</context>
+<context>
     <name>Apps::Library</name>
     <message>
         <source>écriture impossible dans %1</source>
@@ -73,6 +88,45 @@
     <message>
         <source>une application intégrée à P2P Chat porte déjà cet identifiant (« %1 »)</source>
         <translation>an app built into P2P Chat already has this identifier (“%1”)</translation>
+    </message>
+    <message>
+        <source>cette version de P2P Chat ne connaît pas sa sorte (« %1 »)</source>
+        <translation>this version of P2P Chat does not know its kind (“%1”)</translation>
+    </message>
+</context>
+<context>
+    <name>Apps::PackageTool</name>
+    <message>
+        <source>Paquet refusé : %1</source>
+        <translation>Package refused: %1</translation>
+    </message>
+    <message>
+        <source>Empreinte : %1</source>
+        <translation>Fingerprint: %1</translation>
+    </message>
+    <message>
+        <source>Auteur : %1</source>
+        <translation>Author: %1</translation>
+    </message>
+    <message>
+        <source>Taille : %1 octets</source>
+        <translation>Size: %1 bytes</translation>
+    </message>
+    <message>
+        <source>Pas d&apos;identité à signer : lancez d&apos;abord P2P Chat une fois (ou ce poste a été délié).</source>
+        <translation>No identity to sign with: start P2P Chat once first (or this device was unlinked).</translation>
+    </message>
+    <message>
+        <source>Paquet impossible : %1</source>
+        <translation>Cannot make the package: %1</translation>
+    </message>
+    <message>
+        <source>Écriture impossible : %1</source>
+        <translation>Cannot write: %1</translation>
+    </message>
+    <message>
+        <source>Paquet écrit : %1</source>
+        <translation>Package written: %1</translation>
     </message>
 </context>
 <context>
@@ -463,6 +517,10 @@
     <message>
         <source>⚠ La clé d&apos;identité annoncée pour « %1 » par un autre membre était fausse : remplacée par la vraie, vue sur une connexion directe. Les messages reçus avant à ce nom ont pu être falsifiés.</source>
         <translation>⚠ The identity key announced for “%1” by another member was false: replaced by the real one, seen on a direct connection. Messages received earlier under this name may have been forged.</translation>
+    </message>
+    <message>
+        <source>%1, %2</source>
+        <translation>%1, %2</translation>
     </message>
 </context>
 <context>
@@ -1853,10 +1911,6 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <translation>&lt;p&gt;&lt;b&gt;%1&lt;/b&gt; is not a common image, document or media file: it may be a program, a script or a shortcut.&lt;/p&gt;&lt;p&gt;Opening it can run code on this computer, with your rights, or connect elsewhere without going through Tor. Only do it if you know where it comes from.&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>%1, %2</source>
-        <translation>%1, %2</translation>
-    </message>
-    <message>
         <source>Impossible de lire %1.</source>
         <translation>Cannot read %1.</translation>
     </message>
@@ -1871,10 +1925,6 @@ It keeps its conversations, under its own identity, but is no longer synchronize
     <message>
         <source>Cette application ne peut pas être installée : %1.</source>
         <translation>This app cannot be installed: %1.</translation>
-    </message>
-    <message>
-        <source>Cette application ne peut pas être installée : cette version de P2P Chat ne connaît pas sa sorte (« %1 »).</source>
-        <translation>This app cannot be installed: this version of P2P Chat does not know its kind (“%1”).</translation>
     </message>
     <message>
         <source>Applications P2P Chat (*.p2papp)</source>
@@ -1985,13 +2035,16 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <source>Impossible pour l&apos;instant : pas de réseau, ou action refusée.</source>
         <translation>Not possible right now: no network, or the action was refused.</translation>
     </message>
+</context>
+<context>
+    <name>PackageTool</name>
     <message>
-        <source>L&apos;app ne peut pas démarrer : %1</source>
-        <translation>The app cannot start: %1</translation>
+        <source>Pas de profil : lancez d&apos;abord P2P Chat une fois.</source>
+        <translation>No profile: start P2P Chat once first.</translation>
     </message>
     <message>
-        <source>L&apos;app ne répond pas : %1</source>
-        <translation>The app is not responding: %1</translation>
+        <source>Configuration illisible : %1</source>
+        <translation>Unreadable configuration: %1</translation>
     </message>
 </context>
 <context>
@@ -2254,60 +2307,12 @@ It keeps its conversations, under its own identity, but is no longer synchronize
         <source> · ⚠ à ouvrir avec prudence</source>
         <translation> · ⚠ open with care</translation>
     </message>
-    <message>
-        <source>Paquet refusé : %1</source>
-        <translation>Package refused: %1</translation>
-    </message>
-    <message>
-        <source>Empreinte : %1</source>
-        <translation>Fingerprint: %1</translation>
-    </message>
-    <message>
-        <source>Auteur : %1</source>
-        <translation>Author: %1</translation>
-    </message>
-    <message>
-        <source>Taille : %1 octets</source>
-        <translation>Size: %1 bytes</translation>
-    </message>
-    <message>
-        <source>Pas d&apos;identité à signer : lancez d&apos;abord P2P Chat une fois (ou ce poste a été délié).</source>
-        <translation>No identity to sign with: start P2P Chat once first (or this device was unlinked).</translation>
-    </message>
-    <message>
-        <source>Paquet impossible : %1</source>
-        <translation>Cannot make the package: %1</translation>
-    </message>
-    <message>
-        <source>Écriture impossible : %1</source>
-        <translation>Cannot write: %1</translation>
-    </message>
-    <message>
-        <source>Paquet écrit : %1</source>
-        <translation>Package written: %1</translation>
-    </message>
-    <message>
-        <source>Pas de profil : lancez d&apos;abord P2P Chat une fois.</source>
-        <translation>No profile: start P2P Chat once first.</translation>
-    </message>
 </context>
 <context>
     <name>ScriptDailyDialog</name>
     <message>
         <source>%1 du %2</source>
         <translation>%1 for %2</translation>
-    </message>
-    <message>
-        <source>paquet introuvable</source>
-        <translation>package not found</translation>
-    </message>
-    <message>
-        <source>L&apos;app ne peut pas démarrer : %1</source>
-        <translation>The app cannot start: %1</translation>
-    </message>
-    <message>
-        <source>L&apos;app ne répond pas : %1</source>
-        <translation>The app is not responding: %1</translation>
     </message>
 </context>
 <context>

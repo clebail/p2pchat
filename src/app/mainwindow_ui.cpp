@@ -141,7 +141,7 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
     titles->addWidget(m_subtitle);
     top->addLayout(titles, 1);
 
-    // Jeux du jour : ✔ devant ceux déjà joués aujourd'hui
+    // Jeux et apps : le menu suit Conversation::apps(), refait à chaque ouverture
     m_appsButton = new QToolButton(topBar);
     m_appsButton->setObjectName("menuButton");
     m_appsButton->setIcon(ChatStyle::emojiIcon(QStringLiteral("🧩")));
@@ -151,11 +151,11 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
     m_appsButton->setToolTip(tr("Jeux et apps"));
     m_appsButton->setPopupMode(QToolButton::InstantPopup);
     auto *games = new QMenu(m_appsButton);
-    // Une ligne par jeu : bouton plat à grande icône (les styles, Breeze en tête, imposent aux icônes d'un menu leur
+    // Une ligne par app : bouton plat à grande icône (les styles, Breeze en tête, imposent aux icônes d'un menu leur
     // petite taille). Clic ou Entrée : l'action, menu refermé.
-    auto addGame = [games](const QString &emoji, auto &&open, QAction *before = nullptr) {
+    auto addRow = [games](const QString &emoji, const QString &text, auto &&open) {
         auto *action = new QWidgetAction(games);
-        auto *row = new QPushButton(games);
+        auto *row = new QPushButton(text, games);
         row->setObjectName("gameItem");
         row->setIcon(ChatStyle::emojiIcon(emoji));
         row->setIconSize(QSize(28, 28));
@@ -167,65 +167,20 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
             games->close();
             action->trigger();
         });
-        games->insertAction(before, action); // nullptr : à la fin
-        return row;
+        games->addAction(action);
     };
-    auto gameText = [](const Apps::Package &p) {
-        QString description = p.description;
-        if (!description.isEmpty())
-            description[0] = description[0].toLower();
-        return description.isEmpty() ? p.name : tr("%1, %2").arg(p.name, description);
-    };
-    // Jeux du jour (cf. scriptdailydialog.h) : nom et icône de leur manifeste, ✔ devant ceux déjà joués aujourd'hui
-    QList<QPair<QString, QPushButton *>> dailyRows;
-    for (const QString &id : Conversation::builtInDailyGames()) {
-        const std::optional<Apps::Package> p = Apps::Package::builtIn(id);
-        dailyRows.append({id, addGame(p->icon, [this, id] { openDaily(id); })});
-    }
-    games->addSeparator();
-    // Jeux servis par l'hôte générique (cf. packageapp.h) : à jouer quand on veut, puis parties entre membres (le
-    // go) ; l'entrée est celle que le paquet écrit (menu : « Go : 2 parties vous attendent »), sinon nom et description
-    auto hostedText = [this, gameText](const Apps::Package &p) {
-        PackageApp *host = m_shown ? m_shown->packageApp(p.id) : nullptr;
-        const QString text = host ? host->menuText() : QString();
-        return text.isEmpty() ? gameText(p) : text;
-    };
-    QList<QPair<QString, QPushButton *>> hostedRows;
-    for (const QString &id : Conversation::hostedApps()) {
-        const std::optional<Apps::Package> p = Apps::Package::builtIn(id);
-        hostedRows.append({id, addGame(p->icon, [this, id] { openPackage(id); })});
-    }
-    // Puis les jeux installés (cf. Apps::Library), refaits à chaque ouverture du menu
-    QAction *afterInstalled = games->addSeparator();
-    addGame(QStringLiteral("🧰"), [this] { showInstalledApps(); })->setText(tr("Applications installées…"));
-    connect(games, &QMenu::aboutToShow, this, [this, games, addGame, gameText, hostedText, afterInstalled] {
-        for (QAction *a : std::exchange(m_installedAppActions, {})) {
-            games->removeAction(a);
-            a->deleteLater();
+    connect(games, &QMenu::aboutToShow, this, [this, games, addRow] {
+        games->clear(); // les lignes (et leurs boutons) sont refaites
+        std::optional<Conversation::AppEntry::Section> section;
+        for (const Conversation::AppEntry &app : m_shown ? m_shown->apps() : QList<Conversation::AppEntry>()) {
+            if (section && *section != app.section)
+                games->addSeparator();
+            section = app.section;
+            addRow(app.icon, app.text,
+                   [this, id = app.id, daily = app.daily] { daily ? openDaily(id) : openPackage(id); });
         }
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
-        for (const Apps::Package &p : m_library->installed()) {
-            if (!Conversation::canHost(p))
-                continue;
-            const bool daily = p.kind == QLatin1String("daily");
-            QPushButton *row = addGame(p.icon.isEmpty() ? QStringLiteral("🎮") : p.icon,
-                                       [this, id = p.id, daily] { daily ? openDaily(id) : openPackage(id); },
-                                       afterInstalled);
-            QString payload;
-            const bool played = daily && m_shown && m_shown->dailyResult(p.id, today, &payload);
-            row->setText(daily ? (played ? QStringLiteral("✔ ") : QString()) + gameText(p) : hostedText(p));
-            m_installedAppActions << games->actions().at(games->actions().indexOf(afterInstalled) - 1);
-        }
-    });
-    connect(games, &QMenu::aboutToShow, this, [this, dailyRows, hostedRows, gameText, hostedText] {
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
-        for (const auto &[id, row] : dailyRows) {
-            QString payload;
-            const bool played = m_shown && m_shown->dailyResult(id, today, &payload);
-            row->setText((played ? QStringLiteral("✔ ") : QString()) + gameText(*Apps::Package::builtIn(id)));
-        }
-        for (const auto &[id, row] : hostedRows)
-            row->setText(hostedText(*Apps::Package::builtIn(id)));
+        games->addSeparator();
+        addRow(QStringLiteral("🧰"), tr("Applications installées…"), [this] { showInstalledApps(); });
     });
     m_appsButton->setMenu(games);
     top->addWidget(m_appsButton, 0, Qt::AlignTop);

@@ -17,8 +17,8 @@ class Table;
 struct Event;
 }
 
-// Un jeu en paquet dans une conversation, tout entier décrit par son paquet (cf. APP_PLATFORM.md, APP_GUIDE.md) : le démineur,
-// Cocoban.
+// Un jeu en paquet dans une conversation, tout entier décrit par son paquet (cf. APP_PLATFORM.md, APP_GUIDE.md) : à
+// jouer quand on veut ("kind": "free" : le démineur, Cocoban) ou entre membres ("match" : le go), intégré ou installé.
 // Ce qui ne dépend pas du jeu :
 //   - état : rebuild(événements, ctx), refait une fois par changement de la table (cf. Apps::Table::revision) ;
 //   - actions : action(état, demande, ctx) -> {round, kind, payload} ou null, publié par la table ;
@@ -35,7 +35,6 @@ class PackageApp : public PackageHost
     Q_OBJECT
 public:
     static constexpr int RebuildBudgetMs = 10000;
-    static constexpr int TagLength = 16; // chiffres de l'empreinte cités
 
     // Les sortes qu'il sait héberger : à jouer quand on veut, parties entre membres
     static bool hosts(const Apps::Package &package);
@@ -79,7 +78,7 @@ private:
     mutable quint64 m_revision = 0;
     mutable bool m_valid = false;
     mutable int m_otherVersions = 0;
-    QString m_tag; // vide : jeu intégré
+    QString m_prefix; // version citée (cf. Package::recordPrefix) ; vide : jeu intégré
     QList<QJsonObject> m_pending; // événements à annoncer (regroupés : au chargement, un seul rebuild)
     QSet<QString> m_announced;
     bool m_changeQueued = false;

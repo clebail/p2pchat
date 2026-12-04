@@ -25,7 +25,6 @@ class Table : public QObject
 public:
     Table(GroupNode &node, GroupStore &store, const QString &game, QObject *parent = nullptr);
 
-    QString game() const { return m_game; }
     QString me() const;                            // notre joueur
     QString playerOf(const QString &onion) const;  // celui d'un poste (cf. GroupNode::playerOf)
     const QList<Event> &events() const;            // dans l'ordre d'arrivée

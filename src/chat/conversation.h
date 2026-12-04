@@ -2,7 +2,6 @@
 #include "chatview.h"
 #include "dailyboard.h"
 #include "apptable.h"
-#include "script.h"
 #include "groupnode.h"
 #include "groupstore.h"
 #include "invitation.h"
@@ -20,9 +19,11 @@
 
 class AppSharing;
 class PackageApp;
-class PackageHost;
 class QSettings;
 class QThread;
+namespace Apps {
+class Stop;
+}
 
 // Une conversation affichable : son état (GroupStore), son groupe (GroupNode) et sa vue (ChatView).
 // Elle traite elle-même les signaux de son groupe (messages, lignes système, réactions, fichiers) et
@@ -118,7 +119,19 @@ public:
     // Un jeu du jour installé est servi comme un intégré (daily, fenêtre, annonces) ; ses résultats citent son
     // empreinte comme ceux des autres jeux installés (cf. packageapp.h), ceux d'une autre version sont écartés
     void setInstalledApps(const QList<Apps::Package> &packages);
-    static bool canHost(const Apps::Package &package); // les sortes qu'un jeu installé peut avoir
+    // Le menu 🧩 : les jeux du jour intégrés, les apps intégrées (à jouer quand on veut, puis parties entre membres),
+    // puis les installées, dans l'ordre de setInstalledApps. Texte : celui que le paquet écrit (menu : « Go : 2
+    // parties vous attendent »), sinon nom et description ; ✔ devant un jeu du jour déjà joué aujourd'hui (demandé
+    // seulement si ses données sont prêtes : jamais de calcul de grille dans le fil de l'interface)
+    struct AppEntry
+    {
+        enum Section { BuiltInDaily, BuiltIn, Installed };
+        QString id, icon, text;
+        Section section = BuiltIn;
+        bool daily = false;
+        bool played = false;
+    };
+    QList<AppEntry> apps();
     // Les apps que d'autres membres utilisent et que nous n'avons pas : les demander, répondre aux demandes
     AppSharing &appSharing() const { return *m_appSharing; }
     void setAuthorVerified(const QString &onion, bool verified) { m_view->setAuthorVerified(onion, verified); }
@@ -161,6 +174,7 @@ private:
     // Jeux : une table par jeu (cf. apptable.h), créées avec nous, avant le chargement de l'historique
     Apps::Table &table(const QString &game) const { return *m_tables.at(game); }
     void onDailyEvent(const QString &game, Apps::Event event);
+    std::unique_ptr<PackageApp> makePackageApp(Apps::Table &table, const Apps::Package &package);
     void dropDaily(const QString &game); // son tableau (calcul en cours attendu), ses annonces
     void onHistoryCleared();
     QString dailyTag(const QString &game) const; // vide : jeu intégré
@@ -192,6 +206,7 @@ private:
     std::map<QString, DailyGame> m_daily; // jeu -> état
     void stopDaily(DailyGame &d); // calcul en cours interrompu, attendu (il lit les règles) ; son résultat est perdu
     QHash<QString, Apps::Package> m_installedDaily; // jeux du jour installés
+    QList<Apps::Package> m_installed;               // ceux qu'on sait héberger, dans l'ordre donné (menu)
     std::unique_ptr<AppSharing> m_appSharing;
     std::map<QString, std::unique_ptr<Apps::Table>> m_tables; // jeu -> sa table
     std::map<QString, std::unique_ptr<PackageApp>> m_packageApps; // jeu -> son hôte (après m_tables : détruits avant)

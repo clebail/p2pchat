@@ -2,6 +2,7 @@
 
 #include "chatstyle.h"
 #include "conversation.h"
+#include "scriptrules.h"
 
 #include <QDateTime>
 #include <QDialogButtonBox>

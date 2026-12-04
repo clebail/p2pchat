@@ -121,6 +121,7 @@ the others work on it. `ctx` adds:
 | `ctx.round` | in the window: a fresh round id (see above) |
 | `ctx.progress` | in the window: what `save` kept on this device (a game in progress) |
 | `ctx.otherVersions` | rounds played with another version of this app |
+| `ctx.monthName` | in the window: the current month in the application's language (a default name, “December tournament”); `Date` does not exist in the sandbox |
 
 The functions of `const app`:
 
@@ -381,8 +382,8 @@ and its fingerprint, and install it for all their conversations. Members who see
 can also ask for it from the bar above the input: a member who has that version answers by themselves, attaching it.
 
 To try a version while writing it, pack it again with a higher `version` and install it: it replaces the previous
-one. Everybody who plays together needs the same version (the same fingerprint); rounds played with another one are
-counted, not shown. Changing the rules means a new version: never change what a published record means.
+one. Everybody who plays together needs the same version (the same fingerprint): rounds played with another one are
+not shown (`free` and `match` apps get their number in `ctx.otherVersions`; `daily` apps just ignore them). Changing the rules means a new version: never change what a published record means.
 
 ## Checklist
 

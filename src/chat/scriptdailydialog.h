@@ -7,13 +7,11 @@
 
 #include <memory>
 
+class AppSession;
 class AppView;
-class QHBoxLayout;
+class ButtonRow;
 class QLabel;
 class SpellChecker;
-namespace Apps {
-class Script;
-}
 
 // La fenêtre d'un jeu du jour en paquet (cf. APP_GUIDE.md, « daily apps » ; dailydialog.h pour le chrono, les résultats et la
 // série) : le paquet dessine (AppView) et répond aux entrées ; cette fenêtre garde sa vue et la partie en cours, et
@@ -28,6 +26,8 @@ class ScriptDailyDialog : public DailyDialog
 {
     Q_OBJECT
 public:
+    static constexpr int MaxButtons = 4; // à côté du chrono
+
     ScriptDailyDialog(Conversation &conversation, const QString &game, QWidget *parent = nullptr);
     ~ScriptDailyDialog() override;
 
@@ -52,13 +52,10 @@ private:
     void ended();
     void showHint(const QString &hint, bool lasting = false);
 
-    QString m_game;
     AppView *m_view;
     QLabel *m_hint;
-    QHBoxLayout *m_buttons;
-    QJsonArray m_buttonsShown;
-    std::unique_ptr<Apps::Script> m_script;
+    ButtonRow *m_buttons;
+    std::unique_ptr<AppSession> m_session;
     std::unique_ptr<SpellChecker> m_spell;
-    bool m_loaded = false;
     QJsonObject m_state;
 };

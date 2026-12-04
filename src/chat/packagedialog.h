@@ -9,7 +9,9 @@
 #include <memory>
 #include <optional>
 
+class AppSession;
 class AppView;
+class ButtonRow;
 class QLabel;
 class QListWidget;
 class QTimer;
@@ -20,7 +22,7 @@ class Script;
 struct Package;
 }
 
-// Ce que la fenêtre d'un jeu à plusieurs demande à l'application (la conversation, pour le go ; un faux, pour les
+// Ce que la fenêtre d'un jeu à plusieurs demande à l'application (PackageApp, cf. packageapp.h ; un faux, pour les
 // tests) : l'état reconstitué, le contexte du paquet, et l'exécution des actions
 class PackageHost : public QObject
 {
@@ -64,11 +66,13 @@ signals:
 // publie à l'arrivée), jamais {changed} ni {result}. Un {tick} ou un
 // {changed} qui arrive pendant un autre événement (formulaire ouvert…) est ignoré.
 // Tout le texte est brut ; les pages démesurées sont tronquées (MaxBlocks, MaxItems).
+// La fenêtre ajoute au contexte de l'hôte ctx.progress (la partie gardée) et ctx.monthName (le mois en cours, dans la
+// langue de l'application, pour un texte proposé : le « Tournoi de décembre » du go ; le bac à sable n'a pas Date).
 class PackageDialog : public QDialog
 {
     Q_OBJECT
 public:
-    static constexpr int MaxBlocks = 40, MaxItems = 500;
+    static constexpr int MaxBlocks = 40, MaxItems = 500, MaxSidebarButtons = 6;
     static constexpr int MinTickMs = 50; // une animation : un pas toutes les 50 ms au plus vite
     static constexpr int GestureMs = 60 * 1000; // ce qu'un geste permet encore aux {tick} qui le suivent
     // Réponse à un formulaire (les tests y répondent sans fenêtre modale) : nullopt pour l'annuler
@@ -82,7 +86,7 @@ public:
     QJsonObject view() const { return m_view; }
     QJsonObject page() const { return m_page; }
     AppView *scene() const { return m_scene; }
-    QString error() const { return m_error; } // dernière erreur du paquet
+    QString error() const; // dernière erreur du paquet
     void setFormAnswer(const FormAnswer &answer) { m_formAnswer = answer; }
     void setConfirm(const Confirm &confirm) { m_confirm = confirm; }
 
@@ -100,15 +104,12 @@ private:
     void showHint(const QString &hint);
 
     QPointer<PackageHost> m_host;
-    std::unique_ptr<Apps::Script> m_script;
-    bool m_loaded = false;
-    QHash<QString, QByteArray> m_assets; // ctx.asset
+    std::unique_ptr<AppSession> m_session;
     QJsonObject m_view, m_page;
-    QString m_error;
     FormAnswer m_formAnswer;
     Confirm m_confirm;
     QListWidget *m_sidebar;
-    QHBoxLayout *m_sidebarButtons;
+    ButtonRow *m_sidebarButtons;
     QWidget *m_mainArea = nullptr; // refait à chaque page, sauf la scène
     QVBoxLayout *m_mainLayout;
     AppView *m_scene;

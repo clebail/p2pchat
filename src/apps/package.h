@@ -27,6 +27,10 @@ struct Package
     static constexpr qint64 MaxArchiveBytes = MaxBytes * 4 / 3 + 64 * 1024;
 
     QString id, name, icon, kind, description;
+    // Les sortes que cette version sait servir : "daily" (jeu du jour, cf. scriptrules.h), "free" (à jouer quand on
+    // veut) et "match" (parties entre membres), ces deux-là par l'hôte générique (cf. packageapp.h). Un paquet d'une
+    // autre sorte ne s'installe pas (cf. Library::check)
+    static bool isKnownKind(const QString &kind);
     QString dictionary; // langue (« fr ») ; vide : ctx.isWord toujours vrai
     int version = 0, api = 0;
     QString source;                    // app.js
@@ -43,9 +47,11 @@ struct Package
     static std::optional<Package> fromDirectory(const QString &dir, QString *error = nullptr);
     static std::optional<Package> builtIn(const QString &id, QString *error = nullptr); // ":/apps/<id>"
     // Le texte d'un champ traduit du manifeste : un texte tel quel ; un objet {"<langue>": texte} : celui de language
-    // (la langue de l'interface, prise à la lecture du paquet), sinon l'anglais, sinon le premier code dans l'ordre
+    // (uiLanguage, prise à la lecture du paquet), sinon l'anglais, sinon le premier code dans l'ordre
     // alphabétique ; vide si aucun ne convient
     static QString localized(const QJsonValue &value, const QString &language);
+    // La langue de l'application pour les paquets : « fr » ou « en » (ctx.lang, textes traduits du manifeste)
+    static QString uiLanguage();
     // Un texte du paquet tel qu'il s'affiche (nom, icône, description, chemins cités dans une erreur) : sans caractère
     // de contrôle ni de mise en forme bidirectionnelle (qui retourneraient le texte affiché autour : un nom qui
     // déguise l'auteur ou l'empreinte, des séquences d'échappement dans un terminal), les retours à la ligne et
@@ -57,6 +63,18 @@ struct Package
     // qu'aucun paquet ne peut prendre
     static constexpr char PlatformId[] = "apps";
     static QStringList reservedIds(); // builtInIds et PlatformId
+
+    // Version citée par chaque enregistrement d'un paquet installé : les TagLength premiers chiffres de son empreinte,
+    // puis « : », devant le contenu (retirés avant que le paquet le voie). Un paquet intégré ne cite rien : ses
+    // enregistrements sont ceux de l'application (cf. packageapp.h, appsharing.h)
+    static constexpr int TagLength = 16;
+    QString versionTag() const;   // « 3f9a… » (TagLength chiffres) ; vide : paquet intégré
+    QString recordPrefix() const; // « 3f9a…: » ; vide : paquet intégré
+    // Contenu d'un enregistrement de cette version, préfixe retiré ; false : une autre version (ou un autre paquet de
+    // même identifiant). Préfixe vide : tout est à lui
+    static bool stripPrefix(const QString &prefix, QString *payload);
+    static bool isVersionTag(const QString &text); // TagLength chiffres hexadécimaux
+    static QString citedVersion(const QString &payload); // la version citée devant ce contenu ; vide : aucune
 
     // Les fichiers d'un dossier de paquet, tels qu'ils seraient empaquetés (vide : dossier illisible, cf. error)
     static QMap<QString, QByteArray> filesOf(const QString &dir, QString *error = nullptr);

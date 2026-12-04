@@ -1,6 +1,7 @@
 #include "packagedialog.h"
 
 #include "chatstyle.h"
+#include "appsession.h"
 #include "appview.h"
 #include "package.h"
 #include "script.h"
@@ -46,7 +47,8 @@ QLabel *plainLabel(const QString &text, QWidget *parent) // écrit par le paquet
 } // namespace
 
 PackageDialog::PackageDialog(PackageHost &host, const Apps::Package &package, QWidget *parent)
-    : QDialog(parent), m_host(&host), m_script(std::make_unique<Apps::Script>())
+    : QDialog(parent), m_host(&host),
+      m_session(std::make_unique<AppSession>([this](const QString &error) { showHint(error); }))
 {
     setWindowTitle(package.icon.isEmpty() ? package.name : package.icon + QLatin1Char(' ') + package.name);
     if (!package.icon.isEmpty())
@@ -65,7 +67,7 @@ PackageDialog::PackageDialog(PackageHost &host, const Apps::Package &package, QW
     m_sidebar->setMinimumWidth(240);
     m_sidebar->setFocusPolicy(Qt::NoFocus); // les flèches vont à la scène, pas à la liste (qui reste cliquable)
     leftLayout->addWidget(m_sidebar, 1);
-    m_sidebarButtons = new QHBoxLayout;
+    m_sidebarButtons = new ButtonRow(this, MaxSidebarButtons, [this](const QString &id) { input({{"click", id}}); });
     leftLayout->addLayout(m_sidebarButtons);
     connect(m_sidebar, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item) {
         // Au tour suivant : la page qui suit refait la liste, pas pendant son propre signal
@@ -79,11 +81,7 @@ PackageDialog::PackageDialog(PackageHost &host, const Apps::Package &package, QW
     m_mainLayout->setContentsMargins(0, 0, 0, 0);
     m_scene = new AppView(right);
     m_scene->hide();
-    connect(m_scene, &AppView::itemClicked, this, [this](const QString &id) { input({{"click", id}}); });
-    connect(m_scene, &AppView::itemDragged, this, [this](const QString &id) { input({{"drag", id}}); });
-    connect(m_scene, &AppView::itemFlagged, this, [this](const QString &id) { input({{"flag", id}}); });
-    connect(m_scene, &AppView::keyPressed, this,
-            [this](const QString &key, const QString &text) { input({{"key", key}, {"text", text}}); });
+    AppSession::connectView(m_scene, this, [this](const QJsonObject &event) { input(event); });
     splitter->setStretchFactor(1, 1);
 
     m_hint = new QLabel(this);
@@ -117,12 +115,9 @@ PackageDialog::PackageDialog(PackageHost &host, const Apps::Package &package, QW
         input({{"changed", true}});
     });
 
-    m_loaded = m_script->load(package.source);
-    if (!m_loaded) {
-        showHint(tr("L'app ne peut pas démarrer : %1").arg(m_script->error()));
+    if (!m_session->load(&package))
         return;
-    }
-    m_assets = package.assets;
+    m_session->setContextSource([this] { return context(); }); // l'heure, la partie gardée… à chaque appel
     m_scene->setAssets(package.assets);
     QJsonValue view;
     if (call(QStringLiteral("start"), {m_host->state()}, &view))
@@ -133,29 +128,25 @@ PackageDialog::PackageDialog(PackageHost &host, const Apps::Package &package, QW
 
 PackageDialog::~PackageDialog() = default;
 
+QString PackageDialog::error() const
+{
+    return m_session->error();
+}
+
 QJsonObject PackageDialog::context() const
 {
     QJsonObject ctx = m_host ? m_host->context() : QJsonObject();
     if (m_host)
         ctx.insert(QStringLiteral("progress"), m_host->progress());
-    ctx.insert(QStringLiteral("lang"), QLocale().language() == QLocale::French ? "fr" : "en");
+    if (!ctx.contains(QStringLiteral("lang"))) // l'hôte la donne déjà (cf. PackageApp::context)
+        ctx.insert(QStringLiteral("lang"), Apps::Package::uiLanguage());
     ctx.insert(QStringLiteral("monthName"), QLocale().standaloneMonthName(QDate::currentDate().month()));
     return ctx;
 }
 
 bool PackageDialog::call(const QString &function, const QJsonArray &args, QJsonValue *result)
 {
-    if (!m_loaded || !m_host)
-        return false;
-    m_script->setContext(context(), m_assets);
-    const std::optional<QJsonValue> r = m_script->call(function, args);
-    if (!r) {
-        m_error = m_script->error();
-        showHint(tr("L'app ne répond pas : %1").arg(m_error));
-        return false;
-    }
-    *result = *r;
-    return true;
+    return m_host && m_session->call(function, args, result); // l'erreur est montrée (cf. showHint)
 }
 
 void PackageDialog::input(const QJsonObject &event)
@@ -274,30 +265,7 @@ void PackageDialog::renderSidebar(const QJsonObject &sidebar)
     for (int i = 0; i < m_sidebar->count(); ++i)
         if (!selected.isEmpty() && m_sidebar->item(i)->data(IdRole).toString() == selected)
             m_sidebar->setCurrentRow(i);
-    // Boutons : refaits seulement s'ils changent (sinon, le bouton cliqué disparaîtrait sous le pointeur)
-    QStringList wanted;
-    const QJsonArray buttons = sidebar.value(QStringLiteral("buttons")).toArray();
-    for (const QJsonValue &v : buttons)
-        wanted << textOf(v.toObject().value(QStringLiteral("id"))) + QLatin1Char('\n') + textOf(v.toObject().value(QStringLiteral("label")));
-    if (property("sidebarButtons").toStringList() == wanted)
-        return;
-    setProperty("sidebarButtons", wanted);
-    while (QLayoutItem *it = m_sidebarButtons->takeAt(0)) {
-        if (it->widget())
-            it->widget()->deleteLater(); // peut-être celui qu'on vient de cliquer
-        delete it;
-    }
-    for (const QJsonValue &v : buttons) {
-        const QJsonObject o = v.toObject();
-        const QString id = textOf(o.value(QStringLiteral("id")));
-        auto *b = new QPushButton(textOf(o.value(QStringLiteral("label"))), this);
-        b->setObjectName(id);
-        b->setAutoDefault(false);
-        connect(b, &QPushButton::clicked, this, [this, id] { input({{"click", id}}); });
-        m_sidebarButtons->addWidget(b);
-        if (isVisible())
-            b->show();
-    }
+    m_sidebarButtons->setButtons(sidebar.value(QStringLiteral("buttons")).toArray());
 }
 
 void PackageDialog::renderMain(const QJsonArray &blocks)
@@ -371,7 +339,7 @@ void PackageDialog::renderMain(const QJsonArray &blocks)
                 const QString id = textOf(o.value(QStringLiteral("id")));
                 const QString confirm = textOf(o.value(QStringLiteral("confirm")));
                 auto *button = new QPushButton(textOf(o.value(QStringLiteral("label"))), m_mainArea);
-                button->setObjectName(id);
+                button->setObjectName(QStringLiteral("button:") + id); // comme ButtonRow
                 button->setEnabled(o.value(QStringLiteral("enabled")).toBool(true));
                 button->setAutoDefault(false);
                 button->setDefault(o.value(QStringLiteral("primary")).toBool());

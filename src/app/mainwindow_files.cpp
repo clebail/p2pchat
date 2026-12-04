@@ -263,12 +263,6 @@ void MainWindow::installApp(const QByteArray &archive)
         PlainBox::warning(this, tr("Installer une application"), tr("Cette application ne peut pas être installée : %1.").arg(error));
         return;
     }
-    if (!Conversation::canHost(*p)) { // une sorte que cette version ne connaît pas
-        PlainBox::warning(this, tr("Installer une application"),
-                          tr("Cette application ne peut pas être installée : cette version de P2P Chat ne connaît pas "
-                             "sa sorte (« %1 »).").arg(p->kind));
-        return;
-    }
     AppInstallDialog dialog(*p, m_shown ? m_shown->personName(p->author) : QString(), replaced, this);
     if (dialog.exec() != QDialog::Accepted)
         return;

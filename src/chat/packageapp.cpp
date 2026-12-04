@@ -23,8 +23,7 @@ PackageApp::PackageApp(Apps::Table &table, Apps::Package package, Hooks hooks, Q
     : PackageHost(parent), m_table(table), m_package(std::move(package)), m_hooks(std::move(hooks)),
       m_script(std::make_unique<Apps::Script>())
 {
-    if (!m_package.fingerprint.isEmpty())
-        m_tag = m_package.fingerprint.left(TagLength) + QLatin1Char(':');
+    m_prefix = m_package.recordPrefix();
     if (!m_script->load(m_package.source)) {
         qWarning().noquote() << "[jeux]" << m_package.id << ":" << m_script->error();
         m_script.reset();
@@ -62,12 +61,7 @@ bool PackageApp::hosts(const Apps::Package &package)
 
 bool PackageApp::own(Apps::Event *event) const
 {
-    if (m_tag.isEmpty())
-        return true;
-    if (!event->payload.startsWith(m_tag))
-        return false;
-    event->payload.remove(0, m_tag.size());
-    return true;
+    return Apps::Package::stripPrefix(m_prefix, &event->payload);
 }
 
 int PackageApp::otherVersions() const
@@ -108,7 +102,7 @@ QJsonObject PackageApp::baseContext() const
             names.insert(e.player, m_hooks.nick(e.author));
     names.insert(me, tr("vous"));
     return {{"me", me}, {"now", double(QDateTime::currentMSecsSinceEpoch())}, {"names", names},
-            {"lang", QLocale().language() == QLocale::French ? "fr" : "en"}, {"otherVersions", m_otherVersions}};
+            {"lang", Apps::Package::uiLanguage()}, {"otherVersions", m_otherVersions}};
 }
 
 QJsonObject PackageApp::state() const
@@ -163,7 +157,7 @@ QString PackageApp::act(const QJsonObject &request)
     }
     const QJsonObject record = r->toObject();
     const QString round = record.value("round").toString();
-    return m_table.publish(round, record.value("kind").toString(), m_tag + record.value("payload").toString())
+    return m_table.publish(round, record.value("kind").toString(), m_prefix + record.value("payload").toString())
                ? round
                : QString();
 }

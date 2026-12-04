@@ -29,6 +29,7 @@ SOURCES += \
     $$PWD/apps/apptable.cpp \
     $$PWD/apps/library.cpp \
     $$PWD/apps/package.cpp \
+    $$PWD/apps/packagetool.cpp \
     $$PWD/apps/script.cpp \
     $$PWD/apps/scriptrules.cpp \
     $$PWD/group/governance.cpp \
@@ -69,6 +70,7 @@ HEADERS += \
     $$PWD/apps/apptable.h \
     $$PWD/apps/library.h \
     $$PWD/apps/package.h \
+    $$PWD/apps/packagetool.h \
     $$PWD/apps/script.h \
     $$PWD/apps/scriptrules.h \
     $$PWD/group/governance.h \

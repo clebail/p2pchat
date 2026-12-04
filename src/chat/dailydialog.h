@@ -44,6 +44,7 @@ protected:
     Conversation *conversation() const;
     Daily::Board *board() const;
     QDate day() const { return m_day; }
+    QString game() const { return m_game; }
 
 private:
     void showStatus(const QString &payload);

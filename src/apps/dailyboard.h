@@ -7,19 +7,18 @@
 #include <QMap>
 #include <QString>
 
-#include <any>
 #include <functional>
 #include <memory>
 #include <optional>
 
 namespace Apps {
-class Stop;
+class ScriptRules;
 }
 
 // Jeux du jour (Haze, Lettro…) : une partie par jour (UTC), la même pour tous les membres d'une conversation, tirée de
 // la date et de l'identifiant de la conversation. Chacun publie son résultat (enregistrement de jeu, cf.
-// gamerecord.h) ; chacun vérifie ceux des autres avec les règles du jeu (Rules), les classe, et suit la série
-// collective : les jours consécutifs où au moins la moitié des joueurs a réussi.
+// gamerecord.h) ; chacun vérifie ceux des autres avec les règles du jeu (Apps::ScriptRules), les classe, et suit la
+// série collective : les jours consécutifs où au moins la moitié des joueurs a réussi.
 //
 // Résultat : {"gm":<jeu>, "rd":"2026-12-01" (jour UTC), "k":"result", "d":<contenu propre au jeu>}. Il compte pour le
 // jour où il a été signé : la partie d'un jour se joue ce jour-là.
@@ -51,30 +50,14 @@ struct Result
 
 using PlayerOf = std::function<QString(const QString &onion)>;
 
-// Règles d'un jeu du jour
-class Rules
-{
-public:
-    virtual ~Rules() = default;
-    virtual QString game() const = 0; // "haze"…
-
-    // Données d'un jour (la grille…) : prêtes, sinon calculées par compute (pur, appelé hors du fil de l'interface,
-    // interrompu par stop : le résultat ne compte plus) puis rangées par install (dans le fil de l'interface)
-    virtual bool ready(const QDate &dayUtc) const = 0;
-    virtual std::any compute(const QDate &dayUtc, Apps::Stop *stop) const = 0;
-    virtual void install(const QDate &dayUtc, const std::any &data) = 0;
-
-    // Contenu publié par un joueur ce jour-là (données prêtes) : son score s'il est valable
-    virtual std::optional<Score> check(const QDate &dayUtc, const QString &payload) = 0;
-};
-
 class Board
 {
 public:
-    explicit Board(std::unique_ptr<Rules> rules) : m_rules(std::move(rules)) {}
+    // Les règles du jeu (cf. scriptrules.h) : day, check…
+    explicit Board(std::unique_ptr<Apps::ScriptRules> rules);
+    ~Board();
 
-    Rules &rules() { return *m_rules; }
-    QString game() const { return m_rules->game(); }
+    Apps::ScriptRules &rules() { return *m_rules; }
 
     // Événement de ce jeu (cf. apptable.h : authentique, de cette conversation) ; seuls les résultats comptent
     void add(const Apps::Event &event);
@@ -94,7 +77,7 @@ public:
 private:
     std::optional<Score> valid(const Apps::Event &event);
 
-    std::unique_ptr<Rules> m_rules;
+    std::unique_ptr<Apps::ScriptRules> m_rules;
     QMap<QDate, QList<Apps::Event>> m_records;          // jour -> résultats publiés
     QHash<QString, std::optional<Score>> m_checked;      // id -> score (vérifié une seule fois)
 };
