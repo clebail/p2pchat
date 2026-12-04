@@ -52,8 +52,7 @@ ScriptDailyDialog::ScriptDailyDialog(Conversation &conversation, const QString &
     AppSession::connectView(m_view, this, [this](const QJsonObject &event) { input(event); });
 
     const Apps::Package *package = conversation.dailyPackage(game);
-    const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
-    setWindowTitle(tr("%1 du %2").arg(package ? package->name : game, QLocale().toString(today, QLocale::LongFormat)));
+    setWindowTitle(tr("%1 du %2").arg(package ? package->name : game, QLocale().toString(day(), QLocale::LongFormat)));
     resize(420, 700);
     if (!m_session->load(package))
         return;

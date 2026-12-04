@@ -75,6 +75,17 @@ private:
     };
     std::unique_ptr<QTemporaryDir> m_dir;
     std::map<char, Person> m_people;
+    // L'horloge des jeux (cf. Conversation::setClock) : midi UTC du jour, puis le temps qui passe. Aucun test ne passe
+    // minuit sans le vouloir ; passToNextDay en passe un
+    qint64 m_clockBase = 0, m_clockShift = 0;
+    QElapsedTimer m_clockRun;
+
+    qint64 clock() const { return m_clockBase + m_clockShift + m_clockRun.elapsed(); }
+    QDate testDay() const { return Daily::todayUtc(clock()); }
+    void passToNextDay() { m_clockShift += 24LL * 3600 * 1000; }
+    // Le réseau date un enregistrement au plus tard maintenant (cf. GroupNode::sendGameRecord) : un test qui passe des
+    // jours commence dans le passé
+    void startDaysAgo(int days) { m_clockShift = -days * 24LL * 3600 * 1000; }
 
     static GroupNode::Timing fastTiming()
     {
@@ -102,6 +113,7 @@ private:
         GroupStore(*p.settings).setNickname(p.nick);
         p.conv = std::make_unique<Conversation>(*p.settings, QString(16, '1'),
                                                 m_dir->filePath(QStringLiteral("%1.jsonl").arg(name)), fastTiming());
+        p.conv->setClock([this] { return clock(); });
         GroupNode &n = p.conv->node();
         [&] { QVERIFY(n.listen()); }();
         n.setFilesDir(m_dir->filePath(QStringLiteral("%1-fichiers").arg(name)));
@@ -180,6 +192,9 @@ private:
 private slots:
     void init()
     {
+        m_clockBase = QDateTime(QDateTime::currentDateTimeUtc().date(), QTime(12, 0), Qt::UTC).toMSecsSinceEpoch();
+        m_clockShift = 0;
+        m_clockRun.start();
         m_dir = std::make_unique<QTemporaryDir>();
         QVERIFY(m_dir->isValid());
     }
@@ -575,7 +590,7 @@ private slots:
         QSignalSpy ready(b.conv.get(), &Conversation::dailyChanged);
         b.conv->prepareDaily(HazeGame);
         QTRY_VERIFY(b.conv->dailyReady(HazeGame));
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QDate today = testDay();
         const QVector<int> solution = hazeSolution(*b.conv, today);
 
         QVector<int> wrong = solution;
@@ -608,7 +623,7 @@ private slots:
         pair();
         Person &a = person('a'), &b = person('b');
         QTRY_VERIFY(b.conv->daily(HazeGame));
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QDate today = testDay();
         QCOMPARE(b.conv->dailyStartedAt(HazeGame, today), qint64(0));
         b.conv->startDaily(HazeGame, today, 12345);
         b.conv->startDaily(HazeGame, today, 99999); // déjà commencée : le début ne bouge pas
@@ -657,7 +672,7 @@ private slots:
         const QString game = LettroGame;
         QTRY_VERIFY(b.conv->daily(game) && a.conv->daily(game));
         QVERIFY(b.conv->dailyGames().contains(game));
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QDate today = testDay();
         const QString word = dayData(*b.conv, game, today).value("word").toString();
         const QString other = word == "ARBRE" ? "TERRE" : "ARBRE";
         QVERIFY(b.conv->submitDaily(game, lettroPayload({other, word}, 30000)));
@@ -685,7 +700,7 @@ private slots:
         Person &b = person('b');
         const QString game = LettroGame;
         QTRY_VERIFY(b.conv->daily(game));
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QDate today = testDay();
         const QString word = dayData(*b.conv, game, today).value("word").toString();
         const QString other = word == "ARBRE" ? "TERRE" : "ARBRE";
         // Au clavier, dans la vraie fenêtre (le paquet Lettro dessine et répond)
@@ -978,7 +993,7 @@ private slots:
         QTRY_VERIFY(a.conv->daily("lettro-bis") && b.conv->daily("lettro-bis"));
         QCOMPARE(b.conv->dailyPackage("lettro-bis")->fingerprint, v1.fingerprint);
 
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QDate today = testDay();
         const QString word = dayData(*a.conv, "lettro-bis", today).value("word").toString();
         QCOMPARE(word, dayData(*a.conv, LettroGame, today).value("word").toString()); // mêmes règles que Lettro
         QVERIFY(a.conv->submitDaily("lettro-bis", lettroPayload({word}, 20000)));
@@ -1067,7 +1082,7 @@ private slots:
         Apps::Table table(a.conv->node(), a.conv->store(), "mines-plus");
         for (int i = 0; i < 20; ++i)
             QVERIFY(table.publish("r" + QString::number(i), "result", "0000000000000000:autre version"));
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QDate today = testDay();
         const QString word = dayData(*a.conv, LettroGame, today).value("word").toString();
         for (int i = 0; i < 20; ++i)
             QVERIFY(a.conv->submitDaily(LettroGame, lettroPayload({word}, 20000 + i)));
@@ -1108,7 +1123,7 @@ private slots:
             if (e.id == LettroGame)
                 QCOMPARE(e.section, Conversation::AppEntry::BuiltInDaily);
 
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QDate today = testDay();
         QTRY_VERIFY(a.conv->daily("lettro-bis"));
         const QString word = dayData(*a.conv, "lettro-bis", today).value("word").toString();
         QVERIFY(a.conv->submitDaily("lettro-bis", lettroPayload({word}, 20000)));
@@ -1145,7 +1160,7 @@ private slots:
     {
         pair();
         Person &b = person('b');
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QDate today = testDay();
         const QString word = dayData(*b.conv, LettroGame, today).value("word").toString();
         const QString other = word == "ARBRE" ? "TERRE" : "ARBRE";
         const QMap<QString, QString> broken{{"lettro-throws", "app.result = function () { throw new Error('cassé'); };"},
@@ -1178,13 +1193,64 @@ private slots:
         }
     }
 
+    // Sur plusieurs jours (horloge de test) : la série compte chaque jour réussi ; un résultat resté en attente du
+    // réseau est publié le lendemain pour son jour, et le nouveau jour est une nouvelle partie
+    void dailyOverSeveralDays()
+    {
+        pair();
+        startDaysAgo(4);
+        Person &a = person('a'), &b = person('b');
+        QTRY_VERIFY(a.conv->daily(LettroGame) && b.conv->daily(LettroGame));
+        auto solve = [this](Person &who) {
+            const QString word = dayData(*who.conv, LettroGame, testDay()).value("word").toString();
+            return who.conv->submitDaily(LettroGame, lettroPayload({word}, 20000));
+        };
+        auto streak = [this](Person &who, const QDate &day) {
+            return who.conv->daily(LettroGame)->streak(day, 2, who.conv->dailyPlayerOf());
+        };
+        const QDate first = testDay();
+        QVERIFY(solve(a));
+        QTRY_COMPARE(streak(b, first), 1);
+
+        passToNextDay();
+        const QDate second = testDay();
+        QCOMPARE(second, first.addDays(1));
+        QString payload;
+        QVERIFY(!b.conv->dailyResult(LettroGame, second, &payload)); // une nouvelle partie
+        QVERIFY(solve(b));
+        QTRY_COMPARE(streak(a, second), 2);
+
+        // B finit le troisième jour hors réseau ; le réseau revient le lendemain : publié pour son jour, daté de la fin
+        // de la partie (A ne le recevrait pas par la synchronisation : B est arrivé dans la conversation aujourd'hui,
+        // cf. History::cutoffFor)
+        passToNextDay();
+        const QDate third = testDay();
+        b.conv->node().setOffline();
+        QVERIFY(!solve(b));
+        QVERIFY(b.conv->dailyPending(LettroGame));
+        passToNextDay();
+        b.conv->node().setOnline(b.onion);
+        QTRY_VERIFY(!b.conv->dailyPending(LettroGame));
+        QList<QJsonObject> published;
+        for (const QJsonObject &r : b.conv->node().gameRecords(LettroGame))
+            if (Apps::round(r) == Daily::roundOf(third))
+                published << r;
+        QCOMPARE(published.size(), 1);
+        QCOMPARE(Daily::todayUtc(Protocol::Message::timestamp(published.first())), third);
+        QCOMPARE(b.conv->daily(LettroGame)->results(third, b.conv->dailyPlayerOf()).size(), 1);
+        QVERIFY(b.conv->daily(LettroGame)->results(testDay(), b.conv->dailyPlayerOf()).isEmpty());
+        QCOMPARE(b.conv->daily(LettroGame)->streak(third, 2, b.conv->dailyPlayerOf()), 3);
+        QVERIFY(b.conv->dailyResult(LettroGame, third, &payload));
+        QVERIFY(!b.conv->dailyResult(LettroGame, testDay(), &payload)); // le quatrième jour : une nouvelle partie
+    }
+
     // Historique effacé : les résultats du jour qu'il contenait ne comptent plus, ni chez nous ni pour la série
     void dailyBoardFollowsClearedHistory()
     {
         pair();
         Person &a = person('a'), &b = person('b');
         QTRY_VERIFY(a.conv->daily(LettroGame) && b.conv->daily(LettroGame));
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QDate today = testDay();
         const QString word = dayData(*b.conv, LettroGame, today).value("word").toString();
         QVERIFY(b.conv->submitDaily(LettroGame, lettroPayload({word}, 20000)));
         QTRY_COMPARE(a.conv->daily(LettroGame)->results(today, a.conv->dailyPlayerOf()).size(), 1);
@@ -1264,7 +1330,7 @@ private slots:
     {
         pair();
         Person &b = person('b');
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QDate today = testDay();
         const QString word = dayData(*b.conv, LettroGame, today).value("word").toString();
         b.conv->setInstalledApps({lettroWith("lettro-bis", {})});
         QTRY_VERIFY(b.conv->daily("lettro-bis"));
@@ -2524,7 +2590,7 @@ const app = {
         pair();
         Person &b = person('b');
         QTRY_VERIFY(b.conv->daily(HazeGame));
-        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QDate today = testDay();
         const QVector<int> solution = hazeSolution(*b.conv, today);
         ScriptDailyDialog dialog(*b.conv, HazeGame);
         dialog.show();

@@ -118,7 +118,7 @@ QJsonObject PackageApp::baseContext() const
         if (!e.player.isEmpty() && !names.contains(e.player) && m_hooks.nick)
             names.insert(e.player, m_hooks.nick(e.author));
     names.insert(me, tr("vous"));
-    return {{"me", me}, {"now", double(QDateTime::currentMSecsSinceEpoch())}, {"names", names},
+    return {{"me", me}, {"now", double(m_hooks.now ? m_hooks.now() : QDateTime::currentMSecsSinceEpoch())}, {"names", names},
             {"lang", Apps::Package::uiLanguage()}, {"otherVersions", m_otherVersions}};
 }
 

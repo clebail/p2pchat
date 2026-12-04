@@ -106,6 +106,11 @@ public:
     bool submitDaily(const QString &game, const QString &payload);
     bool dailyPending(const QString &game) const; // un résultat attend le réseau
     static QString formatDuration(qint64 ms);              // « 1:42 », « 1:02:05 »
+    // L'heure des jeux : le jour UTC des jeux du jour, leurs chronos, ctx.now des apps. Celle du système, ou une
+    // horloge de test (un test ne passe pas minuit sans le vouloir, et peut passer au lendemain)
+    using Clock = std::function<qint64()>;
+    void setClock(Clock clock) { m_clock = std::move(clock); }
+    qint64 now() const;
 
     // Les autres personnes de la conversation (joueur, pseudo), une fois chacune : ctx.members des jeux
     QList<QPair<QString, QString>> otherPlayers() const;
@@ -207,6 +212,7 @@ private:
     std::map<QString, DailyGame> m_daily; // jeu -> état
     void stopDaily(DailyGame &d); // calcul en cours interrompu, attendu (il lit les règles) ; son résultat est perdu
     QHash<QString, Apps::Package> m_installedDaily; // jeux du jour installés
+    Clock m_clock; // vide : l'heure du système
     QList<Apps::Package> m_installed;               // ceux qu'on sait héberger, dans l'ordre donné (menu)
     std::unique_ptr<AppSharing> m_appSharing;
     std::map<QString, std::unique_ptr<Apps::Table>> m_tables; // jeu -> sa table

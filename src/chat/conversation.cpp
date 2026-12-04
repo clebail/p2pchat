@@ -509,11 +509,17 @@ void Conversation::setInstalledApps(const QList<Apps::Package> &packages)
             m_tables.erase(id);
 }
 
+qint64 Conversation::now() const
+{
+    return m_clock ? m_clock() : QDateTime::currentMSecsSinceEpoch();
+}
+
 std::unique_ptr<PackageApp> Conversation::makePackageApp(Apps::Table &table, const Apps::Package &package)
 {
     PackageApp::Hooks hooks{[this] { return otherPlayers(); },
                              [this](const QString &onion) { return memberNick(onion); },
-                             [this](const QString &text, const QDateTime &ts) { m_view->addSystem(text, ts); }};
+                             [this](const QString &text, const QDateTime &ts) { m_view->addSystem(text, ts); },
+                             [this] { return now(); }};
     return std::make_unique<PackageApp>(table, package, std::move(hooks));
 }
 
@@ -570,7 +576,7 @@ QList<Conversation::AppEntry> Conversation::apps()
             description[0] = description[0].toLower();
         return description.isEmpty() ? p.name : tr("%1, %2").arg(p.name, description);
     };
-    const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+    const QDate today = Daily::todayUtc(now());
     QList<AppEntry> out;
     auto add = [&](const Apps::Package &p, AppEntry::Section section) {
         AppEntry e;
@@ -708,7 +714,7 @@ void Conversation::onDailyEvent(const QString &game, Apps::Event event)
     // Chargé, rattrapé ou reçu à l'instant : annoncé à sa date dans la conversation (s'il est valable), tant que son
     // jour est de ceux qu'on garde (la série)
     const QDate day = QDate::fromString(event.round, Qt::ISODate);
-    const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+    const QDate today = Daily::todayUtc(now());
     DailyGame &d = m_daily[game];
     if (day.isValid() && day <= today && day >= today.addDays(-Daily::StreakDays))
         d.announce << event;
@@ -731,7 +737,7 @@ bool Conversation::dailyReady(const QString &game)
     Daily::Board *board = daily(game);
     if (!board)
         return false;
-    for (const QDate &day : board->neededDays(Daily::todayUtc(QDateTime::currentMSecsSinceEpoch())))
+    for (const QDate &day : board->neededDays(Daily::todayUtc(now())))
         if (!board->rules().ready(day))
             return false;
     return true;
@@ -744,7 +750,7 @@ void Conversation::prepareDaily(const QString &game)
     if (!board || d.worker)
         return; // calcul en cours : il reprendra ce qui manque à la fin
     QList<QDate> missing;
-    for (const QDate &day : board->neededDays(Daily::todayUtc(QDateTime::currentMSecsSinceEpoch())))
+    for (const QDate &day : board->neededDays(Daily::todayUtc(now())))
         if (!board->rules().ready(day))
             missing << day;
     if (missing.isEmpty()) {
@@ -932,7 +938,7 @@ bool Conversation::submitDaily(const QString &game, const QString &result)
     if (!t)
         return false; // désinstallé pendant la partie
     const QString payload = dailyTag(game) + result; // un jeu installé cite sa version
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 now = this->now();
     const QString round = Daily::roundOf(Daily::todayUtc(now));
     if (t->publish(round, QString::fromLatin1(Daily::ResultKind), payload, now))
         return true;

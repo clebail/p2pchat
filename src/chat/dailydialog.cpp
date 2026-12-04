@@ -13,7 +13,7 @@
 
 DailyDialog::DailyDialog(Conversation &conversation, const QString &game, QWidget *parent)
     : QDialog(parent), m_conversation(&conversation), m_game(game),
-      m_day(Daily::todayUtc(QDateTime::currentMSecsSinceEpoch()))
+      m_day(Daily::todayUtc(conversation.now()))
 {
     m_layout = new QVBoxLayout(this);
 
@@ -122,7 +122,7 @@ void DailyDialog::refresh()
             start();
             if (m_area)
                 m_area->setFocus();
-            m_conversation->startDaily(m_game, m_day, QDateTime::currentMSecsSinceEpoch());
+            m_conversation->startDaily(m_game, m_day, m_conversation->now());
             m_timer->start();
             tick();
         }
@@ -177,7 +177,7 @@ void DailyDialog::tick()
     if (started == 0)
         return; // plus de partie commencée (jeu désinstallé)
     m_chrono->setText(QStringLiteral("⏱ ")
-                      + Conversation::formatDuration(QDateTime::currentMSecsSinceEpoch() - started));
+                      + Conversation::formatDuration(m_conversation->now() - started));
 }
 
 bool DailyDialog::finish(const std::function<std::optional<QString>(qint64 ms)> &payloadFor)
@@ -186,7 +186,7 @@ bool DailyDialog::finish(const std::function<std::optional<QString>(qint64 ms)> 
         return false;
     m_done = true;
     m_timer->stop();
-    const qint64 ms = qBound<qint64>(1, QDateTime::currentMSecsSinceEpoch()
+    const qint64 ms = qBound<qint64>(1, m_conversation->now()
                                             - m_conversation->dailyStartedAt(m_game, m_day),
                                      Daily::MaxResultMs);
     const std::optional<QString> payload = payloadFor(ms);

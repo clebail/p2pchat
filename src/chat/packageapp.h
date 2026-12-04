@@ -45,6 +45,7 @@ public:
         std::function<QList<QPair<QString, QString>>()> members; // (joueur, nom)
         std::function<QString(const QString &onion)> nick;
         std::function<void(const QString &text, const QDateTime &ts)> announce;
+        std::function<qint64()> now; // ctx.now (cf. Conversation::now) ; vide : l'heure du système
     };
 
     PackageApp(Apps::Table &table, Apps::Package package, Hooks hooks, QObject *parent = nullptr);
