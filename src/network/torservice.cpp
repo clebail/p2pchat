@@ -9,6 +9,10 @@
 #include <QStandardPaths>
 #include <QTcpServer>
 
+#ifdef Q_OS_ANDROID
+#  include <QJniObject>
+#endif
+
 namespace {
 
 quint16 freeLocalPort()
@@ -92,6 +96,15 @@ QString TorService::findExecutable()
     if (!forced.isEmpty() && QFileInfo(forced).isExecutable())
         return forced;
 
+#ifdef Q_OS_ANDROID
+    // Livré dans l'APK comme une bibliothèque (seul dossier d'où Android laisse lancer un programme), extrait à
+    // l'installation dans le dossier des bibliothèques natives de l'appli (cf. android/build-deps.sh)
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    const QJniObject info = context.callObjectMethod("getApplicationInfo", "()Landroid/content/pm/ApplicationInfo;");
+    const QString libDir = info.getObjectField<jstring>("nativeLibraryDir").toString();
+    const QString bundled = libDir + QStringLiteral("/libtor.so");
+    return QFileInfo(bundled).isExecutable() ? bundled : QString();
+#endif
 #ifdef Q_OS_WIN
     const QString exe = "tor.exe";
 #else

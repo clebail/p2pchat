@@ -18,7 +18,7 @@ macx {
     LIBS += -framework AppKit -framework UserNotifications
 } else {
     SOURCES += $$PWD/notifications/notifier.cpp
-    unix: QT += dbus
+    unix:!android: QT += dbus
 }
 
 # Console partagée : pseudo-terminal + fenêtre de terminal (Linux, macOS), ConPTY + console Windows
@@ -27,7 +27,7 @@ SOURCES += $$PWD/terminal/terminalsession.cpp $$PWD/terminal/terminalsharing.cpp
 HEADERS += $$PWD/terminal/terminalsession.h $$PWD/terminal/terminalsharing.h $$PWD/terminal/terminalclient.h
 unix {
     SOURCES += $$PWD/terminal/terminalsession_unix.cpp $$PWD/terminal/terminalclient_unix.cpp
-    linux: LIBS += -lutil   # forkpty (glibc < 2.34) ; macOS : dans la libc
+    linux:!android: LIBS += -lutil   # forkpty (glibc < 2.34) ; macOS : dans la libc
 }
 win32 {
     SOURCES += $$PWD/terminal/terminalsession_win.cpp $$PWD/terminal/terminalclient_win.cpp

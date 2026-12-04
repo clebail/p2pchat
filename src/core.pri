@@ -95,8 +95,18 @@ HEADERS += \
     $$PWD/text/spellchecker.h \
     $$PWD/network/switchboard.h
 
+# Android : OpenSSL compilé par android/build-deps.sh (P2P_ANDROID_DEPS, sinon ~/Android/p2pchat-deps)
+android {
+    P2P_ANDROID_DEPS = $$(P2P_ANDROID_DEPS)
+    isEmpty(P2P_ANDROID_DEPS): P2P_ANDROID_DEPS = $$(HOME)/Android/p2pchat-deps
+    P2P_ANDROID_DEPS = $$P2P_ANDROID_DEPS/$$ANDROID_TARGET_ARCH
+}
+
 # OpenSSL (libcrypto) : X25519, Ed25519, HKDF, ChaCha20-Poly1305
-macx {
+android {
+    INCLUDEPATH += $$P2P_ANDROID_DEPS/include
+    LIBS += $$P2P_ANDROID_DEPS/lib/libcrypto.a
+} else: macx {
     # Homebrew : /opt/homebrew (Apple Silicon) ou /usr/local (Intel)
     OPENSSL_DIR = $$(OPENSSL_DIR)
     isEmpty(OPENSSL_DIR): exists(/opt/homebrew/opt/openssl@3): OPENSSL_DIR = /opt/homebrew/opt/openssl@3
@@ -117,6 +127,8 @@ macx {
 } else: win32 {
     SOURCES += $$PWD/crypto/keystore_win.cpp
     LIBS += -lcrypt32
+} else: android {
+    SOURCES += $$PWD/crypto/keystore_unix.cpp # pas encore de Keystore Android : configuration en clair
 } else {
     # Linux : libsecret (Secret Service), facultative : sans elle, la configuration reste en clair
     SOURCES += $$PWD/crypto/keystore_unix.cpp
@@ -145,7 +157,7 @@ HUNSPELL_DIR = $$(HUNSPELL_DIR)
         LIBS += -L$$HUNSPELL_DIR/lib -l$$HUNSPELL_LIB
         DEFINES += P2P_SPELLCHECK
     }
-} else:!win32-msvc* { # pkg-config : Linux, Homebrew, MSYS2
+} else:!win32-msvc*:!android { # pkg-config : Linux, Homebrew, MSYS2
     CONFIG += link_pkgconfig
     packagesExist(hunspell) {
         PKGCONFIG += hunspell

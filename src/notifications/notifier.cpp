@@ -5,7 +5,7 @@
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
 
-#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+#if (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)) || defined(Q_OS_FREEBSD) // Android : Q_OS_LINUX aussi
 #  define P2P_DBUS_NOTIFY
 #  include <QDBusConnection>
 #  include <QDBusInterface>
