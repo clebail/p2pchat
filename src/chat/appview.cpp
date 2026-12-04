@@ -15,6 +15,47 @@
 
 namespace {
 
+// Un doigt d'un toucher (Qt 5 : QTouchEvent::TouchPoint ; Qt 6 : QEventPoint)
+struct Finger
+{
+    enum State { Pressed, Moved, Released, Still } state;
+    QPointF pos;
+};
+
+QList<Finger> fingers(const QTouchEvent *e)
+{
+    QList<Finger> out;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    for (const QEventPoint &p : e->points()) {
+        const QEventPoint::State s = p.state();
+        out.append({s == QEventPoint::Pressed    ? Finger::Pressed
+                    : s == QEventPoint::Updated  ? Finger::Moved
+                    : s == QEventPoint::Released ? Finger::Released
+                                                 : Finger::Still,
+                    p.position()});
+    }
+#else
+    for (const QTouchEvent::TouchPoint &p : e->touchPoints()) {
+        const Qt::TouchPointState s = p.state();
+        out.append({s == Qt::TouchPointPressed    ? Finger::Pressed
+                    : s == Qt::TouchPointMoved    ? Finger::Moved
+                    : s == Qt::TouchPointReleased ? Finger::Released
+                                                  : Finger::Still,
+                    p.pos()});
+    }
+#endif
+    return out;
+}
+
+QPointF positionOf(const QMouseEvent *e)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    return e->position();
+#else
+    return e->localPos();
+#endif
+}
+
 QList<qreal> numbers(const QJsonValue &v, int count)
 {
     QList<qreal> out;
@@ -254,10 +295,11 @@ bool AppView::event(QEvent *e)
 
 void AppView::touch(QTouchEvent *e)
 {
+    const QList<Finger> all = fingers(e);
     QList<QPointF> down;
-    for (const QEventPoint &p : e->points())
-        if (p.state() != QEventPoint::Released)
-            down << p.position();
+    for (const Finger &f : all)
+        if (f.state != Finger::Released)
+            down << f.pos;
     if (e->type() == QEvent::TouchCancel)
         down.clear();
     if (!m_pinching && down.size() >= 2) { // un deuxième doigt : le geste d'un doigt est abandonné
@@ -289,20 +331,20 @@ void AppView::touch(QTouchEvent *e)
         update();
         return;
     }
-    if (e->points().isEmpty())
+    if (all.isEmpty())
         return;
-    const QEventPoint &p = e->points().first();
-    switch (p.state()) {
-    case QEventPoint::Pressed:
-        pressAt(p.position());
+    const Finger &f = all.first();
+    switch (f.state) {
+    case Finger::Pressed:
+        pressAt(f.pos);
         break;
-    case QEventPoint::Updated:
-        moveAt(p.position(), true);
+    case Finger::Moved:
+        moveAt(f.pos, true);
         break;
-    case QEventPoint::Released:
-        releaseAt(p.position());
+    case Finger::Released:
+        releaseAt(f.pos);
         break;
-    default:
+    case Finger::Still:
         break;
     }
 }
@@ -444,7 +486,7 @@ void AppView::mousePressEvent(QMouseEvent *e)
         return;
     }
     if (e->button() == Qt::LeftButton)
-        pressAt(e->position());
+        pressAt(positionOf(e));
 }
 
 void AppView::pressAt(const QPointF &pos)
@@ -466,7 +508,7 @@ void AppView::pressAt(const QPointF &pos)
 
 void AppView::mouseReleaseEvent(QMouseEvent *e)
 {
-    releaseAt(e->position());
+    releaseAt(positionOf(e));
 }
 
 void AppView::releaseAt(const QPointF &pos)
@@ -499,7 +541,7 @@ void AppView::leaveEvent(QEvent *)
 
 void AppView::mouseMoveEvent(QMouseEvent *e)
 {
-    moveAt(e->position(), e->buttons() & Qt::LeftButton);
+    moveAt(positionOf(e), e->buttons() & Qt::LeftButton);
 }
 
 void AppView::moveAt(const QPointF &pos, bool pressed)

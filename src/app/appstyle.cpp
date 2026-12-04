@@ -167,7 +167,8 @@ QIcon AppStyle::backIcon()
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(QPen(QColor("#444746"), 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.drawLine(QPointF(11, 24), QPointF(37, 24));
-    p.drawPolyline(QPolygonF{QPointF(22, 13), QPointF(11, 24), QPointF(22, 35)});
+    const QPointF head[] = {QPointF(22, 13), QPointF(11, 24), QPointF(22, 35)};
+    p.drawPolyline(head, 3);
     return QIcon(pm);
 }
 

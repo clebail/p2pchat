@@ -2,7 +2,8 @@
 
 > Peer-to-peer group messaging, with no server to host and nothing to configure.
 
-A small group messenger written in Qt 6 / C++ for Linux, macOS and Windows:
+A small group messenger written in Qt 6 / C++ for Linux, macOS and Windows, with an Android version for phones
+([android/README.md](android/README.md)):
 - **no server to host**;
 - **no router setup**: it works behind any home router, on 4G, behind CGNAT, and so on;
 - outgoing connections to **ports 443/80** only;
@@ -205,7 +206,7 @@ A game you play whenever you want, as often as you want, from the 🧩 button: r
 - **Playing**: click to reveal a cell (empty areas open by themselves), right click to put or remove a flag, click a
   number surrounded by as many flags to reveal its other neighbours; or the arrow keys, Enter and F. A game in
   progress is kept on this device when the window closes (one per level); the chrono starts at the first click and
-  keeps running.
+  keeps running. On a phone, a long press puts or removes a flag.
 - **Results**: every finished game, won or lost, is published to the conversation; the wins are announced (“💣 Alice
   cleared a beginner grid in 42 s”, with a record of the conversation pointed out). *Rankings*: per level, each
   player's best time, wins and games played. Every member checks a result by replaying it on the same grid (the
@@ -222,7 +223,8 @@ pulling.
   your best score.
 - **Playing**: arrow keys for one step (pushing the box in front if it can move), a click on a cell to walk there by
   the shortest path (step by step, as if you had used the arrows; another key or click stops the walk), a click on a
-  neighbouring box to push it; *Undo* (or Backspace) as often as you like, *Restart*.
+  neighbouring box to push it; *Undo* (or Backspace) as often as you like, *Restart*. On a phone, swipe up, down,
+  left or right for one step (or one push), and pinch with two fingers to zoom on the board.
   A level in progress is kept on this device; the chrono starts at the first step and keeps running.
 - **Results**: a solved level is published and announced (“📦 Alice solved Cocoban level 3 in 97 pushes and 230
   moves”, with a record of the conversation pointed out). *Ranking* per level: fewest pushes, then fewest moves,
@@ -285,7 +287,8 @@ when it's your move or a challenge is waiting for your answer).
   “do not disturb” (for all conversations) for 1 hour or until 8 a.m. tomorrow. The unread count stays up to
   date.
 - **Native notifications** with the application icon when a message arrives and the window is not in front.
-  Clicking the notification reopens the window.
+  Clicking the notification reopens the window. On Android, see [Android](#android) for messages received while the
+  application is in the background.
 - **New messages**: when you come back to the window, a red separator marks the first message received while you
   were away, and the list scrolls there. If you have scrolled up, a “↓” button at the bottom right shows how
   many messages arrived since and takes you back down.
@@ -380,6 +383,22 @@ There are no prebuilt packages yet: build it from source as explained in
 [DEVELOPMENT.md](DEVELOPMENT.md#building). On macOS, the application is not signed: on first launch,
 right-click → **Open**.
 
+### Android
+
+An APK to install by hand (no Play Store), for arm64 phones running Android 9 or later, with Tor built in: nothing
+else to install. Building it (Tor and its dependencies compiled from their signed sources, then the APK) and
+installing it are explained in [android/README.md](android/README.md).
+
+On a phone, the window shows one page at a time (the conversation list, then a conversation), and games and apps
+open full screen: a long press acts as a right click, two fingers zoom and move the board. Messages arrive at once
+while the application is on screen. In the background, Android cuts its network: every 15 minutes, a check gives
+it back for 2 minutes, so pending messages arrive (and are notified) and yours leave. This only works while the
+application keeps running: set its battery usage to *Unrestricted* (Settings › Apps › P2P Chat › Battery), and do
+not swipe it away from the recent apps; if Android closes it anyway, a “Messages not checked” notification invites
+you to reopen it. The shared console is not available on Android.
+
+To try the phone layout on a computer: `P2P_PHONE=1 ./p2pchat`.
+
 ---
 
 ## 🔒 Security
@@ -443,9 +462,10 @@ conversation and in the members' status).
   avatars, other members' keys and certificates), drafts, the personal dictionary and the key of your onion service. An existing history or configuration is encrypted on the first
   launch with a keychain, and existing files in the background. Without a keychain (for example a minimal Linux
   desktop), everything stays unencrypted, and P2P Chat says so once; it is encrypted as soon as a keychain is
-  available. To open a file, P2P Chat hands an unencrypted copy to the application that opens it; these copies are
-  deleted when P2P Chat starts and quits (on Linux, they live in memory, in `/run/user`; never in a shared temporary
-  folder).
+  available. On Android there is no keychain yet: everything stays unencrypted, in the application's private
+  folder, which other applications cannot read. To open a file, P2P Chat hands an unencrypted copy to the
+  application that opens it; these copies are deleted when P2P Chat starts and quits (on Linux, they live in
+  memory, in `/run/user`; never in a shared temporary folder).
 - **Sensitive files**: the configuration (from its creation) and the history are readable by the user only. The local server only
   listens on `127.0.0.1`.
 
@@ -470,7 +490,7 @@ conversation and in the members' status).
 ## 📁 Where your data lives
 
 The configuration (`p2pchat.ini`) is in `~/.config/p2pchat/` (Linux), `~/Library/Preferences/p2pchat/` (macOS)
-or `%APPDATA%\p2pchat\` (Windows). It also holds the key of your onion service, so your onion address: Tor
-receives it at startup and never writes it to disk. Conversations are in the application's data folder
-(`~/.local/share/p2pchat/p2pchat/`, `~/Library/Application Support/p2pchat/p2pchat/`…): one
+or `%APPDATA%\p2pchat\` (Windows); on Android, everything is in the application's private folder. It also holds
+the key of your onion service, so your onion address: Tor receives it at startup and never writes it to disk.
+Conversations are in the application's data folder (`~/.local/share/p2pchat/p2pchat/`, `~/Library/Application Support/p2pchat/p2pchat/`…): one
 `conversations/<id>/` subfolder per conversation, with its history and files; `tor/` only holds Tor's cache.

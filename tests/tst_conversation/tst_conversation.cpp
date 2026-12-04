@@ -2209,7 +2209,7 @@ private slots:
         QCOMPARE(clicked.size(), 1); // l'appui long n'est pas aussi un clic
 
         QTest::mousePress(&view, Qt::LeftButton, {}, QPoint(100, 100));
-        QMouseEvent move(QEvent::MouseMove, QPointF(300, 100), view.mapToGlobal(QPointF(300, 100)), Qt::NoButton,
+        QMouseEvent move(QEvent::MouseMove, QPoint(300, 100), view.mapToGlobal(QPoint(300, 100)), Qt::NoButton,
                          Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(&view, &move);
         QCOMPARE(clicked.size(), 2); // le départ du trait…
@@ -2234,37 +2234,37 @@ private slots:
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));
         QSignalSpy clicked(&view, &AppView::itemClicked), flagged(&view, &AppView::itemFlagged);
-        QPointingDevice *finger = QTest::createTouchDevice();
+        auto *finger = QTest::createTouchDevice(); // QPointingDevice (Qt 6), QTouchDevice (Qt 5)
 
         // Un doigt : un clic
-        QTest::touchEvent(&view, finger).press(0, QPoint(300, 100));
-        QTest::touchEvent(&view, finger).release(0, QPoint(300, 100));
+        QTest::touchEvent(&view, finger).press(0, QPoint(300, 100), &view);
+        QTest::touchEvent(&view, finger).release(0, QPoint(300, 100), &view);
         QCOMPARE(clicked.size(), 1);
         QCOMPARE(clicked[0][0].toString(), QString("right"));
 
         // Deux doigts autour de (100, 100), écartés du double
-        QTest::touchEvent(&view, finger).press(0, QPoint(80, 100)).press(1, QPoint(120, 100));
-        QTest::touchEvent(&view, finger).move(0, QPoint(80, 100)).move(1, QPoint(120, 100));
-        QTest::touchEvent(&view, finger).move(0, QPoint(60, 100)).move(1, QPoint(140, 100));
+        QTest::touchEvent(&view, finger).press(0, QPoint(80, 100), &view).press(1, QPoint(120, 100), &view);
+        QTest::touchEvent(&view, finger).move(0, QPoint(80, 100), &view).move(1, QPoint(120, 100), &view);
+        QTest::touchEvent(&view, finger).move(0, QPoint(60, 100), &view).move(1, QPoint(140, 100), &view);
         QCOMPARE(view.zoom(), 2.0);
         QCOMPARE(view.itemCenter("left"), QPointF(100, 100)); // le point pincé ne bouge pas
         QTest::qWait(AppView::LongPressMs + 100);
-        QTest::touchEvent(&view, finger).release(0, QPoint(60, 100)).release(1, QPoint(140, 100));
+        QTest::touchEvent(&view, finger).release(0, QPoint(60, 100), &view).release(1, QPoint(140, 100), &view);
         QCOMPARE(clicked.size(), 1); // ni clic ni drapeau
         QCOMPARE(flagged.size(), 0);
 
         // Zoomé, un doigt joue toujours : (300, 100) tombe désormais sur la case de droite, agrandie
         QCOMPARE(view.itemCenter("right"), QPointF(500, 100));
-        QTest::touchEvent(&view, finger).press(0, QPoint(390, 100));
-        QTest::touchEvent(&view, finger).release(0, QPoint(390, 100));
+        QTest::touchEvent(&view, finger).press(0, QPoint(390, 100), &view);
+        QTest::touchEvent(&view, finger).release(0, QPoint(390, 100), &view);
         QCOMPARE(clicked.size(), 2);
         QCOMPARE(clicked[1][0].toString(), QString("right"));
 
         // Pas de bord vide : déplacée vers la droite, la scène s'arrête à son bord gauche
-        QTest::touchEvent(&view, finger).press(0, QPoint(100, 50)).press(1, QPoint(100, 150));
-        QTest::touchEvent(&view, finger).move(0, QPoint(100, 50)).move(1, QPoint(100, 150));
-        QTest::touchEvent(&view, finger).move(0, QPoint(390, 50)).move(1, QPoint(390, 150));
-        QTest::touchEvent(&view, finger).release(0, QPoint(390, 50)).release(1, QPoint(390, 150));
+        QTest::touchEvent(&view, finger).press(0, QPoint(100, 50), &view).press(1, QPoint(100, 150), &view);
+        QTest::touchEvent(&view, finger).move(0, QPoint(100, 50), &view).move(1, QPoint(100, 150), &view);
+        QTest::touchEvent(&view, finger).move(0, QPoint(390, 50), &view).move(1, QPoint(390, 150), &view);
+        QTest::touchEvent(&view, finger).release(0, QPoint(390, 50), &view).release(1, QPoint(390, 150), &view);
         QCOMPARE(view.itemCenter("left"), QPointF(200, 100));
 
         // Autre niveau (autre taille) : vue d'ensemble
