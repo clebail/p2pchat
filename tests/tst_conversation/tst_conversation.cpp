@@ -75,8 +75,9 @@ private:
     };
     std::unique_ptr<QTemporaryDir> m_dir;
     std::map<char, Person> m_people;
-    // L'horloge des jeux (cf. Conversation::setClock) : midi UTC du jour, puis le temps qui passe. Aucun test ne passe
-    // minuit sans le vouloir ; passToNextDay en passe un
+    // L'horloge des jeux (cf. Conversation::setClock) : midi UTC du jour, ou maintenant s'il est plus tard (un résultat
+    // daté d'avant l'arrivée d'un membre ne lui parvient pas, cf. History::cutoffFor), puis le temps qui passe. Aucun
+    // test ne passe minuit sans le vouloir (sauf lancé dans la dernière minute du jour UTC) ; passToNextDay en passe un
     qint64 m_clockBase = 0, m_clockShift = 0;
     QElapsedTimer m_clockRun;
 
@@ -192,7 +193,8 @@ private:
 private slots:
     void init()
     {
-        m_clockBase = QDateTime(QDateTime::currentDateTimeUtc().date(), QTime(12, 0), Qt::UTC).toMSecsSinceEpoch();
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        m_clockBase = qMax(QDateTime(now.date(), QTime(12, 0), Qt::UTC).toMSecsSinceEpoch(), now.toMSecsSinceEpoch());
         m_clockShift = 0;
         m_clockRun.start();
         m_dir = std::make_unique<QTemporaryDir>();
