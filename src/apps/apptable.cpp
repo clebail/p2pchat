@@ -41,14 +41,19 @@ QString Table::playerOf(const QString &onion) const
 
 const QList<Event> &Table::events() const
 {
-    // Le compteur du nœud change avec les enregistrements de tous les jeux : celui-ci est refait un peu trop
-    // souvent, jamais trop peu (historique effacé compris)
-    if (m_builtFor != m_node.gamesRevision() || m_builtForPlayers != m_players) {
-        m_builtFor = m_node.gamesRevision();
+    // Refaite quand les enregistrements de ce jeu changent (historique effacé compris) ou les postes liés ; s'il n'y a
+    // que des nouveaux à la suite, seulement ceux-là (un rattrapage de N enregistrements ne coûte pas N²)
+    if (m_builtFor != m_node.gamesRevision(m_game) || m_builtForPlayers != m_players) {
+        const QList<QJsonObject> records = m_node.gameRecords(m_game);
+        const qsizetype known = m_events.size();
+        const bool follows = m_builtForPlayers == m_players && records.size() >= known
+                             && (known == 0 || Protocol::Message::id(records[known - 1]) == m_events.constLast().id);
+        if (!follows)
+            m_events.clear();
+        for (qsizetype i = m_events.size(); i < records.size(); ++i)
+            m_events << eventOf(records[i]);
+        m_builtFor = m_node.gamesRevision(m_game);
         m_builtForPlayers = m_players;
-        m_events.clear();
-        for (const QJsonObject &r : m_node.gameRecords(m_game))
-            m_events << eventOf(r);
         ++m_revision;
     }
     return m_events;

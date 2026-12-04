@@ -69,6 +69,7 @@ private:
     QJsonObject baseContext() const; // sans manche neuve (rebuild, announce)
     bool own(Apps::Event *event) const; // de cette version (empreinte retirée du contenu) ?
     void announcePending();
+    void notifyChanged(); // changed, une fois pour tout ce qui arrive d'ici au prochain tour de la boucle
 
     Apps::Table &m_table;
     Apps::Package m_package;
@@ -81,4 +82,5 @@ private:
     QString m_tag; // vide : jeu intégré
     QList<QJsonObject> m_pending; // événements à annoncer (regroupés : au chargement, un seul rebuild)
     QSet<QString> m_announced;
+    bool m_changeQueued = false;
 };

@@ -332,7 +332,9 @@ void GroupNode::clearHistory()
     m_reactions.clear();
     m_edits.clear();
     m_games.clear();
-    ++m_gamesRevision;
+    m_gamesByGame.clear();
+    m_gameRevisions.clear();
+    m_gamesClearedAt = ++m_gamesRevision;
     m_files->clear(); // fichiers reçus et envoyés : effacés avec la conversation
     m_fileInfos.clear();
     m_downloads.clear();
@@ -1102,11 +1104,12 @@ QJsonObject GroupNode::sendGameRecord(const QString &game, const QString &round,
 
 QList<QJsonObject> GroupNode::gameRecords(const QString &game) const
 {
-    QList<QJsonObject> out;
-    for (const QJsonObject &r : m_games)
-        if (Apps::game(r) == game)
-            out << r;
-    return out;
+    return m_gamesByGame.value(game);
+}
+
+quint64 GroupNode::gamesRevision(const QString &game) const
+{
+    return qMax(m_gameRevisions.value(game), m_gamesClearedAt);
 }
 
 QString GroupNode::playerOf(const QString &onion) const
@@ -1142,7 +1145,8 @@ bool GroupNode::acceptGameRecord(const QJsonObject &r, bool mine, bool save)
     m_store.insert(id, History::stored(r, mine)); // synchronisé comme les messages
     m_seenIds.insert(id);
     m_games << History::stored(r, mine);
-    ++m_gamesRevision;
+    m_gamesByGame[Apps::game(r)] << m_games.constLast();
+    m_gameRevisions.insert(Apps::game(r), ++m_gamesRevision);
     if (mine)
         m_ownAuthors.insert(r.value("a").toString());
     if (save)

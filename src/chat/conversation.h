@@ -187,6 +187,7 @@ private:
         std::shared_ptr<Apps::Stop> stop; // le sien
         QList<Apps::Event> announce;  // résultats à annoncer dans la conversation (données pas encore prêtes)
         QSet<QString> announced;       // déjà annoncés
+        bool queued = false;           // événements arrivés, traités au prochain tour de la boucle
     };
     std::map<QString, DailyGame> m_daily; // jeu -> état
     void stopDaily(DailyGame &d); // calcul en cours interrompu, attendu (il lit les règles) ; son résultat est perdu

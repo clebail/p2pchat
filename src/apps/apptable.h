@@ -13,8 +13,9 @@ namespace Apps {
 // La table d'un jeu dans une conversation (cf. APP_PLATFORM.md, « Three layers ») : ce que le jeu voit de ses
 // enregistrements, et tout ce qu'il ne doit pas refaire lui-même.
 //   - événements : ses enregistrements authentiques (cf. gamerecord.h), l'auteur ramené à son joueur ; la liste est
-//     refaite une fois par changement (nouvel enregistrement, historique effacé, postes liés ou déliés), pas à
-//     chaque lecture, et revision() change avec elle (pour les caches construits dessus) ;
+//     tenue à jour une fois par changement de ce jeu (nouveaux enregistrements : ajoutés à la suite ; historique
+//     effacé, postes liés ou déliés : refaite), pas à chaque lecture, et revision() change avec elle (pour les caches
+//     construits dessus) ;
 //   - manches : un identifiant lié à ce poste (cf. Apps::roundId) ;
 //   - publication : un enregistrement signé, relayé, synchronisé ; false sans réseau ;
 //   - état local : des valeurs gardées sur ce poste d'un lancement à l'autre (jamais publiées).

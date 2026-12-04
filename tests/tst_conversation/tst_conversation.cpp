@@ -1000,6 +1000,66 @@ private:
 
 private slots:
 
+    // La table d'un jeu ne change pas avec les enregistrements d'un autre ; elle suit les siens, l'historique effacé
+    // compris
+    void tablesFollowOnlyTheirGame()
+    {
+        pair();
+        Person &a = person('a');
+        Apps::Table x(a.conv->node(), a.conv->store(), "jeu-x"), y(a.conv->node(), a.conv->store(), "jeu-y");
+        QVERIFY(x.events().isEmpty() && y.events().isEmpty());
+        const quint64 before = y.revision();
+        for (int i = 0; i < 3; ++i) {
+            QVERIFY(x.publish("r", "coup", QString::number(i)));
+            QCOMPARE(x.events().size(), i + 1); // lue entre deux : prolongée
+        }
+        QCOMPARE(y.revision(), before);
+        QCOMPARE(x.events().last().payload, QString("2"));
+        QCOMPARE(x.events().first().player, x.me());
+        a.conv->node().clearHistory();
+        QVERIFY(x.events().isEmpty());
+        QVERIFY(x.publish("r", "coup", "après"));
+        QCOMPARE(x.events().size(), 1);
+        QCOMPARE(x.events().first().payload, QString("après"));
+    }
+
+    // Des enregistrements arrivés d'un coup (chargement, rattrapage) : un seul changed par app, un seul dailyChanged
+    // par jeu du jour, au tour suivant de la boucle
+    void burstsAreNotifiedOnce()
+    {
+        pair();
+        Person &a = person('a');
+        QMap<QString, QByteArray> files = Apps::Package::filesOf(":/apps/mines");
+        QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+        m.insert("id", "mines-plus");
+        files.insert("manifest.json", QJsonDocument(m).toJson());
+        a.conv->setInstalledApps({*Apps::Package::fromArchive(Apps::Package::pack(files, a.conv->store().personSeed()))});
+        PackageApp *host = a.conv->packageApp("mines-plus");
+        QVERIFY(host);
+        QTRY_VERIFY(a.conv->daily(LettroGame));
+        QTest::qWait(50);
+        QSignalSpy changed(host, &PackageHost::changed);
+        QSignalSpy daily(a.conv.get(), &Conversation::dailyChanged);
+        Apps::Table table(a.conv->node(), a.conv->store(), "mines-plus");
+        for (int i = 0; i < 20; ++i)
+            QVERIFY(table.publish("r" + QString::number(i), "result", "0000000000000000:autre version"));
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QString word = dayData(*a.conv, LettroGame, today).value("word").toString();
+        for (int i = 0; i < 20; ++i)
+            QVERIFY(a.conv->submitDaily(LettroGame, lettroPayload({word}, 20000 + i)));
+        QCOMPARE(changed.count(), 0);
+        QTRY_COMPARE(changed.count(), 1);
+        QTRY_VERIFY(hasSystemLine(*a.conv, "Vous avez trouvé le Lettro du jour en 1 essai"));
+        QTest::qWait(50);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(host->otherVersions(), 20);
+        int lettro = 0;
+        for (const QList<QVariant> &args : daily)
+            lettro += args.value(0).toString() == LettroGame;
+        QCOMPARE(lettro, 1);
+        QCOMPARE(a.conv->daily(LettroGame)->results(today, a.conv->dailyPlayerOf()).size(), 1); // le meilleur
+    }
+
     // Partie finie, mais result en erreur ou qui ne compte pas : rien n'est publié, la partie reste en cours (sans
     // l'essai qui l'a finie) ; elle n'est pas perdue pour la journée
     void dailyResultInErrorIsNotPublished()

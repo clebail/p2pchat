@@ -126,7 +126,8 @@ public:
                                qint64 timestampMs = 0);
     QList<QJsonObject> gameRecords(const QString &game) const; // authentiques, dans l'ordre d'arrivée
     const QList<QJsonObject> &gameRecords() const { return m_games; } // de tous les jeux
-    quint64 gamesRevision() const { return m_gamesRevision; }  // change avec gameRecords (cache des jeux)
+    // Change avec gameRecords(game) (cache des jeux) : un enregistrement d'un autre jeu n'y touche pas
+    quint64 gamesRevision(const QString &game) const;
     // Un joueur est une personne (postes liés, cf. person.h) : sa clé de personne, sinon l'adresse du poste
     QString playerOf(const QString &onion) const;
     QString ownPlayer() const; // nous, même avant que le réseau soit prêt (adresse du poste pas encore connue)
@@ -364,7 +365,10 @@ private:
     Reactions::State m_reactions;
     Edits::State m_edits;
     QList<QJsonObject> m_games; // enregistrements de jeu, dans l'ordre d'arrivée
-    quint64 m_gamesRevision = 0;
+    QHash<QString, QList<QJsonObject>> m_gamesByGame; // les mêmes, par jeu
+    quint64 m_gamesRevision = 0;              // compteur commun, jamais en arrière
+    quint64 m_gamesClearedAt = 0;             // sa valeur à l'effacement de l'historique
+    QHash<QString, quint64> m_gameRevisions;  // jeu -> sa valeur au dernier enregistrement de ce jeu
     QSet<QString> m_ownAuthors; // adresses de ce poste dans nos enregistrements (connues avant le réseau)
     QHash<QString, qint64> m_typing;              // onion -> fin de l'indication « écrit… »
     qint64 m_lastTypingSent = 0;

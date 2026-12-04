@@ -1,9 +1,11 @@
 #pragma once
 #include <QByteArray>
+#include <QHash>
 #include <QJsonObject>
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QVariant>
 
 class QSettings;
 
@@ -205,4 +207,16 @@ private:
 
     QSettings &m_settings;
     QString m_conversation, m_prefix;
+    // personKey et personOf déchiffrent (et dérivent une clé) : demandés pour chaque enregistrement de jeu rejoué,
+    // ils sont gardés tant que les valeurs enregistrées sont les mêmes (écrites ici, ou par un autre GroupStore sur
+    // les mêmes réglages : les certificats sont communs à toutes les conversations)
+    struct Cached
+    {
+        bool valid = false;
+        const void *vault = nullptr; // coffre qui a déchiffré (cf. Vault::current)
+        QVariant stored, other;      // valeurs telles qu'enregistrées (chiffrées)
+        QByteArray person;
+    };
+    mutable Cached m_personKey;
+    mutable QHash<QString, Cached> m_personOf; // adresse -> personne
 };

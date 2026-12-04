@@ -149,6 +149,31 @@ private slots:
         QVERIFY(!m_store->isVerified(onion('a')));
     }
 
+    // Personnes gardées en mémoire (chaque enregistrement de jeu rejoué les demande) : à jour dès que les valeurs
+    // enregistrées changent, y compris par un autre GroupStore sur les mêmes réglages (une autre conversation)
+    void personsFollowOtherStores()
+    {
+        m_store->ensureIdentity();
+        GroupStore other(*m_settings, "autre");
+        const QByteArray alice = Ed25519::generateSeed(), deviceA = Ed25519::generateSeed();
+        QVERIFY(m_store->personOf(onion('a')).isEmpty());
+        QVERIFY(m_store->personOf(onion('a')).isEmpty()); // gardé, toujours vide
+        other.setCertificate(onion('a'), Person::createCertificate(alice, deviceA, onion('a'), 1));
+        QCOMPARE(m_store->personOf(onion('a')), Ed25519::publicKey(alice));
+        QCOMPARE(m_store->personOf(onion('a')), Ed25519::publicKey(alice));
+        other.setRevocation(onion('a'), Person::createRevocation(alice, onion('a'), 5));
+        QVERIFY(m_store->personOf(onion('a')).isEmpty());
+        QVERIFY(m_store->personOf("pas une adresse").isEmpty());
+
+        const QByteArray mine = m_store->personKey();
+        QCOMPARE(mine, Ed25519::publicKey(m_store->personSeed()));
+        const QByteArray linked = Ed25519::generateSeed();
+        other.setPersonSeed(linked, 1234); // lié depuis une autre conversation
+        QCOMPARE(m_store->personKey(), Ed25519::publicKey(linked));
+        other.dropPerson();
+        QVERIFY(m_store->personKey().isEmpty());
+    }
+
     // Poste délié : plus de personne (pour nous, et pour qui le connaît) ; une révocation d'une autre personne
     // ne compte pas
     void unlinkedDevices()

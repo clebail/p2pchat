@@ -32,14 +32,25 @@ PackageApp::PackageApp(Apps::Table &table, Apps::Package package, Hooks hooks, Q
     connect(&table, &Apps::Table::eventAdded, this, [this](Apps::Event e) {
         if (!own(&e)) {
             m_valid = false; // le compte des autres versions change
-            emit changed();
+            notifyChanged();
             return;
         }
         if (m_pending.isEmpty())
             QTimer::singleShot(0, this, &PackageApp::announcePending);
         m_pending << eventJson(e);
     });
-    connect(&table, &Apps::Table::playersChanged, this, &PackageHost::changed);
+    connect(&table, &Apps::Table::playersChanged, this, &PackageApp::notifyChanged);
+}
+
+void PackageApp::notifyChanged()
+{
+    // Un rattrapage apporte des centaines d'enregistrements : chaque changed coûte un rebuild à chaque fenêtre
+    if (std::exchange(m_changeQueued, true))
+        return;
+    QTimer::singleShot(0, this, [this] {
+        m_changeQueued = false;
+        emit changed();
+    });
 }
 
 PackageApp::~PackageApp() = default;
@@ -190,5 +201,5 @@ void PackageApp::announcePending()
             }
         }
     }
-    emit changed();
+    notifyChanged();
 }

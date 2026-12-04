@@ -313,8 +313,12 @@ QByteArray GroupStore::personSeed() const
 
 QByteArray GroupStore::personKey() const
 {
-    const QByteArray seed = personSeed();
-    return seed.size() == 32 ? Ed25519::publicKey(seed) : QByteArray();
+    const QVariant stored = m_settings.value("identity/person");
+    if (!m_personKey.valid || m_personKey.vault != Vault::current() || m_personKey.stored != stored) {
+        const QByteArray seed = personSeed();
+        m_personKey = {true, Vault::current(), stored, {}, seed.size() == 32 ? Ed25519::publicKey(seed) : QByteArray()};
+    }
+    return m_personKey.person;
 }
 
 qint64 GroupStore::personSince() const
@@ -366,7 +370,19 @@ void GroupStore::setCertificate(const QString &onion, const QJsonObject &certifi
 
 QByteArray GroupStore::personOf(const QString &onion) const
 {
-    return isUnlinked(onion) ? QByteArray() : Person::personKey(certificate(onion));
+    if (!isValidOnion(onion))
+        return {};
+    const QVariant certificate = m_settings.value(onionKey("devices", onion)),
+                   revocation = m_settings.value(onionKey("unlinked", onion));
+    const auto it = m_personOf.constFind(onion);
+    if (it != m_personOf.cend() && it->vault == Vault::current() && it->stored == certificate
+        && it->other == revocation)
+        return it->person;
+    if (m_personOf.size() > 10000) // adresses vues : bornées
+        m_personOf.clear();
+    const QByteArray person = isUnlinked(onion) ? QByteArray() : Person::personKey(this->certificate(onion));
+    m_personOf.insert(onion, {true, Vault::current(), certificate, revocation, person});
+    return person;
 }
 
 QStringList GroupStore::myDevices() const

@@ -679,11 +679,21 @@ void Conversation::onDailyEvent(const QString &game, Apps::Event event)
     // jour est de ceux qu'on garde (la série)
     const QDate day = QDate::fromString(event.round, Qt::ISODate);
     const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
-    if (day.isValid() && day <= today && day >= today.addDays(-Daily::StreakDays)) {
-        m_daily[game].announce << event;
-        prepareDaily(game);
-    }
-    emit dailyChanged(game);
+    DailyGame &d = m_daily[game];
+    if (day.isValid() && day <= today && day >= today.addDays(-Daily::StreakDays))
+        d.announce << event;
+    // Un chargement ou un rattrapage en apporte des centaines : annonces et fenêtres une fois pour tous (chaque
+    // passage classe tous les résultats du jour)
+    if (std::exchange(d.queued, true))
+        return;
+    QTimer::singleShot(0, this, [this, game] {
+        const auto it = m_daily.find(game);
+        if (it == m_daily.end() || !std::exchange(it->second.queued, false))
+            return; // jeu retiré entre-temps
+        if (!it->second.announce.isEmpty())
+            prepareDaily(game);
+        emit dailyChanged(game);
+    });
 }
 
 bool Conversation::dailyReady(const QString &game)
@@ -757,6 +767,7 @@ void Conversation::announceDaily(const QString &game)
     if (!board || d.announce.isEmpty())
         return;
     const QList<Apps::Event> pending = std::exchange(d.announce, {});
+    QHash<QDate, QHash<QString, Daily::Result>> ranked; // résultats retenus de chaque jour, par identifiant (une fois)
     for (const Apps::Event &event : pending) {
         const QDate day = QDate::fromString(event.round, Qt::ISODate);
         const QString &id = event.id;
@@ -766,14 +777,20 @@ void Conversation::announceDaily(const QString &game)
             d.announce << event; // données pas encore calculées : au prochain passage
             continue;
         }
-        for (const Daily::Result &r : board->results(day, dailyPlayerOf())) {
-            if (r.id != id)
-                continue; // pas valable, ou moins bon qu'un autre résultat de la même personne
-            d.announced.insert(id);
-            const QString text = dailyAnnouncement(game, r);
-            if (!text.isEmpty())
-                m_view->addSystem(text, QDateTime::fromMSecsSinceEpoch(r.ts));
+        auto results = ranked.constFind(day);
+        if (results == ranked.cend()) {
+            QHash<QString, Daily::Result> byId;
+            for (const Daily::Result &r : board->results(day, dailyPlayerOf()))
+                byId.insert(r.id, r);
+            results = ranked.insert(day, byId);
         }
+        const auto r = results->constFind(id);
+        if (r == results->cend())
+            continue; // pas valable, ou moins bon qu'un autre résultat de la même personne
+        d.announced.insert(id);
+        const QString text = dailyAnnouncement(game, *r);
+        if (!text.isEmpty())
+            m_view->addSystem(text, QDateTime::fromMSecsSinceEpoch(r->ts));
     }
 }
 
