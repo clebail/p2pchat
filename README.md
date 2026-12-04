@@ -70,10 +70,12 @@ place in the timeline.
   “Share the last 30 days of history with the invited person” in the invitation window (handy for adding one of
   your own devices). The permission applies to people who join within 7 days.
 - *Clear conversation* is purely local: this computer's history is erased and will not be downloaded again.
+  Others keep theirs, and you cannot erase a message on their side.
 - App records (games, polls…) have an inventory of their own, with its own limits: a long go match or a busy
   tournament never pushes messages out of the exchange, nor the other way round (protocol 20; with an older
   version, a single inventory as before).
-  Others keep theirs, and you cannot erase a message on their side.
+- In an inventory, each author takes their turn: a member who floods records, or dates them ahead, only pushes
+  their own out of it. Inventories received more often than every few minutes on the same connection are ignored.
 - Recovered messages trigger a single notification (“n messages received while you were away”).
 
 ### Presence and reconnection

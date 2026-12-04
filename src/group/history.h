@@ -52,7 +52,7 @@ qint64 cutoffFor(qint64 syncCutoff, qint64 firstSeen);
 
 // Partie de l'historique couverte par un inventaire ; nullptr : tout
 using Part = bool (*)(const QJsonObject &msg);
-// Identifiants des messages récents de cette partie, du plus récent au plus ancien
+// Identifiants des messages récents de cette partie : chaque auteur à son tour, du plus récent au plus ancien
 QJsonArray inventory(const Store &store, qint64 cutoff, int max = MaxInventory, Part part = nullptr);
 // Messages de cette partie que l'autre n'a pas, d'après son inventaire
 QList<QJsonObject> missing(const Store &store, const QJsonArray &theirIds, Part part = nullptr);

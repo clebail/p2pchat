@@ -117,20 +117,37 @@ qint64 History::cutoffFor(qint64 syncCutoff, qint64 firstSeen)
 
 QJsonArray History::inventory(const Store &store, qint64 cutoff, int max, Part part)
 {
-    QList<QPair<qint64, QString>> recent;
+    // La date est celle que l'auteur déclare (jusqu'à un jour d'avance, cf. Protocol::Message::wellFormed) : triés
+    // par date seulement, quelques milliers d'enregistrements datés du lendemain repousseraient tous les autres hors
+    // de l'inventaire, et chacun nous les renverrait à chaque fois. Les auteurs ont donc chacun leur tour (le plus
+    // récent de chacun, puis le suivant…) : qui inonde ou date dans le futur ne repousse que les siens.
+    QHash<QString, QList<QPair<qint64, QString>>> byAuthor;
     for (auto it = store.cbegin(); it != store.cend(); ++it) {
         const qint64 ts = timestamp(it.value());
         if (ts >= cutoff && (!part || part(it.value())))
-            recent.append({ts, it.key()});
+            byAuthor[it.value().value(QLatin1String("a")).toString()].append({ts, it.key()});
     }
-    std::sort(recent.begin(), recent.end(), std::greater<>());
+    QList<QList<QPair<qint64, QString>>> authors;
+    for (auto &list : byAuthor) {
+        std::sort(list.begin(), list.end(), std::greater<>());
+        authors.append(std::move(list));
+    }
     QJsonArray ids;
     qsizetype bytes = 0; // la trame doit rester sous sa taille maximale (256 Ko)
-    for (int i = 0; i < qMin(int(recent.size()), max); ++i) {
-        bytes += recent[i].second.size() + 3;
-        if (bytes > MaxInventoryBytes)
+    for (int round = 0; ids.size() < max; ++round) {
+        QList<QPair<qint64, QString>> picked; // le round-ième de chaque auteur, du plus récent au plus ancien
+        for (const auto &list : std::as_const(authors))
+            if (round < list.size())
+                picked.append(list[round]);
+        if (picked.isEmpty())
             break;
-        ids.append(recent[i].second);
+        std::sort(picked.begin(), picked.end(), std::greater<>());
+        for (const auto &[ts, id] : std::as_const(picked)) {
+            bytes += id.size() + 3;
+            if (ids.size() >= max || bytes > MaxInventoryBytes)
+                return ids;
+            ids.append(id);
+        }
     }
     return ids;
 }

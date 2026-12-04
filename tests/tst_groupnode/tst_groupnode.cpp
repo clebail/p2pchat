@@ -2206,6 +2206,55 @@ private slots:
         }
     }
 
+    // Un inventaire de chaque sorte par demi-intervalle et par connexion : les suivants sont ignorés (chacun coûte un
+    // parcours de l'historique) ; une autre sorte, ou une autre connexion, ont le leur
+    void inventoriesAreRateLimited()
+    {
+        mesh();
+        Peer &a = peer('a');
+        const QString message = Protocol::Message::id(a.node->sendMessage("un message"));
+        const QString record = Protocol::Message::id(a.node->sendGameRecord("haze", "2026-12-01", "result", "1;0"));
+        QVERIFY(!message.isEmpty() && !record.isEmpty());
+        const QString xOnion = QString(56, 'x') + ".onion";
+        auto *s = new QTcpSocket;
+        s->setProxy(QNetworkProxy::NoProxy);
+        s->connectToHost(QHostAddress::LocalHost, a.node->port());
+        PeerConnection x(s, true, a.store->secret(), "X", xOnion, Ed25519::generateSeed());
+        QStringList synced;
+        connect(&x, &PeerConnection::received, this, [&](const QJsonObject &o) {
+            if (o.value("t").toString() == "sync")
+                for (const QJsonValue &m : o.value("m").toArray())
+                    synced << Protocol::Message::id(m.toObject());
+        });
+        QTRY_VERIFY(x.isReady() && a.node->isConnected(xOnion));
+        x.send({{"t", "inv"}, {"ids", QJsonArray{message}}}); // X a tout : rien à envoyer
+        QTest::qWait(150);
+        QVERIFY(synced.isEmpty());
+        x.send({{"t", "inv"}, {"ids", QJsonArray()}}); // aussitôt après : ignoré
+        QTest::qWait(150);
+        QVERIFY(synced.isEmpty());
+        x.send({{"t", "inv-game"}, {"ids", QJsonArray()}}); // l'autre sorte : répondu
+        QTRY_COMPARE(synced, QStringList{record});
+    }
+
+    // Un enregistrement de jeu reçu en direct, antérieur à ce qu'on synchronise (historique vidé), est refusé, comme
+    // il le serait par « sync »
+    void liveGameRecordsRespectTheSyncCutoff()
+    {
+        mesh();
+        Peer &a = peer('a'), &b = peer('b'), &c = peer('c');
+        a.node->clearHistory();
+        const qint64 before = QDateTime::currentMSecsSinceEpoch() - 3600 * 1000;
+        const QString old = Protocol::Message::id(b.node->sendGameRecord("haze", "r1", "result", "1;0", before));
+        const QString fresh = Protocol::Message::id(b.node->sendGameRecord("haze", "r2", "result", "1;0"));
+        QVERIFY(!old.isEmpty() && !fresh.isEmpty());
+        QTRY_COMPARE(c.node->gameRecords("haze").size(), 2); // C n'a rien vidé
+        QTRY_COMPARE(a.node->gameRecords("haze").size(), 1);
+        QTest::qWait(150); // relais de C compris
+        QCOMPARE(a.node->gameRecords("haze").size(), 1);
+        QCOMPARE(Protocol::Message::id(a.node->gameRecords("haze").first()), fresh);
+    }
+
     void cannotSendWithoutNetworkOrGroup()
     {
         Peer &a = peer('a');

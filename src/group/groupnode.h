@@ -278,6 +278,7 @@ private:
     void appendToHistoryFile(const QJsonObject &record, bool mine);
     qint64 syncCutoff() const;
     void sendInventories(const QList<PeerConnection *> &peers) const; // cf. History::SplitVersion
+    bool takeInventory(PeerConnection *c, const QString &type); // false : il en a envoyé un il y a peu
     // Envoie ceux qu'il n'a pas reçus de nous récemment sur cette connexion (cf. m_sentAt)
     void sendBatches(PeerConnection *c, const QList<QJsonObject> &messages);
     void receiveSync(PeerConnection *from, const QJsonArray &messages);
@@ -403,6 +404,7 @@ private:
     // Connexion -> message -> date de son dernier envoi par synchronisation : un inventaire répété (il ne coûte que
     // quelques octets) ne fait pas renvoyer tout l'historique ; un message perdu repart à l'inventaire suivant
     QHash<PeerConnection *, QHash<QString, qint64>> m_sentAt;
+    QHash<PeerConnection *, QHash<QString, qint64>> m_inventoryAt; // connexion -> « inv »… -> reçu à
 
     QTimer m_retryTimer, m_syncTimer, m_presenceTimer, m_typingTimer, m_wakeTimer;
 };

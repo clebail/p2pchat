@@ -141,6 +141,27 @@ private slots:
         QVERIFY(History::inventory(store, 100).isEmpty());
     }
 
+    // Un membre qui inonde, en datant ses enregistrements du lendemain, ne repousse que les siens hors de l'inventaire :
+    // chaque auteur à son tour
+    void inventoryGivesEachAuthorItsTurn()
+    {
+        auto by = [](const QString &author, const QString &id, qint64 ts) {
+            QJsonObject m = msg(id, ts);
+            m["a"] = author;
+            return m;
+        };
+        QList<QJsonObject> all{by("alice", "a1", 10), by("alice", "a2", 20), by("bob", "b1", 15)};
+        for (int i = 0; i < 50; ++i)
+            all << by("mallory", "m" + QString::number(i), 1000 + i); // « demain »
+        const History::Store store = storeOf(all);
+        const QStringList ids = idsOf(History::inventory(store, 0, 6));
+        QCOMPARE(ids.size(), 6);
+        for (const QString &id : {"a1", "a2", "b1"})
+            QVERIFY2(ids.contains(id), qPrintable(ids.join(',')));
+        QCOMPARE(ids.mid(0, 3), QStringList({"m49", "a2", "b1"})); // le plus récent de chacun d'abord
+        QCOMPARE(idsOf(History::inventory(store, 0)).size(), 53);  // sans limite atteinte : tout
+    }
+
     // Un inventaire par partie de l'historique (cf. History::SplitVersion) : chacun ses limites, et ce qui manque à
     // l'autre se cherche dans la même partie
     void inventoryAndMissingByPart()

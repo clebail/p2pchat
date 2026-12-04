@@ -531,6 +531,7 @@ void GroupNode::onClosed(PeerConnection *c, const QString &reason)
     c->deleteLater();
     m_pending.removeOne(c);
     m_sentAt.remove(c);
+    m_inventoryAt.remove(c);
     const QString attemptKey = m_attempts.key(c);
     if (!attemptKey.isEmpty()) {
         m_attempts.remove(attemptKey);
@@ -715,6 +716,7 @@ void GroupNode::closeAll()
         d.inFlight.clear();
     m_chunkMs.clear();
     m_sentAt.clear();
+    m_inventoryAt.clear();
     for (const PeerConnection *c : all)
         if (c->isReady())
             emit peerLost(c->peerOnion());
@@ -789,6 +791,18 @@ void GroupNode::sendInventories(const QList<PeerConnection *> &peers) const
         p->send({{"t", "inv"}, {"ids", *messages}});
         p->send({{"t", "inv-game"}, {"ids", *records}});
     }
+}
+
+bool GroupNode::takeInventory(PeerConnection *c, const QString &type)
+{
+    // Chacun envoie les siens à la connexion, puis une fois par intervalle (cf. sendInventories) : en recevoir plus
+    // souvent ne sert à rien, et chacun coûte un parcours de tout l'historique
+    const qint64 t = now();
+    qint64 &last = m_inventoryAt[c][type];
+    if (last && t - last < m_timing.syncIntervalMs / 2)
+        return false;
+    last = t;
+    return true;
 }
 
 void GroupNode::sendBatches(PeerConnection *c, const QList<QJsonObject> &messages)
@@ -879,9 +893,11 @@ void GroupNode::onReceived(PeerConnection *c, const QJsonObject &o)
         onPresence(c, o);
     } else if (type == "inv") { // seulement les messages, à partir de la version 20 (cf. History::SplitVersion)
         const bool split = c->peerVersion() >= History::SplitVersion;
-        sendBatches(c, History::missing(m_store, o.value("ids").toArray(), split ? &isMessagePart : nullptr));
+        if (takeInventory(c, type))
+            sendBatches(c, History::missing(m_store, o.value("ids").toArray(), split ? &isMessagePart : nullptr));
     } else if (type == "inv-game") {
-        sendBatches(c, History::missing(m_store, o.value("ids").toArray(), &Apps::isGame));
+        if (takeInventory(c, type))
+            sendBatches(c, History::missing(m_store, o.value("ids").toArray(), &Apps::isGame));
     } else if (type == "sync") {
         receiveSync(c, o.value("m").toArray());
     } else if (type == "react") {
@@ -900,8 +916,10 @@ void GroupNode::onReceived(PeerConnection *c, const QJsonObject &o)
         broadcast(o, c, Edits::Version); // relais, comme les messages
     } else if (type == "game") {
         const QString id = Protocol::Message::id(o);
+        // Pas plus vieux que ce qu'on synchronise (30 jours, historique vidé) : comme par « sync »
         if (!Protocol::Message::wellFormed(o, now()) || m_store.contains(id) || !Apps::isGame(o)
-            || !Apps::verify(o, authorKey(o, false)) || !boundHere(o))
+            || Protocol::Message::timestamp(o) < syncCutoff() || !Apps::verify(o, authorKey(o, false))
+            || !boundHere(o))
             return;
         acceptGameRecord(o, false, true);
         broadcast(o, c, Apps::Version); // relais, comme les messages
