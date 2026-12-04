@@ -21,6 +21,19 @@
 using namespace Apps;
 
 // Moteur JavaScript des jeux (bac à sable, déterminisme, budget) et paquets intégrés, comparés à leurs règles C++
+// La langue de l'interface le temps d'une portée : rendue en sortant, même si une comparaison échoue
+class DefaultLocale
+{
+public:
+    explicit DefaultLocale(const QLocale &locale) { QLocale::setDefault(locale); }
+    ~DefaultLocale() { QLocale::setDefault(m_previous); }
+    DefaultLocale(const DefaultLocale &) = delete;
+    DefaultLocale &operator=(const DefaultLocale &) = delete;
+
+private:
+    QLocale m_previous;
+};
+
 class TestScript : public QObject
 {
     Q_OBJECT
@@ -352,17 +365,18 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         QVERIFY(Package::localized(QJsonObject{{"fr", ""}, {"english", "x"}}, "fr").isEmpty());
         QVERIFY(Package::localized(QJsonValue(3), "fr").isEmpty());
 
-        // Lu dans la langue de l'interface au chargement du paquet
-        const QLocale previous;
-        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
-        QCOMPARE(Package::builtIn("mines")->name, QString("Minesweeper"));
-        QCOMPARE(Package::builtIn("lettro")->description, QString("The word of the day"));
-        QLocale::setDefault(QLocale(QLocale::French, QLocale::France));
+        // Lu dans la langue de l'interface au chargement du paquet (rendue même si une comparaison échoue)
+        {
+            const DefaultLocale english(QLocale(QLocale::English, QLocale::UnitedStates));
+            QCOMPARE(Package::builtIn("mines")->name, QString("Minesweeper"));
+            QCOMPARE(Package::builtIn("lettro")->description, QString("The word of the day"));
+        }
         QCOMPARE(Package::builtIn("mines")->name, QString("Démineur"));
         QCOMPARE(Package::builtIn("lettro")->description, QString("Le mot du jour"));
-        QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany));
-        QCOMPARE(Package::builtIn("mines")->name, QString("Minesweeper"));
-        QLocale::setDefault(previous);
+        {
+            const DefaultLocale german(QLocale(QLocale::German, QLocale::Germany));
+            QCOMPARE(Package::builtIn("mines")->name, QString("Minesweeper"));
+        }
 
         // Un nom sans aucun texte utilisable : manifeste incomplet
         QMap<QString, QByteArray> files = Package::filesOf(":/apps/mines");
@@ -1477,7 +1491,67 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         QVERIFY(library.archive("mines-bis").isEmpty());
         QCOMPARE(changed.size(), 3);
     }
+
+    // Ce que la bibliothèque trouve sur le disque sans l'avoir écrit : seul le bon paquet est chargé, rien ne bloque
+    void libraryIgnoresDamagedFiles_data()
+    {
+        QTest::addColumn<QString>("damage");
+        for (const char *d : {"truncated", "empty", "tooBig", "reservedId", "directory", "unreadable"})
+            QTest::newRow(d) << QString(d);
+    }
+
+    void libraryIgnoresDamagedFiles()
+    {
+        QFETCH(QString, damage);
+        QTemporaryDir dir;
+        const QByteArray seed = Ed25519::generateSeed();
+        auto archiveOf = [&](const QString &id) {
+            QMap<QString, QByteArray> files = Package::filesOf(":/apps/mines");
+            QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+            m.insert("id", id);
+            files.insert("manifest.json", QJsonDocument(m).toJson());
+            return Package::pack(files, seed);
+        };
+        auto write = [&](const QString &name, const QByteArray &bytes) {
+            QFile f(dir.filePath(name));
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        QVERIFY(write("good.p2papp", archiveOf("good")));
+        if (damage == "truncated") {
+            const QByteArray a = archiveOf("truncated");
+            QVERIFY(write("truncated.p2papp", a.left(a.size() / 2)));
+        } else if (damage == "empty") {
+            QVERIFY(write("empty.p2papp", {}));
+        } else if (damage == "tooBig") { // valable, mais au-delà de la limite (des espaces après le JSON)
+            QByteArray a = archiveOf("big");
+            QVERIFY(Package::fromArchive(a));
+            a += QByteArray(int(Package::MaxArchiveBytes) + 1 - int(a.size()), ' ');
+            QVERIFY(write("big.p2papp", a));
+        } else if (damage == "reservedId") { // bien signé, déposé à la main sous l'identifiant d'un jeu intégré
+            QVERIFY(write("mines.p2papp", archiveOf("mines")));
+        } else if (damage == "directory") {
+            QVERIFY(QDir(dir.path()).mkdir("directory.p2papp"));
+        } else if (damage == "unreadable") {
+            QVERIFY(write("unreadable.p2papp", archiveOf("unreadable")));
+            QFile f(dir.filePath("unreadable.p2papp"));
+            QVERIFY(f.setPermissions(QFileDevice::Permissions()));
+            if (f.open(QIODevice::ReadOnly)) // administrateur, ou système sans ces droits
+                QSKIP("fichier toujours lisible ici");
+        }
+        const Library library(dir.path());
+        QCOMPARE(library.installed().size(), 1);
+        QCOMPARE(library.installed().first().id, QString("good"));
+        QFile(dir.filePath("unreadable.p2papp")).setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    }
 };
 
-QTEST_GUILESS_MAIN(TestScript)
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    // Les paquets écrivent dans la langue de l'interface : les textes attendus ici sont en français, quelle que soit
+    // celle du système
+    QLocale::setDefault(QLocale(QLocale::French, QLocale::France));
+    TestScript t;
+    return QTest::qExec(&t, argc, argv);
+}
 #include "tst_script.moc"

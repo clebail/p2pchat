@@ -91,6 +91,12 @@ QString DailyDialog::scoreText(const Daily::Score &score) const
 
 void DailyDialog::refresh()
 {
+    if (m_conversation && m_shown && !board()) { // désinstallée, la fenêtre ouverte : la partie s'arrête là
+        m_done = true;
+        m_timer->stop();
+        m_chrono->setText(tr("Cette app n'est plus installée : la partie s'arrête là."));
+        return;
+    }
     if (!m_conversation || !board() || !m_conversation->dailyReady(m_game))
         return; // dailyChanged nous rappellera
     if (!m_shown) {
@@ -159,6 +165,8 @@ void DailyDialog::tick()
     if (!m_conversation || m_done)
         return;
     const qint64 started = m_conversation->dailyStartedAt(m_game, m_day);
+    if (started == 0)
+        return; // plus de partie commencée (jeu désinstallé)
     m_chrono->setText(QStringLiteral("⏱ ")
                       + Conversation::formatDuration(QDateTime::currentMSecsSinceEpoch() - started));
 }

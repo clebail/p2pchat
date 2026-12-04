@@ -114,13 +114,20 @@ PackageDialog::PackageDialog(PackageHost &host, const Apps::Package &package, QW
         refreshNotice();
         input({{"changed", true}});
     });
+    // Désinstallée (ou remplacée par une autre version) pendant que la fenêtre est ouverte : la page reste, figée
+    connect(&host, &QObject::destroyed, this, [this] {
+        m_tick->stop();
+        m_notice->setText(tr("Cette app n'est plus installée (ou une autre version l'a remplacée) : rouvrez-la "
+                             "depuis le menu 🧩."));
+        m_notice->show();
+    });
 
     if (!m_session->load(&package))
         return;
     m_session->setContextSource([this] { return context(); }); // l'heure, la partie gardée… à chaque appel
     m_scene->setAssets(package.assets);
     QJsonValue view;
-    if (call(QStringLiteral("start"), {m_host->state()}, &view))
+    if (m_host && call(QStringLiteral("start"), {m_host->state()}, &view))
         m_view = view.toObject();
     resize(860, 600);
     input({{"changed", true}}); // comme à chaque nouvel état : la vue suit, la page est faite
@@ -167,7 +174,7 @@ void PackageDialog::input(const QJsonObject &event)
     ++m_depth;
     const auto leave = qScopeGuard([this] { --m_depth; });
     QJsonValue answer;
-    if (!call(QStringLiteral("input"), {m_host->state(), m_view, event}, &answer))
+    if (!m_host || !call(QStringLiteral("input"), {m_host->state(), m_view, event}, &answer))
         return;
     const QJsonObject r = answer.toObject();
     if (r.value(QStringLiteral("view")).isObject())
@@ -206,7 +213,7 @@ void PackageDialog::showHint(const QString &hint)
 void PackageDialog::render()
 {
     QJsonValue page;
-    if (!call(QStringLiteral("page"), {m_host->state(), m_view}, &page))
+    if (!m_host || !call(QStringLiteral("page"), {m_host->state(), m_view}, &page))
         return;
     m_page = page.toObject();
     const int tick = m_page.contains(QStringLiteral("tick"))

@@ -572,6 +572,10 @@
         <source>Résultat non publié : l&apos;app est en erreur. Votre partie reste en cours.</source>
         <translation>Result not published: the app has an error. Your game is still in progress.</translation>
     </message>
+    <message>
+        <source>Cette app n&apos;est plus installée : la partie s&apos;arrête là.</source>
+        <translation>This app is no longer installed: the game ends here.</translation>
+    </message>
 </context>
 <context>
     <name>DeviceLink::Guest</name>
@@ -2034,6 +2038,10 @@ It keeps its conversations, under its own identity, but is no longer synchronize
     <message>
         <source>Impossible pour l&apos;instant : pas de réseau, ou action refusée.</source>
         <translation>Not possible right now: no network, or the action was refused.</translation>
+    </message>
+    <message>
+        <source>Cette app n&apos;est plus installée (ou une autre version l&apos;a remplacée) : rouvrez-la depuis le menu 🧩.</source>
+        <translation>This app is no longer installed (or another version replaced it): open it again from the 🧩 menu.</translation>
     </message>
 </context>
 <context>

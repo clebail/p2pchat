@@ -679,9 +679,10 @@ Daily::Board *Conversation::daily(const QString &game)
         }
         d.board = std::make_unique<Daily::Board>(std::move(rules));
         d.groupId = group;
-        for (Apps::Event e : table(game).events())
-            if (ownDaily(game, &e))
-                d.board->add(e);
+        if (const Apps::Table *t = table(game))
+            for (Apps::Event e : t->events())
+                if (ownDaily(game, &e))
+                    d.board->add(e);
     }
     return d.board.get();
 }
@@ -821,34 +822,45 @@ void Conversation::announceDaily(const QString &game)
     }
 }
 
+Apps::Table *Conversation::table(const QString &game) const
+{
+    const auto it = m_tables.find(game);
+    return it == m_tables.end() ? nullptr : it->second.get();
+}
+
 qint64 Conversation::dailyStartedAt(const QString &game, const QDate &dayUtc) const
 {
-    const QList<QByteArray> parts = table(game).localState(StartedKey).split(';');
+    const Apps::Table *t = table(game);
+    const QList<QByteArray> parts = t ? t->localState(StartedKey).split(';') : QList<QByteArray>();
     return parts.size() == 2 && parts[0] == Daily::roundOf(dayUtc).toLatin1() ? parts[1].toLongLong() : 0;
 }
 
 void Conversation::startDaily(const QString &game, const QDate &dayUtc, qint64 nowMs)
 {
-    if (dailyStartedAt(game, dayUtc) == 0) // une partie par jour : celle de la veille est remplacée
-        table(game).setLocalState(StartedKey, Daily::roundOf(dayUtc).toLatin1() + ';' + QByteArray::number(nowMs));
+    Apps::Table *t = table(game);
+    if (t && dailyStartedAt(game, dayUtc) == 0) // une partie par jour : celle de la veille est remplacée
+        t->setLocalState(StartedKey, Daily::roundOf(dayUtc).toLatin1() + ';' + QByteArray::number(nowMs));
 }
 
 QString Conversation::dailyProgress(const QString &game, const QDate &dayUtc) const
 {
-    const QByteArray state = table(game).localState(ProgressKey);
+    const Apps::Table *t = table(game);
+    const QByteArray state = t ? t->localState(ProgressKey) : QByteArray();
     const QByteArray prefix = Daily::roundOf(dayUtc).toLatin1() + ';';
     return state.startsWith(prefix) ? QString::fromUtf8(state.mid(prefix.size())) : QString();
 }
 
 void Conversation::setDailyProgress(const QString &game, const QDate &dayUtc, const QString &moves)
 {
-    table(game).setLocalState(ProgressKey,
-                              moves.isEmpty() ? QByteArray() : Daily::roundOf(dayUtc).toLatin1() + ';' + moves.toUtf8());
+    if (Apps::Table *t = table(game))
+        t->setLocalState(ProgressKey,
+                         moves.isEmpty() ? QByteArray() : Daily::roundOf(dayUtc).toLatin1() + ';' + moves.toUtf8());
 }
 
 bool Conversation::dailyPending(const QString &game) const
 {
-    return !table(game).localState(PendingKey).isEmpty();
+    const Apps::Table *t = table(game);
+    return t && !t->localState(PendingKey).isEmpty();
 }
 
 void Conversation::publishPendingDaily()
@@ -856,8 +868,8 @@ void Conversation::publishPendingDaily()
     if (m_node->ownOnion().isEmpty())
         return;
     for (const QString &game : dailyGames()) {
-        Apps::Table &t = table(game);
-        const QByteArray state = t.localState(PendingKey);
+        Apps::Table *t = table(game);
+        const QByteArray state = t ? t->localState(PendingKey) : QByteArray();
         if (state.isEmpty())
             continue;
         const int a = int(state.indexOf(';')), b = int(state.indexOf(';', a + 1));
@@ -865,18 +877,21 @@ void Conversation::publishPendingDaily()
             const QString round = QString::fromLatin1(state.left(a));
             const qint64 finishedAt = state.mid(a + 1, b - a - 1).toLongLong();
             const QString payload = QString::fromUtf8(state.mid(b + 1));
-            if (!t.publish(round, QString::fromLatin1(Daily::ResultKind), payload, finishedAt))
+            if (!t->publish(round, QString::fromLatin1(Daily::ResultKind), payload, finishedAt))
                 continue; // réessayé au prochain changement d'état
         }
-        t.setLocalState(PendingKey, {}); // publié (ou illisible : abandonné)
+        t->setLocalState(PendingKey, {}); // publié (ou illisible : abandonné)
         emit dailyChanged(game);
     }
 }
 
 bool Conversation::dailyResult(const QString &game, const QDate &dayUtc, QString *payload)
 {
+    const Apps::Table *t = table(game);
+    if (!t)
+        return false;
     // En attente du réseau
-    const QByteArray pending = table(game).localState(PendingKey);
+    const QByteArray pending = t->localState(PendingKey);
     if (pending.startsWith(Daily::roundOf(dayUtc).toLatin1() + ';')) {
         const int b = int(pending.indexOf(';', pending.indexOf(';') + 1));
         Apps::Event e;
@@ -893,7 +908,7 @@ bool Conversation::dailyResult(const QString &game, const QDate &dayUtc, QString
     for (const Daily::Result &r : board->results(dayUtc, dailyPlayerOf())) {
         if (r.player != me)
             continue;
-        for (Apps::Event e : table(game).events())
+        for (Apps::Event e : t->events())
             if (e.id == r.id && ownDaily(game, &e)) {
                 *payload = e.payload;
                 return true;
@@ -904,12 +919,15 @@ bool Conversation::dailyResult(const QString &game, const QDate &dayUtc, QString
 
 bool Conversation::submitDaily(const QString &game, const QString &result)
 {
+    Apps::Table *t = table(game);
+    if (!t)
+        return false; // désinstallé pendant la partie
     const QString payload = dailyTag(game) + result; // un jeu installé cite sa version
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const QString round = Daily::roundOf(Daily::todayUtc(now));
-    if (table(game).publish(round, QString::fromLatin1(Daily::ResultKind), payload, now))
+    if (t->publish(round, QString::fromLatin1(Daily::ResultKind), payload, now))
         return true;
-    table(game).setLocalState(PendingKey, round.toLatin1() + ';' + QByteArray::number(now) + ';' + payload.toUtf8());
+    t->setLocalState(PendingKey, round.toLatin1() + ';' + QByteArray::number(now) + ';' + payload.toUtf8());
     emit dailyChanged(game);
     return false;
 }

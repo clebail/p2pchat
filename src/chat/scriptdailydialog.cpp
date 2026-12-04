@@ -59,7 +59,8 @@ ScriptDailyDialog::ScriptDailyDialog(Conversation &conversation, const QString &
         return;
     if (!package->icon.isEmpty())
         setWindowIcon(ChatStyle::emojiIcon(package->icon));
-    m_session->setContext(board()->rules().context()); // celui des règles : même seed, même langue
+    if (Daily::Board *b = board())
+        m_session->setContext(b->rules().context()); // celui des règles : même seed, même langue
     m_view->setAssets(package->assets);
     // Dictionnaire demandé par le paquet, s'il est installé : chargé une fois pour cette fenêtre
     if (!package->dictionary.isEmpty() && SpellChecker::supported()) {

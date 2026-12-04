@@ -22,6 +22,7 @@
 #include <QToolButton>
 #include <QWidgetAction>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QtTest>
 
 #include <memory>
@@ -246,6 +247,7 @@ private slots:
         const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/apps";
         QVERIFY(QDir().mkpath(dir));
         QFile f(dir + "/mines-bis.p2papp");
+        const auto removed = qScopeGuard([&f] { f.remove(); }); // même si une comparaison échoue
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.write(Apps::Package::pack(files, Ed25519::generateSeed()));
         f.close();
@@ -278,7 +280,6 @@ private slots:
         QVERIFY(row("Cocoban") >= 0 && bis > row("Cocoban"));
         QVERIFY(row("Go") >= 0 && bis > row("Go")); // le go : un jeu intégré
         QVERIFY(row("Applications installées…") > bis);
-        QFile::remove(f.fileName());
     }
 
     void drawnIcons()

@@ -171,8 +171,9 @@ private:
     void onMessageEdited(const QString &id); // modifié ou supprimé : la vue (et l'aperçu) suivent
     void rememberName(); // nom affiché tant qu'on est membre, gardé quand on ne l'est plus
     void keepName();
-    // Jeux : une table par jeu (cf. apptable.h), créées avec nous, avant le chargement de l'historique
-    Apps::Table &table(const QString &game) const { return *m_tables.at(game); }
+    // Jeux : une table par jeu (cf. apptable.h), créées avec nous, avant le chargement de l'historique ; nullptr : pas
+    // (ou plus : désinstallé, sa fenêtre peut être encore ouverte) un de nos jeux
+    Apps::Table *table(const QString &game) const;
     void onDailyEvent(const QString &game, Apps::Event event);
     std::unique_ptr<PackageApp> makePackageApp(Apps::Table &table, const Apps::Package &package);
     void dropDaily(const QString &game); // son tableau (calcul en cours attendu), ses annonces

@@ -135,6 +135,30 @@ private:
         QTRY_VERIFY(a.conv->node().isConnected(b.onion) && b.conv->node().isConnected(a.onion));
     }
 
+    // A, B et C dans la même conversation
+    void trio()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b'), &c = person('c');
+        QCOMPARE(c.conv->node().join(invitation(a)), GroupNode::JoinResult::Joined);
+        c.conv->node().setOnline(c.onion);
+        QTRY_VERIFY(c.conv->node().isConnected(a.onion) && c.conv->node().isConnected(b.onion));
+    }
+
+    // Une app installée, signée par A : son archive et le paquet vérifié
+    std::pair<QByteArray, Apps::Package> minesVariant(const QString &id, int version = 1, const QByteArray &patch = {})
+    {
+        QMap<QString, QByteArray> files = Apps::Package::filesOf(":/apps/mines");
+        files["app.js"] += "\n" + patch + "\n";
+        QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+        m.insert("id", id);
+        m.insert("name", id);
+        m.insert("version", version);
+        files.insert("manifest.json", QJsonDocument(m).toJson());
+        const QByteArray archive = Apps::Package::pack(files, person('a').conv->store().personSeed());
+        return {archive, *Apps::Package::fromArchive(archive)};
+    }
+
     static bool hasSystemLine(const Conversation &c, const QString &part)
     {
         const ChatModel *m = c.view()->chatModel();
@@ -1096,6 +1120,23 @@ private slots:
         for (const Conversation::AppEntry &e : a.conv->apps())
             if (e.id == LettroGame)
                 QVERIFY(!e.played);
+
+        // Le texte écrit par le paquet (menu) ; un paquet qui ne se charge pas reste dans le menu, mais ne démarre
+        // pas (MainWindow::openPackage le dit)
+        const Apps::Package told = minesVariant("mines-told", 1, "app.menu = function (state, ctx) { return "
+                                                                  "'Démineur : 2 parties vous attendent'; };").second;
+        const Apps::Package broken = minesVariant("mines-broken", 1, "}{").second;
+        a.conv->setInstalledApps({told, broken});
+        QHash<QString, Conversation::AppEntry> byId;
+        for (const Conversation::AppEntry &e : a.conv->apps())
+            byId.insert(e.id, e);
+        QCOMPARE(byId.value("mines-told").text, QString("Démineur : 2 parties vous attendent"));
+        QVERIFY(byId.value("mines-told").icon == told.icon && !byId.value("mines-told").daily);
+        QVERIFY(byId.contains("mines-broken"));
+        QVERIFY(byId.value("mines-broken").text.startsWith("mines-broken, "));
+        QVERIFY(a.conv->packageApp("mines-told")->loaded());
+        QVERIFY(!a.conv->packageApp("mines-broken")->loaded());
+        QVERIFY(!byId.contains("lettro-bis")); // désinstallé
     }
 
     // Partie finie, mais result en erreur ou qui ne compte pas : rien n'est publié, la partie reste en cours (sans
@@ -1186,6 +1227,130 @@ private slots:
         QVERIFY2(timer.elapsed() < 3000, qPrintable(QString::number(timer.elapsed())));
     }
 
+    // Un jeu du jour installé désinstallé pendant que sa fenêtre est ouverte : la fenêtre le dit et s'arrête, le chrono
+    // et la fin de partie ne touchent plus à rien (sans cela : table introuvable, arrêt du programme)
+    void dailyDialogSurvivesUninstall()
+    {
+        pair();
+        Person &b = person('b');
+        const QDate today = Daily::todayUtc(QDateTime::currentMSecsSinceEpoch());
+        const QString word = dayData(*b.conv, LettroGame, today).value("word").toString();
+        b.conv->setInstalledApps({lettroWith("lettro-bis", {})});
+        QTRY_VERIFY(b.conv->daily("lettro-bis"));
+        ScriptDailyDialog dialog(*b.conv, "lettro-bis");
+        dialog.show();
+        QTRY_VERIFY(!dialog.view()->isHidden());
+        QTest::keyClicks(dialog.view(), word.left(2).toLower());
+
+        b.conv->setInstalledApps({});
+        QVERIFY(!b.conv->daily("lettro-bis"));
+        bool told = false;
+        for (QLabel *l : dialog.findChildren<QLabel *>())
+            told = told || l->text().contains("plus installée");
+        QVERIFY(told);
+        QTest::qWait(300); // un tour du chrono (250 ms)
+        QTest::keyClicks(dialog.view(), word.mid(2).toLower());
+        QTest::keyClick(dialog.view(), Qt::Key_Return);
+        QVERIFY(b.conv->node().gameRecords("lettro-bis").isEmpty());
+        QVERIFY(!b.conv->dailyPending("lettro-bis"));
+        QString payload;
+        QVERIFY(!b.conv->dailyResult("lettro-bis", today, &payload));
+        QVERIFY(!b.conv->submitDaily("lettro-bis", "x"));
+        QCOMPARE(b.conv->dailyStartedAt("lettro-bis", today), 0);
+    }
+
+    // A et C ont l'app et s'en sont servis ici ; B la demande : A répond le premier, C voit son offre (le même
+    // fichier) et se tait. Une seule offre en tout
+    void onlyOneMemberAnswers()
+    {
+        trio();
+        Person &a = person('a'), &b = person('b'), &c = person('c');
+        const auto [archive, p] = minesVariant("mines-plus");
+        QTemporaryDir dir;
+        const QString path = dir.filePath("mines-plus.p2papp");
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(archive);
+        }
+        int asked = 0; // C : sa réponse prévue a eu lieu (elle commence par chercher le fichier)
+        for (Person *x : {&a, &c}) {
+            x->conv->setInstalledApps({p});
+            x->conv->appSharing().setFileSource([&path, &asked, x, &c](const QString &app) {
+                asked += x == &c;
+                return app == "mines-plus" ? AppSharing::File{path, "💣 mines-plus"} : AppSharing::File{};
+            });
+            Apps::Table t(x->conv->node(), x->conv->store(), "mines-plus");
+            QVERIFY(t.publish("r-" + x->onion.left(1), "result", p.versionTag() + ":x")); // servie ici
+        }
+        a.conv->appSharing().setAnswerDelay(0, 0);
+        c.conv->appSharing().setAnswerDelay(400, 400);
+        QTRY_COMPARE(b.conv->node().gameRecords("mines-plus").size(), 2);
+        QTRY_COMPARE(c.conv->node().gameRecords("mines-plus").size(), 2);
+
+        auto offers = [](Person &x) {
+            int n = 0;
+            for (const QJsonObject &r : x.conv->node().gameRecords("apps"))
+                n += Apps::kind(r) == "offer";
+            return n;
+        };
+        QVERIFY(b.conv->appSharing().request("mines-plus", p.versionTag()));
+        QTRY_COMPARE(offers(c), 1);
+        QTRY_COMPARE(asked, 1); // C a fini d'attendre, et s'est tu
+        QCoreApplication::processEvents();
+        for (Person *x : {&a, &b, &c})
+            QCOMPARE(offers(*x), 1);
+        QTRY_COMPARE(b.conv->appSharing().offeredArchive("mines-plus", p.versionTag()), archive);
+    }
+
+    // Ce qui manque à B : par app, la version la plus récemment utilisée (quel que soit l'ordre d'arrivée), et qui
+    // s'en sert ; les apps les plus récentes d'abord ; une version ignorée laisse voir la précédente
+    void missingKeepsTheNewestVersion()
+    {
+        trio();
+        Person &a = person('a'), &b = person('b'), &c = person('c');
+        const QString v1 = minesVariant("x-one", 1).second.versionTag(), v2 = minesVariant("x-one", 2).second.versionTag();
+        const QString y = minesVariant("y-two").second.versionTag();
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        auto use = [now](Person &who, const QString &app, const QString &version, qint64 ago) {
+            Apps::Table t(who.conv->node(), who.conv->store(), app);
+            return t.publish(QString("r%1").arg(ago), "move", version + ":x", now - ago);
+        };
+        QVERIFY(use(c, "x-one", v1, 60000));
+        QVERIFY(use(a, "x-one", v2, 30000));
+        QVERIFY(use(c, "x-one", v1, 40000)); // arrivée après, mais plus ancienne
+        QVERIFY(use(a, "y-two", y, 10000));
+        QTRY_COMPARE(b.conv->node().gameRecords().size(), 4);
+
+        QList<AppSharing::Missing> m = b.conv->appSharing().missing();
+        QCOMPARE(m.size(), 2);
+        QCOMPARE(m[0].app, QString("y-two"));
+        QCOMPARE(m[1].app, QString("x-one"));
+        QCOMPARE(m[1].version, v2);
+        QCOMPARE(m[1].players, QStringList({a.conv->node().ownPlayer()}));
+        QVERIFY(!m[1].requested && m[1].fileId.isEmpty());
+
+        // C s'en sert de nouveau, plus récemment : sa version passe devant, et l'app aussi
+        QVERIFY(use(c, "x-one", v1, 5000));
+        QTRY_COMPARE(b.conv->node().gameRecords().size(), 5);
+        m = b.conv->appSharing().missing();
+        QCOMPARE(m[0].app, QString("x-one"));
+        QCOMPARE(m[0].version, v1);
+        QCOMPARE(m[0].players, QStringList({c.conv->node().ownPlayer()}));
+
+        // Ignorée : la version précédente revient ; ignorée aussi : plus rien pour cette app
+        b.conv->appSharing().dismiss("x-one", v1);
+        m = b.conv->appSharing().missing();
+        QCOMPARE(m.size(), 2);
+        QCOMPARE(m[1].version, v2);
+        b.conv->appSharing().dismiss("x-one", v2);
+        m = b.conv->appSharing().missing();
+        QCOMPARE(m.size(), 1);
+        QCOMPARE(m[0].app, QString("y-two"));
+        // Celles qu'on utilise soi-même ne manquent pas
+        QVERIFY(a.conv->appSharing().missing().size() == 1 && a.conv->appSharing().missing()[0].app == "x-one");
+    }
+
     // Une app que B n'a pas : A l'utilise, B la voit, la demande ; A répond tout seul (son fichier joint, puis l'offre
     // qui le cite), une seule fois, pas avant de s'en être servi ici, et malgré une offre fausse ; B la reçoit et
     // l'installe. Une offre d'un fichier trop gros ou d'un autre paquet ne compte pas. Ignorée : plus proposée.
@@ -1222,11 +1387,22 @@ private slots:
                 n += Apps::kind(r) == "offer" && Apps::payload(r).endsWith(file);
             return n;
         };
+        // Les demandes arrivées chez A, puis ses minuteurs à délai nul passés (sa réponse serait partie)
+        auto requestsAtA = [&a] {
+            int n = 0;
+            for (const QJsonObject &r : a.conv->node().gameRecords("apps"))
+                n += Apps::kind(r) == "request";
+            return n;
+        };
+        auto settle = [] {
+            for (int i = 0; i < 5; ++i)
+                QCoreApplication::processEvents();
+        };
 
         // Demandée avant que A s'en serve dans la conversation : il ne dit pas qu'il l'a
         QVERIFY(b.conv->appSharing().request("mines-plus", version));
-        QTRY_COMPARE(a.conv->node().gameRecords("apps").size(), 1);
-        QTest::qWait(100); // la réponse partirait aussitôt (délai nul)
+        QTRY_COMPARE(requestsAtA(), 1);
+        settle();
         QCOMPARE(offers(fileId), 0);
 
         // A joue une partie : B voit l'app qui lui manque, et qui l'utilise
@@ -1269,7 +1445,8 @@ private slots:
 
         // Une seule réponse : une nouvelle demande n'en fait pas d'autre
         QVERIFY(b.conv->appSharing().request(missing.app, missing.version));
-        QTest::qWait(300);
+        QTRY_COMPARE(requestsAtA(), 3);
+        settle();
         QCOMPARE(offers(fileId), 1);
         QCOMPARE(b.conv->appSharing().offeredArchive(missing.app, missing.version), archive);
 
@@ -2049,6 +2226,40 @@ const app = {
         for (QLabel *l : broken.findChildren<QLabel *>())
             told = told || l->text().contains("ne peut pas démarrer");
         QVERIFY(told);
+    }
+
+    // L'hôte d'une fenêtre ouverte disparaît (app désinstallée, ou remplacée) : la page reste, une note le dit, les
+    // événements suivants ne font plus rien (sans cela : pointeur nul au tick suivant)
+    void packageDialogSurvivesItsHost()
+    {
+        Apps::Package package;
+        package.id = "notes";
+        package.name = "Notes";
+        package.source = QStringLiteral(R"JS(
+const app = {
+    start(state, ctx) { return {}; },
+    page(state, view, ctx) { return { main: [{ text: "notes : " + state.notes.length }] }; },
+    input(state, view, event, ctx) { return { view: view, act: { type: "add", text: "x" } }; },
+};
+)JS");
+        auto host = std::make_unique<NotesHost>();
+        PackageDialog dialog(*host, package);
+        dialog.show();
+        QVERIFY(dialog.error().isEmpty());
+        auto shown = [&dialog](const QString &part) {
+            for (QLabel *l : dialog.findChildren<QLabel *>())
+                if (l->isVisibleTo(&dialog) && l->text().contains(part))
+                    return true;
+            return false;
+        };
+        QVERIFY(shown("notes : 0"));
+        host.reset();
+        QVERIFY(shown("plus installée"));
+        QVERIFY(shown("notes : 0")); // la page reste
+        dialog.input({{"tick", true}});
+        dialog.input({{"changed", true}});
+        dialog.input({{"click", "x"}});
+        QVERIFY(shown("notes : 0"));
     }
 
     // Une app ne publie que pour le joueur : act ou form suit un geste, une seule fois ; jamais un {changed} ni un
