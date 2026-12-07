@@ -1,0 +1,12 @@
+{
+    "id": "quatuor",
+    "name": "Quatuor",
+    "version": 1,
+    "api": 1,
+    "icon": "🎻",
+    "kind": "daily",
+    "description": {
+        "fr": "Les groupes du jour",
+        "en": "The daily groups"
+    }
+}

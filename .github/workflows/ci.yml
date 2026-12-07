@@ -1,6 +1,7 @@
 # Compilation et tests à chaque push et pull request : Linux (Qt 5 et Qt 6, avec un passage aux sanitizers), macOS, Windows ;
 # APK Android compilé (sans tests)
-# Caches : ccache sous Linux (seuls les fichiers modifiés sont recompilés), Qt, OpenSSL et Hunspell déjà compilés sous Windows.
+# Caches : ccache sous Linux (seuls les fichiers modifiés sont recompilés), Qt, OpenSSL et Hunspell déjà compilés sous Windows,
+# Tor et Gradle pour Android.
 # macOS sans ccache : qmake y appelle les compilateurs de Xcode par leur chemin complet.
 name: CI
 
@@ -187,6 +188,16 @@ jobs:
       - name: Tor, OpenSSL, libevent, zlib
         if: steps.deps.outputs.cache-hit != 'true'
         run: android/build-deps.sh "$P2P_ANDROID_DEPS"
+      # Gradle et ses dépendances gardés d'un passage à l'autre : téléchargés à chaque fois, ils se heurtaient aux
+      # limites de Maven Central (« 429 Too Many Requests »). Clé : la version de Qt (son gabarit Gradle) et notre
+      # build.gradle ; restore-keys reprend un cache plus ancien, Gradle n'y ajoute que ce qui manque.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-6.11.3-${{ hashFiles('android/package/build.gradle') }}
+          restore-keys: gradle-6.11.3-
       - name: APK
         run: |
           mkdir build-android && cd build-android

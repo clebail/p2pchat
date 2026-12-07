@@ -16,6 +16,7 @@
 #include <QtTest>
 
 #include <chrono>
+#include <functional>
 #include <thread>
 
 using namespace Apps;
@@ -33,6 +34,88 @@ public:
 private:
     QLocale m_previous;
 };
+
+// Un groupe de Quatuor (assets/groups.txt), relu ici sans le paquet : ce qui va dans le groupe
+struct QuatuorGroup
+{
+    int level = 0;
+    QString name;
+    QStringList words; // montrables
+    QSet<QString> all; // montrables et « aussi »
+    QString rule;      // contient=…, palindrome, romain ou rien
+};
+
+static QVector<QuatuorGroup> quatuorGroups(const Package &package)
+{
+    QVector<QuatuorGroup> out;
+    for (const QString &line : QString::fromUtf8(package.assets.value("groups.txt")).split('\n')) {
+        if (line.trimmed().isEmpty() || line.startsWith('#'))
+            continue;
+        const QStringList f = line.split('|');
+        QuatuorGroup g;
+        g.level = f.value(0).toInt();
+        g.name = f.value(1);
+        g.words = f.value(2).split(',', Qt::SkipEmptyParts);
+        for (const QString &w : g.words + f.value(3).split(',', Qt::SkipEmptyParts))
+            g.all.insert(w);
+        g.rule = f.value(4);
+        out << g;
+    }
+    return out;
+}
+
+// Les lettres d'un mot, sans accents, ligatures ni tirets
+static QString quatuorLetters(QString word)
+{
+    word.replace(QStringLiteral("Œ"), QStringLiteral("OE")).replace(QStringLiteral("Æ"), QStringLiteral("AE"));
+    QString out;
+    for (const QChar c : word.normalized(QString::NormalizationForm_D))
+        if (c >= 'A' && c <= 'Z')
+            out += c;
+    return out;
+}
+
+static bool quatuorFits(const QuatuorGroup &g, const QString &word)
+{
+    if (g.all.contains(word))
+        return true;
+    const QString l = quatuorLetters(word);
+    if (g.rule.startsWith("contient=")) {
+        for (const QString &s : g.rule.mid(9).split(','))
+            if (l.contains(s))
+                return true;
+        return false;
+    }
+    if (g.rule == "palindrome") {
+        QString reversed = l;
+        std::reverse(reversed.begin(), reversed.end());
+        return l.size() > 1 && l == reversed;
+    }
+    if (g.rule == "romain")
+        return !l.isEmpty() && QRegularExpression("^[IVXLCDM]+$").match(l).hasMatch();
+    return false;
+}
+
+// Nombre de façons (2 : plusieurs) de ranger les seize mots dans les quatre groupes, quatre par groupe
+static int quatuorSolutions(const QVector<QuatuorGroup> &groups, const QStringList &words)
+{
+    QVector<int> room(groups.size(), 4);
+    int count = 0;
+    std::function<void(int)> place = [&](int k) {
+        if (k == words.size()) {
+            ++count;
+            return;
+        }
+        for (int g = 0; g < groups.size() && count < 2; ++g)
+            if (room[g] > 0 && quatuorFits(groups[g], words[k])) {
+                --room[g];
+                place(k + 1);
+                ++room[g];
+            }
+    };
+    place(0);
+    return std::min(count, 2);
+}
 
 class TestScript : public QObject
 {
@@ -958,6 +1041,282 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         view = s.call("played", {data, "1;2"})->toObject();
         QCOMPARE(piece(0).value("cell").toInt(), -1);
         QVERIFY(view.value("readOnly").toBool());
+    }
+
+    // Les groupes de Quatuor : chaque grille tirée a seize mots montrables, un groupe par niveau, et une seule solution
+    // (recomptée ici d'après le fichier, sans le paquet) ; les grilles et le jugement des résultats publiés, figés
+    void quatuorPackageRules()
+    {
+        const Package package = *Package::builtIn("quatuor");
+        QCOMPARE(package.kind, QString("daily"));
+        const QVector<QuatuorGroup> bank = quatuorGroups(package);
+        QCOMPARE(bank.size(), 146);
+        QMap<int, int> perLevel;
+        for (const QuatuorGroup &g : bank) {
+            ++perLevel[g.level];
+            QVERIFY2(g.words.size() >= 4, qPrintable(g.name));
+            for (const QString &w : g.words) {
+                QVERIFY2(w.size() <= 11, qPrintable(w));
+                QVERIFY2(w == w.toUpper(), qPrintable(w));
+                QVERIFY2(quatuorFits(g, w), qPrintable(w));
+            }
+        }
+        QCOMPARE(perLevel.keys(), QList<int>({1, 2, 3, 4}));
+
+        QStringList grids;
+        int traps = 0;
+        for (const QString group : {"conversation", "0123456789abcdef"}) {
+            ScriptRules js(package, group);
+            for (int i = 0; i < 40; ++i) {
+                const QJsonObject grid = js.dayData(QDate(2026, 12, 1).addDays(i)).toObject();
+                QVERIFY2(js.error().isEmpty(), qPrintable(js.error()));
+                grids << QString::fromUtf8(QJsonDocument(grid).toJson(QJsonDocument::Compact));
+                QStringList words;
+                for (const QJsonValue &w : grid.value("words").toArray())
+                    words << w.toString();
+                QCOMPARE(words.size(), 16);
+                QCOMPARE(QSet<QString>(words.begin(), words.end()).size(), 16);
+                const QJsonArray groups = grid.value("groups").toArray();
+                QCOMPARE(groups.size(), 4);
+                QVector<QuatuorGroup> chosen;
+                QSet<int> positions;
+                for (int g = 0; g < 4; ++g) {
+                    const QJsonObject o = groups.at(g).toObject();
+                    QCOMPARE(o.value("level").toInt(), g + 1);
+                    const auto found = std::find_if(bank.begin(), bank.end(), [&](const QuatuorGroup &b) {
+                        return b.name == o.value("name").toString();
+                    });
+                    QVERIFY(found != bank.end());
+                    chosen << *found;
+                    const QJsonArray members = o.value("words").toArray();
+                    QCOMPARE(members.size(), 4);
+                    for (const QJsonValue &p : members) {
+                        positions.insert(p.toInt());
+                        QVERIFY(found->words.contains(words.value(p.toInt()))); // un mot montrable de son groupe
+                    }
+                }
+                QCOMPARE(positions.size(), 16);
+                QCOMPARE(quatuorSolutions(chosen, words), 1);
+                for (int w = 0; w < 16; ++w) {
+                    int fitting = 0;
+                    for (const QuatuorGroup &g : chosen)
+                        fitting += quatuorFits(g, words.at(w));
+                    traps += fitting > 1;
+                }
+            }
+        }
+        QVERIFY(traps >= 20); // des pièges, souvent
+        QCOMPARE(digest(grids.join('\n')), QString("47bb573d646d8d77"));
+
+        ScriptRules js(package, "conversation");
+        const QDate day(2026, 12, 2);
+        const QJsonArray groups = js.dayData(day).toObject().value("groups").toArray();
+        auto members = [&](int g) {
+            QList<int> out;
+            for (const QJsonValue &p : groups.at(g).toObject().value("words").toArray())
+                out << p.toInt();
+            return out;
+        };
+        auto guess = [](QList<int> words) {
+            std::sort(words.begin(), words.end());
+            QStringList out;
+            for (int w : words)
+                out << QString::number(w);
+            return out.join('.');
+        };
+        const QString g0 = guess(members(0)), g1 = guess(members(1)), g2 = guess(members(2)), g3 = guess(members(3));
+        auto miss = [&](int a, int b, int k) { // trois mots du groupe a, le k-ième du groupe b
+            return guess(members(a).mid(0, 3) << members(b).at(k));
+        };
+        QList<int> reversed = members(0);
+        std::sort(reversed.begin(), reversed.end(), std::greater<int>());
+        QStringList unsorted;
+        for (int w : reversed)
+            unsorted << QString::number(w);
+        QStringList payloads;
+        for (const QString &ms : {QString("61000"), QString(" 61000"), QString("+61000"), QString("-5"), QString()})
+            for (const QStringList &guesses :
+                 {QStringList{g0, g1, g2, g3}, QStringList{miss(0, 1, 0), g3, g2, g1, g0},
+                  QStringList{miss(0, 1, 0), miss(0, 1, 1), miss(0, 1, 2), miss(0, 1, 3)},
+                  QStringList{g0, g1, miss(2, 3, 0), miss(2, 3, 1), miss(2, 3, 2), miss(2, 3, 3)},
+                  QStringList{g0, g1}, QStringList{miss(0, 1, 0), miss(0, 1, 0), g0, g1, g2, g3},
+                  QStringList{g0, g1, g2, g3, miss(0, 1, 0)}, QStringList{g0, miss(0, 1, 0), g1, g2, g3},
+                  QStringList{unsorted.join('.'), g1, g2, g3}, QStringList{"0.1.2", g1, g2, g3},
+                  QStringList{"0.1.2.16", g1, g2, g3}, QStringList{}})
+                payloads << ms + ';' + guesses.join(',');
+        payloads << "" << g0 + ',' + g1 + ',' + g2 + ',' + g3 << "61000;" + g0 + ',' + g1 + ',' + g2 + ',' + g3 + ";1";
+        QCOMPARE(verdicts(js, day, payloads), QString("8 57f6f679e4ff0f8c"));
+    }
+
+    // L'interface du paquet Quatuor : choisir quatre mots, valider (à un mot près, déjà proposé, trouvé), mélanger, partie
+    // gardée et reprise, gagnée ou perdue, puis figée ; la scène montre les groupes trouvés et les mots restants
+    void quatuorPackageInterface()
+    {
+        const Package package = *Package::builtIn("quatuor");
+        Script s;
+        QVERIFY(s.load(package.source));
+        s.setContext({{"seed", "conversation"}, {"lang", "fr"}}, package.assets);
+        const QJsonObject data = ScriptRules(package, "conversation").dayData(QDate(2026, 12, 9)).toObject();
+        const QJsonArray groups = data.value("groups").toArray();
+        auto members = [&](int g) {
+            QList<int> out;
+            for (const QJsonValue &p : groups.at(g).toObject().value("words").toArray())
+                out << p.toInt();
+            return out;
+        };
+        auto guess = [](QList<int> words) {
+            std::sort(words.begin(), words.end());
+            QStringList out;
+            for (int w : words)
+                out << QString::number(w);
+            return out.join('.');
+        };
+        QJsonObject view = s.call("start", {data, ""})->toObject();
+        bool done = false;
+        QString hint, saved = "-";
+        auto send = [&](const QJsonObject &event) {
+            const QJsonObject r = s.call("input", {data, view, event})->toObject();
+            view = r.value("view").toObject();
+            done = r.value("done").toBool();
+            hint = r.value("hint").toString();
+            if (r.contains("save"))
+                saved = r.value("save").toString();
+        };
+        auto pick = [&](const QList<int> &words) {
+            for (int w : words)
+                send({{"click", QString("word:%1").arg(w)}});
+        };
+        auto buttons = [&] {
+            QStringList out;
+            for (const QJsonValue &b : s.call("buttons", {data, view})->toArray())
+                out << b.toObject().value("label").toString() + (b.toObject().value("enabled").toBool() ? "+" : "-");
+            return out.join(' ');
+        };
+        auto ids = [&] {
+            int n = 0;
+            for (const QJsonValue &item : s.call("render", {data, view})->toObject().value("items").toArray())
+                n += item.toObject().contains("id");
+            return n;
+        };
+        auto sel = [&] { return view.value("sel").toArray().size(); };
+        const QString name0 = groups.at(0).toObject().value("name").toString();
+
+        QCOMPARE(buttons(), QString("Valider- Mélanger+ Désélectionner-"));
+        QCOMPARE(ids(), 16);
+        const QList<int> near = members(0).mid(0, 3) << members(1).at(0);
+        pick(near);
+        pick({members(1).at(1)}); // déjà quatre : ignoré
+        QCOMPARE(sel(), 4);
+        QCOMPARE(buttons(), QString("Valider+ Mélanger+ Désélectionner+"));
+        pick({members(0).at(0)}); // un mot choisi, choisi à nouveau : lâché
+        QCOMPARE(sel(), 3);
+        pick({members(0).at(0)});
+        send({{"action", "submit"}});
+        QCOMPARE(hint, QString("À un mot près… Plus que 3 erreurs permises."));
+        QCOMPARE(saved, guess(near));
+        QCOMPARE(sel(), 4); // le choix reste, à corriger
+        send({{"key", "Enter"}});
+        QCOMPARE(hint, QString("Déjà proposé."));
+        QCOMPARE(view.value("guesses").toArray().size(), 1);
+        send({{"key", "Escape"}});
+        QCOMPARE(sel(), 0);
+        send({{"click", "word:99"}});
+        send({{"action", "submit"}}); // rien de choisi : rien
+        QCOMPARE(sel(), 0);
+        QCOMPARE(view.value("guesses").toArray().size(), 1);
+        const QJsonArray before = view.value("order").toArray();
+        send({{"action", "shuffle"}});
+        QJsonArray after = view.value("order").toArray();
+        QCOMPARE(after.size(), 16);
+        QVERIFY(after != before);
+        QSet<int> sorted;
+        for (const QJsonValue &w : after)
+            sorted.insert(w.toInt());
+        QCOMPARE(sorted.size(), 16);
+
+        pick(members(0));
+        send({{"action", "submit"}});
+        QCOMPARE(hint, QString("Bien vu : %1.").arg(name0));
+        QCOMPARE(view.value("order").toArray().size(), 12);
+        QCOMPARE(ids(), 12);
+        pick(members(1));
+        send({{"key", "Enter"}});
+        pick(members(2));
+        send({{"action", "submit"}});
+        QVERIFY(!done);
+        const QString partial = saved;
+
+        // Partie gardée, reprise : les groupes trouvés restent rangés
+        QJsonObject resumed = s.call("start", {data, partial})->toObject();
+        QCOMPARE(resumed.value("order").toArray().size(), 4);
+        QCOMPARE(resumed.value("guesses").toArray().size(), 4);
+        QCOMPARE(s.call("start", {data, "1.2.3"})->toObject().value("order").toArray().size(), 16);
+
+        pick(members(3));
+        send({{"action", "submit"}});
+        QVERIFY(done);
+        QVERIFY(hint.isEmpty()); // la fenêtre ne publie pas une fin qui porte un hint (cf. ScriptDailyDialog::input)
+        QCOMPARE(s.call("ended", {data, view})->toString(), QString("Les quatre groupes, 1 erreur !"));
+        QCOMPARE(saved, QString());
+        QVERIFY(view.value("readOnly").toBool());
+        QCOMPARE(ids(), 0);
+        pick(members(0)); // finie : plus rien ne bouge
+        QCOMPARE(sel(), 0);
+        QCOMPARE(buttons(), QString("Valider- Mélanger- Désélectionner-"));
+
+        const QString payload = s.call("result", {data, view, 4200})->toString();
+        QCOMPARE(payload, QString("4200;%1,%2,%3,%4,%5").arg(guess(near), guess(members(0)), guess(members(1)),
+                                                            guess(members(2)), guess(members(3))));
+        QJsonObject score = s.call("check", {data, payload})->toObject();
+        QVERIFY(score.value("solved").toBool());
+        QCOMPARE(score.value("rank").toInt(), 1);
+        view = s.call("played", {data, payload})->toObject();
+        QVERIFY(view.value("readOnly").toBool());
+        QCOMPARE(view.value("order").toArray().size(), 0);
+        // Une partie finie n'est pas reprise
+        QCOMPARE(s.call("start", {data, payload.mid(5)})->toObject().value("guesses").toArray().size(), 0);
+
+        // Perdue : quatre erreurs ; les groupes sont montrés
+        view = s.call("start", {data, ""})->toObject();
+        for (int k = 0; k < 4; ++k) {
+            pick(members(0).mid(0, 3) << members(1).at(k));
+            send({{"action", "submit"}});
+            if (k < 3)
+                send({{"key", "Escape"}});
+        }
+        QVERIFY(done);
+        QVERIFY(hint.isEmpty());
+        QCOMPARE(s.call("ended", {data, view})->toString(), QString("Perdu : voici les groupes."));
+        QVERIFY(view.value("readOnly").toBool());
+        score = s.call("check", {data, s.call("result", {data, view, 9000})->toString()})->toObject();
+        QVERIFY(!score.value("solved").toBool());
+        QCOMPARE(score.value("rank").toInt(), 7);
+        int bands = 0;
+        for (const QJsonValue &item : s.call("render", {data, view})->toObject().value("items").toArray())
+            bands += item.toObject().value("rect").toArray().size() == 4 && !item.toObject().contains("id");
+        QCOMPARE(bands, 4);
+
+        // Scores et annonces
+        auto call = [&](const char *f, const QJsonObject &score) { return s.call(f, {score})->toString(); };
+        QCOMPARE(call("score", {{"solved", true}, {"rank", 0}, {"time", "1:42"}}), QString("sans faute · 1:42"));
+        QCOMPARE(call("score", {{"solved", true}, {"rank", 2}, {"time", "1:42"}}), QString("2 erreurs · 1:42"));
+        QCOMPARE(call("score", {{"solved", false}, {"rank", 5}, {"time", "3:10"}}), QString("2/4 · 3:10"));
+        QCOMPARE(call("announce", {{"solved", true}, {"rank", 1}, {"time", "1:42"}, {"me", false}, {"name", "Alice"}}),
+                 QString("🎻 Alice a trouvé les quatre groupes du Quatuor du jour en 1:42, avec 1 erreur."));
+        QCOMPARE(call("announce", {{"solved", true}, {"rank", 0}, {"time", "1:42"}, {"me", true}, {"name", "Moi"}}),
+                 QString("🎻 Vous avez trouvé les quatre groupes du Quatuor du jour en 1:42, sans erreur."));
+        QCOMPARE(call("announce", {{"solved", false}, {"rank", 6}, {"time", "2:00"}, {"me", false}, {"name", "Bob"}}),
+                 QString("🎻 Bob n'a trouvé qu'un groupe sur 4 au Quatuor du jour."));
+        QCOMPARE(call("announce", {{"solved", false}, {"rank", 7}, {"time", "2:00"}, {"me", true}, {"name", "Moi"}}),
+                 QString("🎻 Vous n'avez trouvé aucun groupe du Quatuor du jour."));
+
+        // En anglais, les messages suivent
+        s.setContext({{"seed", "conversation"}, {"lang", "en"}}, package.assets);
+        view = s.call("start", {data, ""})->toObject();
+        QCOMPARE(buttons(), QString("Submit- Shuffle+ Deselect-"));
+        pick(near);
+        send({{"action", "submit"}});
+        QCOMPARE(hint, QString("One away… 3 mistakes left."));
     }
 
     // Le paquet du go reconstitue les mêmes parties et les mêmes tournois que le C++, sur des centaines de journaux

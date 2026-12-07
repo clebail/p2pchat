@@ -173,7 +173,7 @@ connections are reopened without waiting for the idle timeout.
 
 ### 📅 Daily games
 
-Three games a day for the whole conversation, from the 🧩 button at the top (✔ in front of those already played
+Four games a day for the whole conversation, from the 🧩 button at the top (✔ in front of those already played
 today). Every member gets the **same game**, computed from the date (UTC) and the conversation: nothing is
 exchanged to play.
 
@@ -193,12 +193,17 @@ exchanged to play.
   green (right place), yellow (in the word, elsewhere) or grey (not in the word); the on-screen AZERTY keyboard
   shows what you already know. Accents are ignored (“école” is typed ECOLE). Tries must be French words when a
   French dictionary is installed (cf. *Dictionaries* in DEVELOPMENT.md). The word is shown once your game is over.
+- **🎻 Quatuor, the daily groups**: sixteen French words, four groups of four to find (fruits, words that follow
+  “porte-”, slang for money, homophones…), one group of each level, from the simplest (orange) to wordplay (brown).
+  Pick four words and *Submit*; four mistakes allowed, and “one away…” when three of the four go together. Some words
+  seem to fit two groups, but each grid has exactly one solution. *Shuffle* rearranges the words; Enter submits,
+  Escape deselects. A found group turns into a coloured band; a lost game shows them all.
 - **Results**: when you finish, your result is published to the conversation (“🌀 Alice solved today's Haze in
   1:42”, “🔤 Bob found today's Lettro in 4 tries”, shown at the time it was played, also after a restart) and
-  ranked with the others' (Lettro: fewest tries first, then time). Others only see your score, never your path or
+  ranked with the others' (Lettro: fewest tries first, then time; Quatuor: fewest mistakes, then time). Others only see your score, never your path or
   your words. Finished without network (Tor not ready yet), it waits and leaves as soon as the network is back,
   still counting for the day it was played. The chrono starts the first time you open the day's game on a device
-  and keeps running across restarts; an unfinished Lettro keeps its tries too (on that device only, never
+  and keeps running across restarts; an unfinished Lettro or Quatuor keeps its tries too (on that device only, never
   published). Each member checks every published result against the day's game, so nobody
   can claim a solution they did not find; the time itself is declared by each player and cannot be checked.
 - **Group streak**, per game: consecutive days on which at least half of the members succeeded. Your linked

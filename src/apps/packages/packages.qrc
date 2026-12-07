@@ -16,5 +16,8 @@
         <file>lettro/assets/words.txt</file>
         <file>mines/manifest.json</file>
         <file>mines/app.js</file>
+        <file>quatuor/manifest.json</file>
+        <file>quatuor/app.js</file>
+        <file>quatuor/assets/groups.txt</file>
     </qresource>
 </RCC>
