@@ -173,7 +173,7 @@ connections are reopened without waiting for the idle timeout.
 
 ### 📅 Daily games
 
-Two games a day for the whole conversation, from the 🧩 button at the top (✔ in front of those already played
+Three games a day for the whole conversation, from the 🧩 button at the top (✔ in front of those already played
 today). Every member gets the **same game**, computed from the date (UTC) and the conversation: nothing is
 exchanged to play.
 
@@ -181,6 +181,14 @@ exchanged to play.
   through every cell, from neighbour to neighbour, touching the numbers in order from 1 to the last one. Drag with
   the mouse (going back over the previous cell erases it, clicking a cell of the path cuts it there), or use the
   arrow keys and Backspace. Each grid has exactly one solution.
+- **🧱 Casa, the daily tiling**: a 6×6 board with a few dead cells, and a set of pieces of seven shapes (a single
+  square, a domino, an S, an L of three squares, a T, a P of five squares and an L of four), not always all of them
+  and each one twice at most. Cover every free cell with all the pieces, without overlaps. Each piece can be turned
+  (no mirror) and placed small (each square covers one cell) or large (each square covers 2×2 cells): working out
+  which ones are large is part of the puzzle. Pick a piece below the grid, use *Turn* and *Enlarge*/*Shrink*, then
+  click a cell to place it there (centred on it as far as possible); click a placed piece to take it back, or drag it.
+  Keyboard: R turns, + and - resize, arrows move, Backspace removes. The window shows how many cells are left to
+  cover. Any valid tiling counts.
 - **🔤 Lettro, the daily word**: find a 5-letter French word in 6 tries at most. After each try, a letter turns
   green (right place), yellow (in the word, elsewhere) or grey (not in the word); the on-screen AZERTY keyboard
   shows what you already know. Accents are ignored (“école” is typed ECOLE). Tries must be French words when a

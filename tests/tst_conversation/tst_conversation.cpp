@@ -1699,7 +1699,12 @@ private slots:
         db.show();
         db.input({{"select", round}});
         QVERIFY(clickButton(db, "Rouge"));
-        QVERIFY(clickButton(db, "Bleu")); // la dernière réponse compte
+        // La dernière réponse compte : plus tardive à l'horloge (sous Windows, elle n'avance que par pas de 15 ms
+        // environ ; à la même heure, les deux réponses seraient départagées par leur identifiant, au hasard)
+        const qint64 first = QDateTime::currentMSecsSinceEpoch();
+        while (QDateTime::currentMSecsSinceEpoch() <= first)
+            QTest::qWait(1);
+        QVERIFY(clickButton(db, "Bleu"));
         auto votesOf = [](PackageApp *host) {
             return host->state().value("polls").toArray()[0].toObject().value("votes").toObject();
         };

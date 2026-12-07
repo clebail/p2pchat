@@ -1,6 +1,8 @@
 <RCC>
     <!-- Jeux intégrés (cf. src/apps/package.h) : ":/apps/<id>/…" -->
     <qresource prefix="/apps">
+        <file>casa/manifest.json</file>
+        <file>casa/app.js</file>
         <file>cocoban/manifest.json</file>
         <file>cocoban/app.js</file>
         <file>cocoban/assets/levels.txt</file>

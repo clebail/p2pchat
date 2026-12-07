@@ -4,7 +4,7 @@ An app is a small JavaScript program that members of a conversation share and ru
 a poll, a shared list. Everything it knows comes from **records** signed by the members and synchronized by the
 conversation; every device runs the same code on the same records and reaches the same result.
 
-This guide is for authors. The design and its reasons are in [APP_PLATFORM.md](APP_PLATFORM.md). The five built-in
+This guide is for authors. The design and its reasons are in [APP_PLATFORM.md](APP_PLATFORM.md). The six built-in
 apps are the reference examples, in `src/apps/packages/`:
 
 | App | Kind | Read it for |
@@ -14,6 +14,7 @@ apps are the reference examples, in `src/apps/packages/`:
 | ⚫ Go (`go`) | `match` | between members: challenges, forms, deadlines, tournaments, conflicts between devices |
 | 🔤 Lettro (`lettro`) | `daily` | the daily game: a word list, the dictionary (`ctx.isWord`), the keyboard |
 | 🌀 Haze (`haze`) | `daily` | a heavy computation (`day`), the mouse dragged across a grid, buttons |
+| 🧱 Casa (`casa`) | `daily` | a selection and buttons that act on it (turn, resize), a piece dragged across a grid, a hint |
 
 ## A package
 

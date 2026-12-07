@@ -1,0 +1,12 @@
+{
+    "id": "casa",
+    "name": "Casa",
+    "version": 1,
+    "api": 1,
+    "icon": "🧱",
+    "kind": "daily",
+    "description": {
+        "fr": "Le pavage du jour",
+        "en": "The daily tiling"
+    }
+}

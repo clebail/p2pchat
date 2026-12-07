@@ -715,6 +715,251 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         QVERIFY(view.value("readOnly").toBool());
     }
 
+    // Cases couvertes par une pièce de Casa (forme : point, domino, S, L de trois carrés, T, P, L de quatre carrés ; pose : [rotation,
+    // taille, case du coin en haut à gauche]), recalculées ici sans le paquet : quarts de tour dans le sens des
+    // aiguilles d'une montre ; vide si elle sort du plateau (6×6)
+    static QVector<int> casaCells(int shape, const QJsonArray &placement)
+    {
+        static const QVector<QVector<QPoint>> shapes{ // (ligne, colonne)
+            {{0, 0}}, {{0, 0}, {1, 0}}, {{0, 1}, {1, 0}, {1, 1}, {2, 0}}, {{0, 0}, {0, 1}, {1, 0}},
+            {{0, 0}, {1, 0}, {1, 1}, {2, 0}}, {{0, 0}, {1, 0}, {1, 1}, {2, 0}, {2, 1}}, {{0, 0}, {1, 0}, {2, 0}, {2, 1}}};
+        QVector<QPoint> squares = shapes.at(shape);
+        for (int r = 0; r < placement.at(0).toInt(); ++r) {
+            int rows = 0;
+            for (const QPoint &p : squares)
+                rows = std::max(rows, p.x());
+            for (QPoint &p : squares)
+                p = QPoint(p.y(), rows - p.x());
+        }
+        const int k = placement.at(1).toInt(), cell = placement.at(2).toInt();
+        QVector<int> out;
+        for (const QPoint &p : squares)
+            for (int dr = 0; dr < k; ++dr)
+                for (int dc = 0; dc < k; ++dc) {
+                    const int row = cell / 6 + p.x() * k + dr, col = cell % 6 + p.y() * k + dc;
+                    if (row >= 6 || col >= 6)
+                        return {};
+                    out << row * 6 + col;
+                }
+        return out;
+    }
+
+    // Les règles de Casa, figées : plateau tiré (cases mortes, pièces, pavage), jugement des résultats publiés.
+    // Chaque plateau a son pavage : toutes les cases libres, une fois chacune
+    void casaPackageRules()
+    {
+        const Package package = *Package::builtIn("casa");
+        QCOMPARE(package.kind, QString("daily"));
+        QStringList boards;
+        for (const QString group : {"conversation", "0123456789abcdef"}) {
+            ScriptRules js(package, group);
+            for (int i = 0; i < 30; ++i) {
+                const QJsonObject board = js.dayData(QDate(2026, 12, 1).addDays(i * 3)).toObject();
+                QVERIFY2(js.error().isEmpty(), qPrintable(js.error()));
+                boards << QString::fromUtf8(QJsonDocument(board).toJson(QJsonDocument::Compact));
+                const QJsonArray pieces = board.value("pieces").toArray(), solution = board.value("solution").toArray();
+                QCOMPARE(board.value("size").toInt(), 6);
+                QCOMPARE(pieces.size(), solution.size());
+                QVERIFY(pieces.size() >= 6 && pieces.size() <= 9);
+                QSet<int> covered;
+                for (const QJsonValue &c : board.value("dead").toArray())
+                    covered.insert(c.toInt());
+                const int dead = covered.size();
+                QVERIFY(dead >= 3 && dead <= 7);
+                QVERIFY(board.value("dead").toArray().size() == dead);
+                int big = 0, bigCells = 0, points = 0;
+                for (int p = 0; p < pieces.size(); ++p) {
+                    big += solution.at(p).toArray().at(1).toInt() == 2;
+                    if (solution.at(p).toArray().at(1).toInt() == 2)
+                        bigCells += casaCells(pieces.at(p).toInt(), solution.at(p).toArray()).size();
+                    points += pieces.at(p).toInt() == 0 && solution.at(p).toArray().at(1).toInt() == 1;
+                    for (int c : casaCells(pieces.at(p).toInt(), solution.at(p).toArray())) {
+                        QVERIFY(!covered.contains(c));
+                        covered.insert(c);
+                    }
+                }
+                QCOMPARE(covered.size(), 36);
+                QVERIFY(big >= 1 && big <= 2 && bigCells <= 16);
+                QVERIFY(points <= 1);
+                QMap<int, int> perShape; // une même forme deux fois au plus
+                for (const QJsonValue &shape : pieces)
+                    QVERIFY(++perShape[shape.toInt()] <= 2);
+            }
+        }
+        QCOMPARE(digest(boards.join('\n')), QString("32dde2e8454afd29"));
+
+        ScriptRules js(package, "conversation");
+        const QDate day(2026, 12, 2);
+        const QJsonObject board = js.dayData(day).toObject();
+        const QJsonArray solution = board.value("solution").toArray();
+        auto join = [](const QJsonArray &placements) {
+            QStringList out;
+            for (const QJsonValue &p : placements)
+                for (const QJsonValue &n : p.toArray())
+                    out << QString::number(n.toInt());
+            return out.join(',');
+        };
+        QJsonArray turned = solution, swapped = solution, small = solution, shorter = solution;
+        QJsonArray first = turned.at(0).toArray();
+        first[0] = (first.at(0).toInt() + 1) % 4;
+        turned[0] = first;
+        swapped[0] = solution.at(1);
+        swapped[1] = solution.at(0); // pièces échangées : formes à la mauvaise place (ou pas, si identiques)
+        for (int p = 0; p < small.size(); ++p) {
+            QJsonArray a = small.at(p).toArray();
+            a[1] = 1;
+            small[p] = a;
+        }
+        shorter.removeLast();
+        QStringList payloads;
+        for (const QString &ms : {QString("61000"), QString(" 61000"), QString("+61000"), QString("-5"), QString()})
+            for (const QString &placements : {join(solution), join(turned), join(swapped), join(small), join(shorter),
+                                              join(solution) + ",0", join(solution).replace(",", ", "),
+                                              QString("1,2,x"), QString()})
+                payloads << ms + ';' + placements;
+        payloads << "" << join(solution) << "61000;" + join(solution) + ";1";
+        QCOMPARE(verdicts(js, day, payloads), QString("2 0daa8e5336ecce3a"));
+    }
+
+    // L'interface du paquet Casa : choisir une pièce, la tourner, l'agrandir, la poser d'un clic (centrée sur la case),
+    // la reprendre, la déplacer au clavier ou en glissant ; posées toutes à leur place, la partie se fige et se publie
+    void casaPackageInterface()
+    {
+        const Package package = *Package::builtIn("casa");
+        Script s;
+        QVERIFY(s.load(package.source));
+        s.setContext({{"seed", "conversation"}, {"lang", "fr"}}, package.assets);
+        QJsonObject data = ScriptRules(package, "conversation").dayData(QDate(2026, 12, 9)).toObject();
+        const QJsonArray solution = data.take("solution").toArray();
+        const QJsonArray pieces = data.value("pieces").toArray();
+        QJsonObject view = s.call("start", {data, ""})->toObject();
+        bool done = false;
+        QString hint;
+        auto send = [&](const QJsonObject &event) {
+            const QJsonObject r = s.call("input", {data, view, event})->toObject();
+            view = r.value("view").toObject();
+            done = r.value("done").toBool();
+            hint = r.value("hint").toString();
+        };
+        auto piece = [&](int i) { return view.value("pieces").toArray().at(i).toObject(); };
+        auto buttons = [&] {
+            QStringList out;
+            for (const QJsonValue &b : s.call("buttons", {data, view})->toArray())
+                out << b.toObject().value("label").toString() + (b.toObject().value("enabled").toBool() ? "+" : "-");
+            return out.join(' ');
+        };
+        // Centre (en cases) d'une pose : la case cliquée pour l'y mettre
+        auto centerCell = [&](int i, const QJsonArray &placement) {
+            const QVector<int> cells = casaCells(pieces.at(i).toInt(), placement);
+            double r = 0, c = 0;
+            for (int x : cells) {
+                r += x / 6 + 0.5;
+                c += x % 6 + 0.5;
+            }
+            return int(r / cells.size()) * 6 + int(c / cells.size());
+        };
+        QCOMPARE(buttons(), QString("Tourner- Agrandir- Recommencer-"));
+        send({{"click", "cell:0"}}); // aucune pièce choisie : rien
+        QCOMPARE(piece(0).value("cell").toInt(), -1);
+        send({{"click", "piece:0"}});
+        QCOMPARE(view.value("sel").toInt(), 0);
+        QCOMPARE(buttons(), QString("Tourner+ Agrandir+ Recommencer-"));
+        send({{"click", "piece:0"}}); // recliquée : lâchée
+        QCOMPARE(view.value("sel").toInt(), -1);
+        send({{"click", "piece:0"}});
+        send({{"action", "turn"}});
+        send({{"key", "r"}});
+        QCOMPARE(piece(0).value("rot").toInt(), 2);
+        send({{"action", "size"}});
+        QCOMPARE(piece(0).value("k").toInt(), 2);
+        QCOMPARE(buttons(), QString("Tourner+ Réduire+ Recommencer+"));
+        send({{"key", "-"}});
+        QCOMPARE(piece(0).value("k").toInt(), 1);
+        send({{"action", "restart"}});
+        QCOMPARE(piece(0).value("rot").toInt(), 0);
+        QCOMPARE(view.value("sel").toInt(), -1);
+
+        // Posée, reprise d'un clic sur la grille, déplacée aux flèches, retirée
+        const int free = 36 - data.value("dead").toArray().size();
+        send({{"click", "piece:0"}});
+        const QJsonArray target = solution.at(0).toArray();
+        if (target.at(1).toInt() == 2)
+            send({{"action", "size"}});
+        for (int r = 0; r < target.at(0).toInt(); ++r)
+            send({{"action", "turn"}});
+        send({{"click", QString("cell:%1").arg(centerCell(0, target))}});
+        QCOMPARE(piece(0).value("cell").toInt(), target.at(2).toInt());
+        QCOMPARE(hint, QString("%1 cases à couvrir").arg(free - casaCells(pieces.at(0).toInt(), target).size()));
+        send({{"click", QString("cell:%1").arg(centerCell(0, target))}}); // sur elle : reprise
+        QCOMPARE(view.value("sel").toInt(), 0);
+        QCOMPARE(piece(0).value("cell").toInt(), -1);
+        QCOMPARE(hint, QString("%1 cases à couvrir").arg(free));
+        send({{"drag", QString("cell:%1").arg(centerCell(0, target))}}); // glissée : elle suit
+        QCOMPARE(piece(0).value("cell").toInt(), target.at(2).toInt());
+        send({{"key", "Backspace"}});
+        QCOMPARE(piece(0).value("cell").toInt(), -1);
+        send({{"key", "Escape"}});
+        QCOMPARE(view.value("sel").toInt(), -1);
+        send({{"action", "restart"}}); // orientation et taille d'origine
+
+        // Toutes à leur place : la dernière pose termine la partie
+        for (int i = 0; i < solution.size(); ++i) {
+            const QJsonArray p = solution.at(i).toArray();
+            send({{"click", QString("piece:%1").arg(i)}});
+            QCOMPARE(view.value("sel").toInt(), i);
+            if (p.at(1).toInt() == 2)
+                send({{"action", "size"}});
+            for (int r = 0; r < p.at(0).toInt(); ++r)
+                send({{"action", "turn"}});
+            // Deux poses se valent parfois (centre entre deux cases) : mal posée, la pièce est reprise d'un clic et
+            // essayée sur sa case suivante ; à défaut, posée sur la première, elle est poussée aux flèches
+            const QVector<int> cells = casaCells(pieces.at(i).toInt(), p);
+            for (int c : cells) {
+                send({{"click", QString("cell:%1").arg(c)}});
+                if (piece(i).value("cell").toInt() == p.at(2).toInt())
+                    break;
+                if (piece(i).value("cell").toInt() >= 0)
+                    send({{"click", QString("cell:%1").arg(c)}});
+            }
+            if (piece(i).value("cell").toInt() != p.at(2).toInt()) {
+                send({{"click", QString("cell:%1").arg(cells.first())}});
+                const int at = piece(i).value("cell").toInt(), to = p.at(2).toInt();
+                QVERIFY(at >= 0);
+                for (int d = at / 6; d != to / 6; d += d < to / 6 ? 1 : -1)
+                    send({{"key", d < to / 6 ? "ArrowDown" : "ArrowUp"}});
+                for (int d = at % 6; d != to % 6; d += d < to % 6 ? 1 : -1)
+                    send({{"key", d < to % 6 ? "ArrowRight" : "ArrowLeft"}});
+            }
+            QCOMPARE(piece(i).value("cell").toInt(), p.at(2).toInt());
+            QCOMPARE(done, i == solution.size() - 1);
+        }
+        QVERIFY(view.value("solved").toBool() && view.value("readOnly").toBool());
+        QCOMPARE(buttons(), QString("Tourner- Agrandir- Recommencer-"));
+        send({{"click", "piece:0"}}); // résolue : plus rien ne bouge
+        QCOMPARE(piece(0).value("cell").toInt(), solution.at(0).toArray().at(2).toInt());
+        const QString payload = s.call("result", {data, view, 61000})->toString();
+        QVERIFY(payload.startsWith("61000;"));
+        QVERIFY(s.call("check", {data, payload})->toObject().value("solved").toBool());
+
+        // Scène : une case cliquable par case de la grille et par pièce
+        const QJsonObject scene = s.call("render", {data, view})->toObject();
+        int cells = 0, tray = 0;
+        for (const QJsonValue &v : scene.value("items").toArray()) {
+            cells += v.toObject().value("id").toString().startsWith("cell:");
+            tray += v.toObject().value("id").toString().startsWith("piece:");
+        }
+        QCOMPARE(cells, 36);
+        QCOMPARE(tray, pieces.size());
+
+        // Déjà jouée : relue, figée ; un résultat abîmé ne pose rien
+        view = s.call("played", {data, payload})->toObject();
+        QCOMPARE(piece(0).value("cell").toInt(), solution.at(0).toArray().at(2).toInt());
+        QVERIFY(view.value("readOnly").toBool() && view.value("solved").toBool());
+        view = s.call("played", {data, "1;2"})->toObject();
+        QCOMPARE(piece(0).value("cell").toInt(), -1);
+        QVERIFY(view.value("readOnly").toBool());
+    }
+
     // Le paquet du go reconstitue les mêmes parties et les mêmes tournois que le C++, sur des centaines de journaux
     // tirés au hasard (défis, coups légaux ou non, embranchements, décomptes, délais, tournois, enregistrements forgés)
     // Les journaux de go figés (tests/tst_script/go-logs.bin, qCompress d'un JSON) : 300 journaux tirés au hasard
