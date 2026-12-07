@@ -1,5 +1,6 @@
 #pragma once
 #include "chatmodel.h"
+#include "theme.h"
 
 #include <QColor>
 #include <QFont>
@@ -8,19 +9,21 @@
 
 class QTextLayout;
 
-// Apparence de la conversation (Material 3, thème clair) : couleurs, dimensions, polices et mise en page
+// Apparence de la conversation (Material 3, clair ou sombre) : couleurs, dimensions, polices et mise en page
 // du texte des bulles. Partagé par le délégué de dessin, la vue et la barre de survol.
 namespace ChatStyle {
 
-// Palette Material 3 (thème clair)
-inline const QColor MineBubble("#d3e3fd"), MineText("#041e49");
-inline const QColor OtherBubble("#e9eef6"), OtherText("#1f1f1f");
-inline const QColor MentionBubble("#fdefc3"); // message qui nous mentionne
-inline const QColor MentionText("#0b57d0");   // « @pseudo »
-inline const QColor LinkText("#0b57d0");
-inline const QColor SearchHighlight("#fde293");
-inline const QColor MarkerColor("#d93025");   // « Nouveaux messages »
-inline const QColor Muted("#5f6368");
+// Couleurs du thème (cf. theme.h), lues à chaque dessin : la conversation suit le passage au mode sombre
+inline QColor MineBubble() { return Theme::colors().mineBubble; }
+inline QColor MineText() { return Theme::colors().mineText; }
+inline QColor OtherBubble() { return Theme::colors().otherBubble; }
+inline QColor OtherText() { return Theme::colors().otherText; }
+inline QColor MentionBubble() { return Theme::colors().mentionBubble; } // message qui nous mentionne
+inline QColor MentionText() { return Theme::colors().link; }            // « @pseudo »
+inline QColor LinkText() { return Theme::colors().link; }
+inline QColor SearchHighlight() { return Theme::colors().searchHighlight; }
+inline QColor MarkerColor() { return Theme::colors().marker; } // « Nouveaux messages »
+inline QColor Muted() { return Theme::colors().muted; }
 
 constexpr int Side = 14;        // marge latérale
 constexpr int Avatar = 32;      // diamètre de l'avatar

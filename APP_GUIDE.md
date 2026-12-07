@@ -370,7 +370,10 @@ A scene is plain data, drawn scaled to the window without distortion:
 All of them take `opacity` (0 to 1), `dash` and `hoverOnly` (drawn only under the pointer: a move you could play). A
 rectangle, circle or image with an `id` answers clicks, drags and right clicks; the last one drawn wins. Colors are
 `#rrggbb`, `#aarrggbb` or a name of the application's palette: `ink`, `accent`, `danger`, `correct`, `present`,
-`absent`, `key`, `empty`, `typed`, `wood`, `white`, `black`. 5,000 elements at most.
+`absent`, `key`, `empty`, `typed`, `wood`, `white`, `black`. 5,000 elements at most. In dark mode, `ink`, `accent`,
+`key`, `empty` and `typed` turn light on dark (light ink, dark keys and empty cells), so draw what sits on the window's
+background with them; `#rrggbb` colours never change, which suits a board with its own light background. A text
+or a line without a colour is in `ink`.
 
 On a touch screen (the Android app), two fingers zoom and pan the scene, and a long press is a right click. With
 `swipe: true` in the scene, a finger sliding across it (instead of dragging over elements) sends an arrow key in its

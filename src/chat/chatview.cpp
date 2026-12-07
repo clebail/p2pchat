@@ -65,10 +65,6 @@ ChatView::ChatView(QWidget *parent) : QListView(parent), m_model(new ChatModel(t
     m_downButton->setObjectName("downButton");
     m_downButton->setCursor(Qt::PointingHandCursor);
     m_downButton->setToolTip(tr("Aller aux derniers messages"));
-    m_downButton->setStyleSheet(
-        "QToolButton#downButton { background: #ffffff; color: #0b57d0; border: 1px solid #c4c7c5;"
-        " border-radius: 18px; padding: 0 13px; min-height: 34px; font-size: 15px; font-weight: 600; }"
-        "QToolButton#downButton:hover { background: #e9eef6; }");
     m_downButton->hide();
     connect(m_downButton, &QToolButton::clicked, this, [this] { scrollToBottom(); });
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &ChatView::updateDownButton);
@@ -127,10 +123,28 @@ ChatView::ChatView(QWidget *parent) : QListView(parent), m_model(new ChatModel(t
     setResizeMode(QListView::Adjust);
     setUniformItemSizes(false);
     setFrameShape(QFrame::NoFrame);
+    // Couleurs du thème : fond, « ↓ », barre de survol ; refaites au passage du clair au sombre (les bulles, elles,
+    // lisent le thème à chaque dessin)
+    applyTheme();
+    connect(Theme::Notifier::instance(), &Theme::Notifier::changed, this, &ChatView::applyTheme);
     connect(this, &QListView::clicked, this, [this](const QModelIndex &idx) {
         m_model->toggleExpanded(idx.row());
         scheduleDelayedItemsLayout(); // la hauteur de la ligne change
     });
+}
+
+void ChatView::applyTheme()
+{
+    // Feuille de style plutôt que palette : celle de la fenêtre (cf. AppStyle) l'emporterait sur la palette
+    const Theme::Colors &c = Theme::colors();
+    setStyleSheet(
+        QStringLiteral("ChatView { background: %1; }"
+                       "QToolButton#downButton { background: %1; color: %2; border: 1px solid %3;"
+                       " border-radius: 18px; padding: 0 13px; min-height: 34px; font-size: 15px; font-weight: 600; }"
+                       "QToolButton#downButton:hover { background: %4; }")
+            .arg(Theme::hex(c.surface), Theme::hex(c.link), Theme::hex(c.outline), Theme::hex(c.hover)));
+    m_hoverBar->applyTheme();
+    viewport()->update();
 }
 
 QColor ChatView::colorFor(const QString &name)

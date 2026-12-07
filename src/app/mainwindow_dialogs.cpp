@@ -23,6 +23,7 @@
 #include "switchboard.h"
 #include "terminalsession.h"
 #include "terminalsharing.h"
+#include "theme.h"
 #include "torservice.h"
 #include "plainbox.h"
 
@@ -658,11 +659,13 @@ void MainWindow::showSafetyNumber(const QString &onion)
     mono.setPointSizeF(mono.pointSizeF() * 1.8);
     mono.setLetterSpacing(QFont::AbsoluteSpacing, 2);
     code->setFont(mono);
-    code->setStyleSheet("QLabel { background: #f0f4f9; border-radius: 12px; padding: 16px; color: #1f1f1f; }");
+    code->setStyleSheet(QStringLiteral("QLabel { background: %1; border-radius: 12px; padding: 16px; color: %2; }")
+                            .arg(Theme::hex(Theme::colors().surfaceContainer), Theme::hex(Theme::colors().onSurface)));
     lay->addWidget(code);
-    auto *state = new QLabel(verified ? tr("<span style='color:#188038'>✔ Vous avez vérifié l'identité de %1.</span>")
-                                            .arg(nick.toHtmlEscaped())
-                                      : tr("<span style='color:#5f6368'>Identité pas encore vérifiée.</span>"),
+    auto *state = new QLabel(verified ? tr("<span style='color:%2'>✔ Vous avez vérifié l'identité de %1.</span>")
+                                            .arg(nick.toHtmlEscaped(), Theme::hex(Theme::colors().success))
+                                      : tr("<span style='color:%1'>Identité pas encore vérifiée.</span>")
+                                            .arg(Theme::hex(Theme::colors().muted)),
                              &dlg);
     lay->addWidget(state);
 
@@ -731,7 +734,7 @@ void MainWindow::shareTerminal()
                                "contrôle ou arrêter à tout moment (menu ⋮, ou « exit » dans la console)."),
                             &dlg);
     warn->setWordWrap(true);
-    warn->setStyleSheet("color: #5f6368;");
+    warn->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::hex(Theme::colors().muted)));
     lay->addWidget(warn);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     buttons->button(QDialogButtonBox::Ok)->setText(tr("Proposer"));

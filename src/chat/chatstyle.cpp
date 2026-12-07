@@ -164,7 +164,9 @@ void prepareMessageLayout(QTextLayout &tl, const ChatEntry &e, const QString &se
         r.length = c.length;
         r.format.setFontFamilies({mono.family()}); // Qt ≥ 5.13 ; setFontFamily est obsolète en Qt 6
         r.format.setFontFixedPitch(true);
-        r.format.setBackground(QColor(0, 0, 0, c.block ? 20 : 16));
+        QColor shade = Theme::colors().overlay;
+        shade.setAlpha(shade.alpha() + (c.block ? 4 : 0));
+        r.format.setBackground(shade);
         formats.append(r);
     }
     const QString term = ChatModel::fold(searchTerm);
@@ -174,7 +176,7 @@ void prepareMessageLayout(QTextLayout &tl, const ChatEntry &e, const QString &se
             QTextLayout::FormatRange r;
             r.start = i;
             r.length = int(term.size());
-            r.format.setBackground(SearchHighlight);
+            r.format.setBackground(SearchHighlight());
             formats.append(r);
         }
     }
@@ -183,7 +185,7 @@ void prepareMessageLayout(QTextLayout &tl, const ChatEntry &e, const QString &se
         r.start = l.start;
         r.length = l.length;
         r.format.setFontUnderline(true);
-        r.format.setForeground(LinkText);
+        r.format.setForeground(LinkText());
         formats.append(r);
     }
     // Accents graves : masqués (transparents et minuscules), sans toucher au texte
@@ -201,7 +203,7 @@ void prepareMessageLayout(QTextLayout &tl, const ChatEntry &e, const QString &se
         r.start = m.first;
         r.length = m.second;
         r.format.setFontWeight(QFont::DemiBold);
-        r.format.setForeground(MentionText);
+        r.format.setForeground(MentionText());
         formats.append(r);
     }
     tl.setFormats(formats);

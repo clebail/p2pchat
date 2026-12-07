@@ -11,6 +11,7 @@
 #include "packageapp.h"
 #include "protocol.h"
 #include "scriptrules.h"
+#include "theme.h"
 
 #include <QDateTime>
 #include <QImage>
@@ -303,9 +304,9 @@ QString Conversation::subtitle() const
     if (!m_store->inGroup())
         return isBlank() ? tr("Nouvelle conversation") : tr("Vous avez quitté cette conversation");
     if (list.isEmpty())
-        return dot.arg("#e37400") + tr("En attente de la première personne invitée…");
+        return dot.arg(Theme::hex(Theme::colors().pending)) + tr("En attente de la première personne invitée…");
     if (const QString typing = typingText(); !typing.isEmpty())
-        return dot.arg("#188038") + QStringLiteral("<i>%1</i>").arg(typing.toHtmlEscaped());
+        return dot.arg(Theme::hex(Theme::colors().success)) + QStringLiteral("<i>%1</i>").arg(typing.toHtmlEscaped());
     // Les membres vus en ligne par un autre sont joignables : nos messages passent par lui
     // Par personne : en ligne dès qu'un de ses postes l'est (directement de préférence)
     const QHash<QString, QString> relayed = m_node->relayedOnline();
@@ -328,10 +329,10 @@ QString Conversation::subtitle() const
             allDirect = allDirect && !shown.value(person).contains(QStringLiteral(" (via "));
         }
     if (online.isEmpty())
-        return dot.arg("#9aa0a6") + tr("Personne n'est en ligne");
+        return dot.arg(Theme::hex(Theme::colors().disabled)) + tr("Personne n'est en ligne");
     if (online.size() == persons.size() && allDirect)
-        return dot.arg("#188038") + (persons.size() == 1 ? tr("En ligne") : tr("Tout le monde est en ligne"));
-    return dot.arg("#188038") + tr("En ligne : %1").arg(online.join(", "));
+        return dot.arg(Theme::hex(Theme::colors().success)) + (persons.size() == 1 ? tr("En ligne") : tr("Tout le monde est en ligne"));
+    return dot.arg(Theme::hex(Theme::colors().success)) + tr("En ligne : %1").arg(online.join(", "));
 }
 
 QString Conversation::subtitleToolTip() const

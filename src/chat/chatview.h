@@ -114,6 +114,7 @@ protected:
 private:
     void appendEntry(const ChatEntry &e);
     void updateDownButton();
+    void applyTheme(); // fond, « ↓ » et barre de survol aux couleurs du thème
     void showHoverBar(const QModelIndex &index);
     void hideHoverBarSoon(); // sauf si le pointeur est passé sur la barre
     void pruneAnimations();  // arrête celles qui ne sont plus visibles

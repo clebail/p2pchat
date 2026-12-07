@@ -23,6 +23,7 @@
 #include "switchboard.h"
 #include "terminalsession.h"
 #include "terminalsharing.h"
+#include "theme.h"
 #include "torservice.h"
 #include "phone.h"
 #include "plainbox.h"
@@ -136,6 +137,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_phone(Phone::en
 #endif
 
     buildUi();
+    applyTheme();
+    // Passage du système au mode sombre ou clair : couleurs refaites aussitôt
+    connect(Theme::Notifier::instance(), &Theme::Notifier::changed, this, [this] {
+        applyTheme();
+        updateStatus(); // ligne d'état en HTML, aux couleurs du thème
+    });
     if (m_phone)
         qApp->installEventFilter(this); // touche retour (cf. eventFilter)
     applySpelling();
@@ -589,9 +596,9 @@ void MainWindow::updateStatus()
     // Réseau d'abord (commun à toutes les conversations), puis l'état de celle-ci
     const QString dot = QStringLiteral("<span style='color:%1'>●</span> ");
     if (!m_torError.isEmpty())
-        m_subtitle->setText(dot.arg("#d93025") + tr("Tor : %1").arg(m_torError.toHtmlEscaped()));
+        m_subtitle->setText(dot.arg(Theme::hex(Theme::colors().marker)) + tr("Tor : %1").arg(m_torError.toHtmlEscaped()));
     else if (m_onion.isEmpty())
-        m_subtitle->setText(dot.arg("#e37400") + tr("Connexion au réseau… %1").arg(m_torStatus.toHtmlEscaped()));
+        m_subtitle->setText(dot.arg(Theme::hex(Theme::colors().pending)) + tr("Connexion au réseau… %1").arg(m_torStatus.toHtmlEscaped()));
     else
         m_subtitle->setText(m_shown->subtitle());
     m_subtitle->setToolTip(m_shown->subtitleToolTip());
@@ -617,9 +624,9 @@ void MainWindow::startReply(const QString &id, const QString &author, const QStr
         cancelReply(); // on ne répond pas en modifiant
     const bool mine = m_node->isMine(id);
     m_replyTo = id;
-    m_replyLabel->setText(tr("Réponse à <b>%1</b><br><span style='color:#5f6368'>%2</span>")
+    m_replyLabel->setText(tr("Réponse à <b>%1</b><br><span style='color:%3'>%2</span>")
                               .arg((mine ? tr("vous-même") : author).toHtmlEscaped(),
-                                   ChatView::excerpt(text, 90).toHtmlEscaped()));
+                                   ChatView::excerpt(text, 90).toHtmlEscaped(), Theme::hex(Theme::colors().muted)));
     m_replyBar->setVisible(true);
     m_input->setFocus();
 }
@@ -634,8 +641,8 @@ void MainWindow::startEdit(const QString &id, const QString &text)
     const QString whose = msg.value("mine").toBool()
                               ? tr("Modification de votre message")
                               : tr("Modification du message de %1 (modération)").arg(memberNick(msg.value("a").toString()));
-    m_replyLabel->setText(tr("<b>%1</b><br><span style='color:#5f6368'>Entrée : enregistrer · Échap : annuler</span>")
-                              .arg(whose.toHtmlEscaped()));
+    m_replyLabel->setText(tr("<b>%1</b><br><span style='color:%2'>Entrée : enregistrer · Échap : annuler</span>")
+                              .arg(whose.toHtmlEscaped(), Theme::hex(Theme::colors().muted)));
     m_replyBar->setVisible(true);
     m_input->setText(text);
     m_input->setFocus();
@@ -880,8 +887,8 @@ void MainWindow::askDirectInvitation(Conversation *from, const QString &nick, co
         (name.isEmpty() ? tr("<b>%1</b> vous propose une conversation privée.").arg(nick.toHtmlEscaped())
                         : tr("<b>%1</b> vous invite à la conversation « %2 ».")
                               .arg(nick.toHtmlEscaped(), name.toHtmlEscaped()))
-        + tr("<br><span style='color:#5f6368'>Invitation reçue dans « %1 ».</span>")
-              .arg(from->displayName().toHtmlEscaped());
+        + tr("<br><span style='color:%2'>Invitation reçue dans « %1 ».</span>")
+              .arg(from->displayName().toHtmlEscaped(), Theme::hex(Theme::colors().muted));
     auto *box = new QMessageBox(QMessageBox::Question, tr("Invitation"), text, QMessageBox::NoButton, this);
     QPushButton *accept = box->addButton(tr("Rejoindre"), QMessageBox::AcceptRole);
     box->addButton(tr("Refuser"), QMessageBox::RejectRole);

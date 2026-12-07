@@ -1,5 +1,6 @@
 #include "appview.h"
 #include "chatstyle.h"
+#include "theme.h"
 #include "touchmode.h"
 
 #include <QBuffer>
@@ -78,6 +79,8 @@ AppView::AppView(QWidget *parent) : QWidget(parent)
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true); // survol (hoverOnly)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    // Passage au mode sombre ou clair : la scène relue, ses couleurs nommées avec (cf. color)
+    connect(Theme::Notifier::instance(), &Theme::Notifier::changed, this, [this] { setScene(m_scene); });
     if (TouchMode::enabled())
         setAttribute(Qt::WA_AcceptTouchEvents); // deux doigts : zoom (cf. touch)
     m_longPress.setSingleShot(true);
@@ -92,7 +95,8 @@ AppView::AppView(QWidget *parent) : QWidget(parent)
 
 QColor AppView::color(const QString &name)
 {
-    // Couleurs Material 3, comme la conversation et les autres jeux
+    // Couleurs Material 3, comme la conversation et les autres jeux. En mode sombre, celles qui se posent sur le fond
+    // de la fenêtre s'inversent (encre claire, touches et cases vides sombres) ; les autres ne changent pas.
     static const QHash<QString, QColor> palette{
         {QStringLiteral("correct"), QColor("#146c2e")}, {QStringLiteral("present"), QColor("#c28a00")},
         {QStringLiteral("absent"), QColor("#5f6368")},  {QStringLiteral("key"), QColor("#e9eef6")},
@@ -101,8 +105,15 @@ QColor AppView::color(const QString &name)
         {QStringLiteral("danger"), QColor("#b3261e")},  {QStringLiteral("wood"), QColor("#dcb35c")},
         {QStringLiteral("white"), QColor(Qt::white)},   {QStringLiteral("black"), QColor(Qt::black)},
     };
+    static const QHash<QString, QColor> night{
+        {QStringLiteral("key"), QColor("#3c4043")},   {QStringLiteral("empty"), QColor("#3c4043")},
+        {QStringLiteral("typed"), QColor("#9aa0a6")}, {QStringLiteral("ink"), QColor("#e3e3e3")},
+        {QStringLiteral("accent"), QColor("#a8c7fa")},
+    };
     if (name.startsWith(QLatin1Char('#')) && (name.size() == 7 || name.size() == 9))
         return QColor(name); // #rrggbb, #aarrggbb
+    if (Theme::dark() && night.contains(name))
+        return night.value(name);
     return palette.value(name);
 }
 
@@ -427,7 +438,7 @@ void AppView::paintEvent(QPaintEvent *)
             break;
         case Item::Line:
         case Item::Path: {
-            QPen line = pen(it, it.stroke.isValid() ? it.stroke : QColor(Qt::black), it.width);
+            QPen line = pen(it, it.stroke.isValid() ? it.stroke : color(QStringLiteral("ink")), it.width);
             if (it.round) {
                 line.setCapStyle(Qt::RoundCap);
                 line.setJoinStyle(Qt::RoundJoin);

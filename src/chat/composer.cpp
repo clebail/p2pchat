@@ -2,6 +2,7 @@
 
 #include "markup.h"
 #include "spellchecker.h"
+#include "theme.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QContextMenuEvent>
@@ -69,7 +70,7 @@ protected:
             for (int i = word.first; i < word.first + word.second; ++i) {
                 QTextCharFormat f = format(i);
                 f.setUnderlineStyle(QTextCharFormat::SpellCheckUnderline);
-                f.setUnderlineColor(QColor("#d93025"));
+                f.setUnderlineColor(Theme::colors().marker);
                 setFormat(i, 1, f);
             }
         }

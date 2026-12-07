@@ -337,7 +337,9 @@ function decodeResult(data, payload) {
 const Width = 360, Margin = 8, Gap = 6, RowH = 60;
 const TileW = (Width - 2 * Margin - 3 * Gap) / 4;
 const LevelColors = { 1: "#f3c89a", 2: "#a5d6c1", 3: "#eaa9b6", 4: "#c9ad8c" };
-const Colors = { tile: "#ece6d8", chosen: "#5a5f6b", ink: "#1f1f1f", dot: "#5a5f6b", spent: "#d6d1c4" };
+// Tuiles et bandeaux clairs dans les deux thèmes ; ce qui se pose sur le fond de la fenêtre (erreurs permises) prend
+// les noms de la palette, inversés en mode sombre (cf. AppView)
+const Colors = { tile: "#ece6d8", chosen: "#5a5f6b", ink: "#1f1f1f", dot: "typed", spent: "empty" };
 
 const Messages = {
     fr: {
@@ -465,7 +467,7 @@ const ui = {
         // Erreurs permises : un point par erreur qui reste
         const bottom = Margin + Groups * (RowH + Gap) + 10;
         const label = text(ctx, "mistakes");
-        items.push({ text: label, at: [Width / 2 - 40, bottom + 8], size: 13, color: Colors.ink });
+        items.push({ text: label, at: [Width / 2 - 40, bottom + 8], size: 13, color: "ink" });
         for (let i = 0; i < MaxMistakes; ++i)
             items.push({ circle: [Width / 2 + 40 + i * 18, bottom + 8, 6],
                          fill: i < MaxMistakes - state.mistakes ? Colors.dot : Colors.spent });

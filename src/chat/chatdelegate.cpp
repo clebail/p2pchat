@@ -321,12 +321,16 @@ void ChatDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const 
     // Message rejoint depuis une citation : brièvement mis en évidence
     const auto *view = qobject_cast<const ChatView *>(m_view);
     if (view && view->isFlashed(index))
-        p->fillRect(r.adjusted(0, g.dateHeader ? g.top - 6 : 0, 0, 0), QColor(11, 87, 208, 28));
+        {
+        QColor flash = Theme::colors().primary;
+        flash.setAlpha(Theme::dark() ? 40 : 28);
+        p->fillRect(r.adjusted(0, g.dateHeader ? g.top - 6 : 0, 0, 0), flash);
+    }
 
     // Séparateur de date
     if (g.dateHeader) {
         p->setFont(smallFont(true));
-        p->setPen(Muted);
+        p->setPen(Muted());
         p->drawText(QRect(r.left(), r.top() + g.top - 34, r.width(), 28), Qt::AlignCenter, g.dateText);
     }
 
@@ -337,7 +341,7 @@ void ChatDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const 
         const QFontMetrics fm(smallFont(true));
         const int textW = fm.horizontalAdvance(e.text) + 24;
         const qreal mid = y + g.bubbleH / 2.0;
-        p->setPen(QPen(MarkerColor, 1));
+        p->setPen(QPen(MarkerColor(), 1));
         p->drawLine(QPointF(r.left() + Side, mid), QPointF(r.center().x() - textW / 2.0, mid));
         p->drawLine(QPointF(r.center().x() + textW / 2.0, mid), QPointF(r.right() - Side, mid));
         p->setFont(smallFont(true));
@@ -352,7 +356,7 @@ void ChatDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const 
         QTextLayout tl(e.text, f);
         qreal used = 0;
         layoutText(tl, r.width() - 4 * Side, &used);
-        p->setPen(Muted);
+        p->setPen(Muted());
         tl.draw(p, QPointF(r.left() + (r.width() - used) / 2.0, y));
         p->restore();
         return;
@@ -363,11 +367,11 @@ void ChatDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const 
     const int bubbleLeft = int(bubble.left());
     if (g.nameH) {
         p->setFont(smallFont());
-        p->setPen(Muted);
+        p->setPen(Muted());
         p->drawText(QRect(bubbleLeft + 6, y, r.width(), g.nameH), Qt::AlignLeft | Qt::AlignTop, e.author);
         if (e.authorVerified) { // identité vérifiée de vive voix
             const int x = bubbleLeft + 6 + QFontMetrics(smallFont()).horizontalAdvance(e.author + ' ');
-            p->setPen(QColor("#188038"));
+            p->setPen(Theme::colors().success);
             p->drawText(QRect(x, y, r.width(), g.nameH), Qt::AlignLeft | Qt::AlignTop, QStringLiteral("✔"));
         }
         y += g.nameH;
@@ -377,15 +381,17 @@ void ChatDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const 
     const qreal top = g.first ? RBig : RSmall, bottom = g.last ? RBig : RSmall;
     const QPainterPath path = e.mine ? roundedPath(bubble, RBig, top, bottom, RBig)
                                      : roundedPath(bubble, top, RBig, RBig, bottom);
-    p->fillPath(path, e.mine ? MineBubble : e.mentionsMe ? MentionBubble : OtherBubble);
+    p->fillPath(path, e.mine ? MineBubble() : e.mentionsMe ? MentionBubble() : OtherBubble());
 
     // Citation : barre de la couleur de l'auteur cité, son nom et un extrait
     if (g.quoteH) {
         const QRectF q = quoteRect(g, bubble);
         QPainterPath box;
         box.addRoundedRect(q, 8, 8);
-        p->fillPath(box, QColor(0, 0, 0, 16));
-        const QColor accent = e.replyFound ? ChatView::colorFor(e.replyAuthor) : Muted;
+        p->fillPath(box, Theme::colors().overlay);
+        QColor accent = e.replyFound ? ChatView::colorFor(e.replyAuthor) : Muted();
+        if (e.replyFound && Theme::dark()) // couleur de l'avatar, éclaircie pour se lire sur une bulle sombre
+            accent = accent.lighter(170);
         p->fillRect(QRectF(q.left(), q.top() + 4, 3, q.height() - 8), accent);
         const QFontMetrics bold(smallFont(true));
         p->setFont(smallFont(true));
@@ -395,7 +401,7 @@ void ChatDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const 
                     bold.elidedText(e.replyFound ? e.replyAuthor : QObject::tr("Message cité"), Qt::ElideRight,
                                     int(q.width()) - QuotePadL - QuotePadR));
         p->setFont(smallFont());
-        p->setPen(Muted);
+        p->setPen(Muted());
         p->drawText(QRectF(q.left() + QuotePadL, q.top() + QuotePadV + bold.height(),
                            q.width() - QuotePadL - QuotePadR, q.height() - 2 * QuotePadV - bold.height()),
                     Qt::AlignLeft | Qt::AlignVCenter, g.quoteText);
@@ -436,7 +442,7 @@ void ChatDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const 
         QTextLayout tl;
         prepareMessageLayout(tl, e, view ? view->searchTerm() : QString());
         layoutText(tl, g.bubbleW - 2 * PadH + 1, nullptr);
-        p->setPen(e.mine ? MineText : OtherText);
+        p->setPen(e.mine ? MineText() : OtherText());
         tl.draw(p, QPointF(bubble.left() + PadH, bubble.top() + g.textTop));
     }
 
@@ -471,10 +477,11 @@ void ChatDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const 
         for (int i = 0; i < pills.size(); ++i) {
             const ChatEntry::Reaction &r = e.reactions.at(i);
             const QRectF pill = pills.at(i).adjusted(0.5, 0.5, -0.5, -0.5);
-            p->setPen(QPen(r.mine ? QColor("#0b57d0") : QColor("#e1e3e1"), 1));
-            p->setBrush(r.mine ? QColor("#d3e3fd") : QColor("#ffffff"));
+            const Theme::Colors &c = Theme::colors();
+            p->setPen(QPen(r.mine ? c.primary : c.outlineVariant, 1));
+            p->setBrush(r.mine ? c.primaryContainer : c.surface);
             p->drawRoundedRect(pill, pill.height() / 2, pill.height() / 2);
-            p->setPen(r.mine ? QColor("#041e49") : OtherText);
+            p->setPen(r.mine ? c.onPrimaryContainer : c.onSurface);
             const qreal left = pill.center().x() - reactionTextWidth(r) / 2;
             const qreal emojiW = QFontMetricsF(pillEmojiFont()).horizontalAdvance(r.emoji);
             p->setFont(pillEmojiFont());
@@ -491,13 +498,13 @@ void ChatDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const 
         p->setFont(smallFont(e.trust != ChatEntry::Verified));
         QString label = e.ts.toString("HH:mm");
         if (e.trust == ChatEntry::Unsigned) {
-            p->setPen(QColor("#b06000"));
+            p->setPen(Theme::colors().warning);
             label += QObject::tr(" · ⚠ non signé");
         } else if (e.trust == ChatEntry::Invalid) {
-            p->setPen(QColor("#d93025"));
+            p->setPen(Theme::colors().marker);
             label += QObject::tr(" · ⚠ signature invalide");
         } else {
-            p->setPen(Muted);
+            p->setPen(Muted());
             if (e.edited)
                 label += e.editedBy.isEmpty() ? QObject::tr(" · modifié") : QObject::tr(" · modifié par %1").arg(e.editedBy);
         }
@@ -537,7 +544,7 @@ void ChatDelegate::paintFile(QPainter *p, const ChatEntry &e, const QRectF &card
     const ChatEntry::File &f = e.file;
     QPainterPath box;
     box.addRoundedRect(card, 12, 12);
-    p->fillPath(box, QColor(0, 0, 0, 14));
+    p->fillPath(box, Theme::colors().overlay);
 
     // Pastille : « PDF », « ZIP »…
     const QString ext = f.name.section(QLatin1Char('.'), -1).toLower();
@@ -557,13 +564,13 @@ void ChatDelegate::paintFile(QPainter *p, const ChatEntry &e, const QRectF &card
     const QFont nameFont = fileNameFont();
     const QFontMetrics nameMetrics(nameFont), smallMetrics(smallFont());
     p->setFont(nameFont);
-    p->setPen(e.mine ? MineText : OtherText);
+    p->setPen(e.mine ? MineText() : OtherText());
     p->drawText(QRectF(textLeft, card.top() + 8, textW, nameMetrics.height()), Qt::AlignLeft | Qt::AlignVCenter,
                 nameMetrics.elidedText(f.name, Qt::ElideMiddle, int(textW)));
     p->setFont(smallFont());
     p->setPen(f.state == ChatEntry::File::NotDownloaded || (f.state == ChatEntry::File::Complete && !e.mine)
-                  ? LinkText // action possible d'un clic
-                  : Muted);
+                  ? LinkText() // action possible d'un clic
+                  : Muted());
     p->drawText(QRectF(textLeft, card.bottom() - 8 - smallMetrics.height(), textW, smallMetrics.height()),
                 Qt::AlignLeft | Qt::AlignVCenter,
                 smallMetrics.elidedText(status, Qt::ElideRight, int(textW)));
@@ -572,9 +579,9 @@ void ChatDelegate::paintFile(QPainter *p, const ChatEntry &e, const QRectF &card
     if ((f.state == ChatEntry::File::Downloading || f.state == ChatEntry::File::Waiting) && f.total > 0) {
         const QRectF track(card.left() + 10, card.bottom() - 4, card.width() - 20, 3);
         p->setPen(Qt::NoPen);
-        p->setBrush(QColor(0, 0, 0, 30));
+        p->setBrush(Theme::colors().overlayStrong);
         p->drawRoundedRect(track, 1.5, 1.5);
-        p->setBrush(LinkText);
+        p->setBrush(LinkText());
         p->drawRoundedRect(QRectF(track.left(), track.top(), track.width() * f.received / f.total, track.height()),
                            1.5, 1.5);
         p->setBrush(Qt::NoBrush);

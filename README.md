@@ -323,6 +323,8 @@ when it's your move or a challenge is waiting for your answer).
 - **Language** (⋮ → *Language*): French or English. *Automatic* (default) follows the system: French if it is
   the preferred language, English otherwise. The change applies at the next start. Dates and file sizes follow
   the chosen language.
+- **Dark mode**: the interface follows the system (macOS, Windows, Android, or the desktop theme on Linux), light or
+  dark, and switches as soon as the system does. Game boards keep their own colours.
 - **Single instance**: starting P2P Chat again while it is already open (for example hidden in the system tray)
   simply shows the existing window.
 - **Linux / Windows**: icon in the system tray, with a red badge when there are unread messages. The close

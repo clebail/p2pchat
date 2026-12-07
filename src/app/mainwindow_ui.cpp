@@ -34,11 +34,20 @@
 // Construction de la fenêtre : colonne des conversations, barre du haut et menu ⋮, recherche, page d'accueil,
 // bandeaux au-dessus de la saisie, zone de saisie (le comportement est dans mainwindow.cpp)
 
+void MainWindow::applyTheme()
+{
+    setStyleSheet(AppStyle::styleSheet());
+    m_sidebarButton->setIcon(m_phone ? AppStyle::backIcon() : AppStyle::sidebarIcon());
+    m_moreButton->setIcon(AppStyle::moreIcon());
+    m_addButton->setIcon(AppStyle::addIcon());
+    m_attachButton->setIcon(AppStyle::attachIcon());
+    m_sendButton->setIcon(AppStyle::sendIcon());
+}
+
 void MainWindow::buildUi()
 {
     setWindowTitle(tr("P2P Chat"));
     resize(820, 720);
-    setStyleSheet(AppStyle::styleSheet());
 
     // Colonne des conversations à gauche, conversation affichée à droite ; sur téléphone, l'une ou l'autre
     QWidget *window = nullptr;
@@ -124,8 +133,7 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
     top->setContentsMargins(8, 10, 8, 10);
     m_sidebarButton = new QToolButton(topBar);
     m_sidebarButton->setObjectName("menuButton");
-    // Dessinées : « ☰ » manque à certaines polices (macOS)
-    m_sidebarButton->setIcon(m_phone ? AppStyle::backIcon() : AppStyle::sidebarIcon());
+    // Icônes dessinées (cf. applyTheme) : « ☰ » manque à certaines polices (macOS)
     m_sidebarButton->setIconSize(QSize(24, 24));
     m_sidebarButton->setFixedSize(40, 40);
     m_sidebarButton->setCursor(Qt::PointingHandCursor);
@@ -202,8 +210,8 @@ QWidget *MainWindow::buildTopBar(QWidget *parent)
     top->addWidget(m_appsButton, 0, Qt::AlignTop);
 
     auto *menuButton = new QToolButton(topBar);
+    m_moreButton = menuButton;
     menuButton->setObjectName("menuButton");
-    menuButton->setIcon(AppStyle::moreIcon());
     menuButton->setIconSize(QSize(24, 24));
     menuButton->setFixedSize(40, 40);
     menuButton->setPopupMode(QToolButton::InstantPopup);
@@ -431,7 +439,6 @@ QWidget *MainWindow::buildComposerBar(QWidget *parent)
     connect(m_input, &Composer::attachmentInserted, this, &MainWindow::attachFromMime); // collage, dépôt
     m_attachButton = new QToolButton(composerBar);
     m_attachButton->setObjectName("attachButton");
-    m_attachButton->setIcon(AppStyle::attachIcon());
     m_attachButton->setIconSize(QSize(24, 24));
     m_attachButton->setFixedSize(48, 48);
     m_attachButton->setCursor(Qt::PointingHandCursor);
@@ -439,7 +446,6 @@ QWidget *MainWindow::buildComposerBar(QWidget *parent)
     connect(m_attachButton, &QToolButton::clicked, this, &MainWindow::chooseAttachment);
     m_sendButton = new QToolButton(composerBar);
     m_sendButton->setObjectName("sendButton");
-    m_sendButton->setIcon(AppStyle::sendIcon());
     m_sendButton->setIconSize(QSize(22, 22));
     m_sendButton->setFixedSize(48, 48);
     m_sendButton->setCursor(Qt::PointingHandCursor);
@@ -478,8 +484,8 @@ QWidget *MainWindow::buildSidebar(QWidget *parent)
     title->setObjectName("sidebarTitle");
     head->addWidget(title, 1);
     auto *add = new QToolButton(side);
+    m_addButton = add; // « + » dessiné, comme « ☰ » : la taille ne dépend pas de la police
     add->setObjectName("menuButton");
-    add->setIcon(AppStyle::addIcon()); // dessiné, comme « ☰ » : la taille ne dépend pas de la police
     add->setIconSize(QSize(22, 22));
     add->setFixedSize(36, 36);
     add->setCursor(Qt::PointingHandCursor);

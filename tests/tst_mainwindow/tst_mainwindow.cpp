@@ -1,4 +1,5 @@
 #include "appstyle.h"
+#include "appview.h"
 #include "chatview.h"
 #include "composer.h"
 #include "conversations.h"
@@ -7,6 +8,7 @@
 #include "mainwindow.h"
 #include "package.h"
 #include "phone.h"
+#include "theme.h"
 
 #include <QApplication>
 #include <QBoxLayout>
@@ -367,6 +369,30 @@ private slots:
             QVERIFY(!icon.pixmap(24, 24).isNull());
         QVERIFY(AppStyle::styleSheet().contains("QMenu::item:disabled"));
     }
+
+    // Mode sombre du système (forcé ici) : fenêtre, conversation et palette des jeux changent aussitôt, sans
+    // redémarrer ; puis le retour au clair
+    void followsDarkMode()
+    {
+        const auto light = qScopeGuard([] { Theme::setDark(false); });
+        auto centerGray = [this](const char *name) {
+            const QImage img = named(name)->grab().toImage();
+            return qGray(img.pixel(img.width() / 2, img.height() / 2));
+        };
+        QVERIFY(centerGray("topBar") > 200);
+        QVERIFY(qGray(AppView::color("ink").rgb()) < 60);
+
+        Theme::setDark(true);
+        QVERIFY(!m_window->styleSheet().contains('@')); // chaque nom de couleur remplacé
+        QVERIFY(m_window->styleSheet().contains(Theme::hex(Theme::colors().surface)));
+        QVERIFY(centerGray("topBar") < 60);
+        QVERIFY(centerGray("sidebar") < 60);
+        QVERIFY(qGray(AppView::color("ink").rgb()) > 200);     // encre claire sur le fond sombre
+        QCOMPARE(AppView::color("#1f1f1f"), QColor("#1f1f1f")); // une couleur donnée ne change pas
+
+        Theme::setDark(false);
+        QVERIFY(centerGray("topBar") > 200);
+    }
 };
 
 int main(int argc, char *argv[])
@@ -379,6 +405,7 @@ int main(int argc, char *argv[])
     qputenv("XDG_CONFIG_HOME", (home.path() + "/config").toUtf8());
 #endif
     QApplication app(argc, argv);
+    Theme::setDark(false); // les tests mesurent des pixels : thème clair, quel que soit celui du système
     QApplication::setOrganizationName("p2pchat-tests");
     QApplication::setApplicationName("tst_mainwindow");
     QSettings::setDefaultFormat(QSettings::IniFormat);

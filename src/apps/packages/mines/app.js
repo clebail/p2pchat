@@ -368,6 +368,9 @@ function published(state, g) {
 
 const CellColors = ["", "#1565c0", "#2e7d32", "#c62828", "#6a1b9a", "#ef6c00", "#00838f", "#37474f", "#757575"];
 
+// Le plateau garde ses couleurs claires en mode sombre (les noms de la palette, eux, s'inversent : cf. AppView)
+const BoardColors = { shown: "#e9eef6", ink: "#1f1f1f", cursor: "#0b57d0" };
+
 function scene(levelName, g, view, ctx) {
     const level = Levels[levelName], w = level.width, h = level.height, top = 1.2;
     const board = boardOf(levelName, g, ctx), over = board && board.over(), flags = new Set(g.flags);
@@ -386,7 +389,7 @@ function scene(levelName, g, view, ctx) {
         const shown = board && board.revealed[i], mine = board && board.mine[i];
         const cell = { rect: box, radius: 0.12, id: "c:" + i };
         if (shown) {
-            cell.fill = "key";
+            cell.fill = BoardColors.shown;
             if (board.count[i]) {
                 cell.text = String(board.count[i]);
                 cell.textColor = CellColors[board.count[i]];
@@ -400,19 +403,19 @@ function scene(levelName, g, view, ctx) {
         }
         items.push(cell);
         if (lost && mine) { // la mine
-            items.push({ circle: [x + 0.5, y + 0.5, 0.24], fill: "ink" });
+            items.push({ circle: [x + 0.5, y + 0.5, 0.24], fill: BoardColors.ink });
             for (const d of [[0, -0.36, 0, 0.36], [-0.36, 0, 0.36, 0], [-0.26, -0.26, 0.26, 0.26], [-0.26, 0.26, 0.26, -0.26]])
-                items.push({ line: [x + 0.5 + d[0], y + 0.5 + d[1], x + 0.5 + d[2], y + 0.5 + d[3]], stroke: "ink", width: 0.07 });
+                items.push({ line: [x + 0.5 + d[0], y + 0.5 + d[1], x + 0.5 + d[2], y + 0.5 + d[3]], stroke: BoardColors.ink, width: 0.07 });
         }
         if (flags.has(i) && !shown && !(lost && mine)) { // le drapeau (perdu : la mine à sa place)
             const wrong = lost && !mine;
-            items.push({ line: [x + 0.38, y + 0.2, x + 0.38, y + 0.8], stroke: "ink", width: 0.07, opacity: wrong ? 0.4 : 1 });
+            items.push({ line: [x + 0.38, y + 0.2, x + 0.38, y + 0.8], stroke: BoardColors.ink, width: 0.07, opacity: wrong ? 0.4 : 1 });
             items.push({ rect: [x + 0.38, y + 0.2, 0.36, 0.26], fill: "danger", opacity: wrong ? 0.4 : 1 });
         }
     }
     if (view.cursorShown && view.cursor >= 0 && view.cursor < w * h)
         items.push({ rect: [view.cursor % w + 0.02, top + Math.floor(view.cursor / w) + 0.02, 0.96, 0.96], radius: 0.14,
-                     stroke: "accent", width: 0.08 });
+                     stroke: BoardColors.cursor, width: 0.08 });
     return { size: [w, h + top], items: items };
 }
 

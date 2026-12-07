@@ -1034,8 +1034,8 @@ or paste the code you were sent.</translation>
         <translation>Message (delivered at the next connection)</translation>
     </message>
     <message>
-        <source>Réponse à &lt;b&gt;%1&lt;/b&gt;&lt;br&gt;&lt;span style=&apos;color:#5f6368&apos;&gt;%2&lt;/span&gt;</source>
-        <translation>Replying to &lt;b&gt;%1&lt;/b&gt;&lt;br&gt;&lt;span style=&apos;color:#5f6368&apos;&gt;%2&lt;/span&gt;</translation>
+        <source>Réponse à &lt;b&gt;%1&lt;/b&gt;&lt;br&gt;&lt;span style=&apos;color:%3&apos;&gt;%2&lt;/span&gt;</source>
+        <translation>Replying to &lt;b&gt;%1&lt;/b&gt;&lt;br&gt;&lt;span style=&apos;color:%3&apos;&gt;%2&lt;/span&gt;</translation>
     </message>
     <message>
         <source>vous-même</source>
@@ -1050,8 +1050,8 @@ or paste the code you were sent.</translation>
         <translation>Editing %1&apos;s message (moderation)</translation>
     </message>
     <message>
-        <source>&lt;b&gt;%1&lt;/b&gt;&lt;br&gt;&lt;span style=&apos;color:#5f6368&apos;&gt;Entrée : enregistrer · Échap : annuler&lt;/span&gt;</source>
-        <translation>&lt;b&gt;%1&lt;/b&gt;&lt;br&gt;&lt;span style=&apos;color:#5f6368&apos;&gt;Enter: save · Esc: cancel&lt;/span&gt;</translation>
+        <source>&lt;b&gt;%1&lt;/b&gt;&lt;br&gt;&lt;span style=&apos;color:%2&apos;&gt;Entrée : enregistrer · Échap : annuler&lt;/span&gt;</source>
+        <translation>&lt;b&gt;%1&lt;/b&gt;&lt;br&gt;&lt;span style=&apos;color:%2&apos;&gt;Enter: save · Esc: cancel&lt;/span&gt;</translation>
     </message>
     <message>
         <source>Supprimer ce message pour tout le monde ?</source>
@@ -1152,8 +1152,8 @@ They are deleted only on this computer, and will not be fetched again from other
         <translation>&lt;b&gt;%1&lt;/b&gt; invites you to the conversation “%2”.</translation>
     </message>
     <message>
-        <source>&lt;br&gt;&lt;span style=&apos;color:#5f6368&apos;&gt;Invitation reçue dans « %1 ».&lt;/span&gt;</source>
-        <translation>&lt;br&gt;&lt;span style=&apos;color:#5f6368&apos;&gt;Invitation received in “%1”.&lt;/span&gt;</translation>
+        <source>&lt;br&gt;&lt;span style=&apos;color:%2&apos;&gt;Invitation reçue dans « %1 ».&lt;/span&gt;</source>
+        <translation>&lt;br&gt;&lt;span style=&apos;color:%2&apos;&gt;Invitation received in “%1”.&lt;/span&gt;</translation>
     </message>
     <message>
         <source>Invitation</source>
@@ -1240,8 +1240,8 @@ They are deleted only on this computer, and will not be fetched again from other
         <translation>Cannot attach this file: %1.</translation>
     </message>
     <message>
-        <source>&lt;b&gt;%1&lt;/b&gt; · %2&lt;br&gt;&lt;span style=&apos;color:#5f6368&apos;&gt;%3&lt;/span&gt;</source>
-        <translation>&lt;b&gt;%1&lt;/b&gt; · %2&lt;br&gt;&lt;span style=&apos;color:#5f6368&apos;&gt;%3&lt;/span&gt;</translation>
+        <source>&lt;b&gt;%1&lt;/b&gt; · %2&lt;br&gt;&lt;span style=&apos;color:%4&apos;&gt;%3&lt;/span&gt;</source>
+        <translation>&lt;b&gt;%1&lt;/b&gt; · %2&lt;br&gt;&lt;span style=&apos;color:%4&apos;&gt;%3&lt;/span&gt;</translation>
     </message>
     <message>
         <source>Les autres le téléchargeront s&apos;ils le souhaitent</source>
@@ -1268,8 +1268,8 @@ They are deleted only on this computer, and will not be fetched again from other
         <translation>Image</translation>
     </message>
     <message>
-        <source>&lt;span style=&apos;color:#b06000&apos;&gt;GIF trop lourd (%1 Ko, %2 Ko au plus) : il sera envoyé figé&lt;/span&gt;</source>
-        <translation>&lt;span style=&apos;color:#b06000&apos;&gt;GIF too heavy (%1 KB, %2 KB max): it will be sent as a still image&lt;/span&gt;</translation>
+        <source>&lt;span style=&apos;color:%3&apos;&gt;GIF trop lourd (%1 Ko, %2 Ko au plus) : il sera envoyé figé&lt;/span&gt;</source>
+        <translation>&lt;span style=&apos;color:%3&apos;&gt;GIF too heavy (%1 KB, %2 KB max): it will be sent as a still image&lt;/span&gt;</translation>
     </message>
     <message>
         <source>&lt;b&gt;%1&lt;/b&gt; · %2 × %3 · %4 Ko&lt;br&gt;%5</source>
@@ -1611,12 +1611,12 @@ Invitation codes already given will no longer work for people who have not joine
         <translation>&lt;p&gt;Compare this code with the one &lt;b&gt;%1&lt;/b&gt; sees on their computer (⋮ → &lt;i&gt;Verify a member&apos;s identity…&lt;/i&gt;), out loud: on the phone or in person, not through this chat.&lt;/p&gt;&lt;p&gt;If they match, nobody came between you during the invitation: your messages really reach them, and only them.&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>&lt;span style=&apos;color:#188038&apos;&gt;✔ Vous avez vérifié l&apos;identité de %1.&lt;/span&gt;</source>
-        <translation>&lt;span style=&apos;color:#188038&apos;&gt;✔ You verified %1&apos;s identity.&lt;/span&gt;</translation>
+        <source>&lt;span style=&apos;color:%2&apos;&gt;✔ Vous avez vérifié l&apos;identité de %1.&lt;/span&gt;</source>
+        <translation>&lt;span style=&apos;color:%2&apos;&gt;✔ You verified %1&apos;s identity.&lt;/span&gt;</translation>
     </message>
     <message>
-        <source>&lt;span style=&apos;color:#5f6368&apos;&gt;Identité pas encore vérifiée.&lt;/span&gt;</source>
-        <translation>&lt;span style=&apos;color:#5f6368&apos;&gt;Identity not verified yet.&lt;/span&gt;</translation>
+        <source>&lt;span style=&apos;color:%1&apos;&gt;Identité pas encore vérifiée.&lt;/span&gt;</source>
+        <translation>&lt;span style=&apos;color:%1&apos;&gt;Identity not verified yet.&lt;/span&gt;</translation>
     </message>
     <message>
         <source>Retirer la vérification</source>

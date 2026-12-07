@@ -100,6 +100,7 @@ private:
     // Interface
     // Construction de la fenêtre (mainwindow_ui.cpp)
     void buildUi();
+    void applyTheme(); // feuille de style et icônes dessinées aux couleurs du thème (clair ou sombre)
     QWidget *buildSidebar(QWidget *parent);
     QWidget *buildTopBar(QWidget *parent);
     QMenu *buildMainMenu(QWidget *parent);
@@ -283,6 +284,7 @@ private:
     const bool m_phone;
     QListWidget *m_convList = nullptr;
     QToolButton *m_sidebarButton = nullptr;
+    QToolButton *m_moreButton = nullptr, *m_addButton = nullptr; // « ⋮ », « + »
     QToolButton *m_appsButton = nullptr; // 🧩 : les jeux et les apps, intégrés puis installés
     Apps::Library *m_library = nullptr;  // jeux installés, pour toutes les conversations
     bool m_sidebarWanted = true; // choix de l'utilisateur (la colonne se replie d'elle-même si c'est étroit)

@@ -7,6 +7,7 @@
 #include "package.h"
 #include "script.h"
 #include "plainbox.h"
+#include "theme.h"
 
 #include <QComboBox>
 #include <QDate>
@@ -94,7 +95,7 @@ PackageDialog::PackageDialog(PackageHost &host, const Apps::Package &package, QW
     m_hint = new QLabel(this);
     m_hint->setTextFormat(Qt::PlainText);
     m_hint->setWordWrap(true);
-    m_hint->setStyleSheet(QStringLiteral("color: #b3261e;"));
+    m_hint->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::hex(Theme::colors().error)));
     layout->addWidget(m_hint);
     m_notice = new QLabel(this);
     m_notice->setObjectName(QStringLiteral("notice"));
@@ -335,9 +336,9 @@ void PackageDialog::renderMain(const QJsonArray &blocks)
                 label->setFont(f);
                 label->setAlignment(Qt::AlignCenter);
             } else if (style == QLatin1String("hint")) {
-                label->setStyleSheet(QStringLiteral("color: #5f6368;"));
+                label->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::hex(Theme::colors().muted)));
             } else if (style == QLatin1String("error")) {
-                label->setStyleSheet(QStringLiteral("color: #b3261e;"));
+                label->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::hex(Theme::colors().error)));
             }
             if (b.value(QStringLiteral("align")).toString() == QLatin1String("center"))
                 label->setAlignment(Qt::AlignCenter);

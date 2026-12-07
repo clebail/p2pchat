@@ -11,6 +11,7 @@ SOURCES += \
     $$PWD/chat/chatmodel.cpp \
     $$PWD/chat/chatstyle.cpp \
     $$PWD/chat/chatview.cpp \
+    $$PWD/chat/theme.cpp \
     $$PWD/chat/composer.cpp \
     $$PWD/chat/conversation.cpp \
     $$PWD/chat/dailydialog.cpp \
@@ -30,6 +31,7 @@ HEADERS += \
     $$PWD/chat/chatmodel.h \
     $$PWD/chat/chatstyle.h \
     $$PWD/chat/chatview.h \
+    $$PWD/chat/theme.h \
     $$PWD/chat/composer.h \
     $$PWD/chat/conversation.h \
     $$PWD/chat/dailydialog.h \

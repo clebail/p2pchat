@@ -189,7 +189,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `mainwindow_files.cpp` | Images and attached files: picked, pasted or dropped; opening, saving |
 | `mainwindow_link.cpp` | Linked devices: link another device, link this device to an account, unlink |
 | `mainwindow_sync.cpp` | Sync between our devices: hidden group, what the sync asks of the window |
-| `appstyle.*` | Window style sheet and drawn icons |
+| `appstyle.*` | Window style sheet and drawn icons, in the colours of the current theme (`MainWindow::applyTheme`) |
 | `language.*` | Interface language (setting, system), translations (`translations/`) of P2P Chat and Qt |
 | `singleinstance.*` | One instance per user; the next one shows the existing window |
 
@@ -210,6 +210,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `chatmodel.*` | Conversation content: messages, system and presence lines, quotes, reactions, search |
 | `chatdelegate.*` | Drawing the bubbles (quote, image, text, reactions) and their clickable parts |
 | `chatstyle.*` | Colours, sizes, fonts and text layout of the bubbles |
+| `theme.*` | Light or dark theme, following the system and switched live (`Theme::Notifier::changed`): every colour of the interface (style sheets, bubbles, drawn icons, HTML texts, the games' named colours) comes from `Theme::colors()` |
 | `composer.*` | Multi-line input field (Enter / Shift+Enter, height, pasting images) |
 | `mentioncompleter.*` | `@nickname` autocompletion in the input field |
 | `plainbox.*` | `QMessageBox::information`, `warning`, `question` and `critical` in plain text (`PlainBox`): every message box that is not deliberate HTML |

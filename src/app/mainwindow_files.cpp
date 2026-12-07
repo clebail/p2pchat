@@ -7,6 +7,7 @@
 #include "groupnode.h"
 #include "library.h"
 #include "mainwindow.h"
+#include "theme.h"
 #include "conversation.h"
 #include "plainbox.h"
 
@@ -75,11 +76,12 @@ void MainWindow::attachPath(const QString &path)
     m_pendingImage.clear();
     m_pendingFile = path;
     m_imagePreview->setPixmap(QFileIconProvider().icon(info).pixmap(40, 40));
-    m_imageInfo->setText(tr("<b>%1</b> · %2<br><span style='color:#5f6368'>%3</span>")
+    m_imageInfo->setText(tr("<b>%1</b> · %2<br><span style='color:%4'>%3</span>")
                              .arg(Files::sanitizeName(info.fileName()).toHtmlEscaped(), Files::formatSize(info.size()),
                                   info.size() > Files::AutoDownloadBytes
                                       ? tr("Les autres le téléchargeront s'ils le souhaitent")
-                                      : tr("Ajoutez une légende si vous voulez, puis Entrée")));
+                                      : tr("Ajoutez une légende si vous voulez, puis Entrée"),
+                                  Theme::hex(Theme::colors().muted)));
     m_imageBar->setVisible(true);
     m_input->setFocus();
 }
@@ -119,11 +121,12 @@ void MainWindow::attachPrepared(const Attachment::Prepared &prepared)
     const QString kind = prepared.animated ? tr("GIF animé") : tr("Image");
     QString hint = tr("Ajoutez une légende si vous voulez, puis Entrée");
     if (prepared.frozen) // trop lourd pour partir tel quel
-        hint = tr("<span style='color:#b06000'>GIF trop lourd (%1 Ko, %2 Ko au plus) : il sera envoyé figé</span>")
+        hint = tr("<span style='color:%3'>GIF trop lourd (%1 Ko, %2 Ko au plus) : il sera envoyé figé</span>")
                    .arg((prepared.sourceBytes + 1023) / 1024)
-                   .arg(Attachment::MaxBytes / 1024);
+                   .arg(Attachment::MaxBytes / 1024)
+                   .arg(Theme::hex(Theme::colors().warning));
     else
-        hint = QStringLiteral("<span style='color:#5f6368'>%1</span>").arg(hint);
+        hint = QStringLiteral("<span style='color:%1'>%2</span>").arg(Theme::hex(Theme::colors().muted), hint);
     m_imageInfo->setText(tr("<b>%1</b> · %2 × %3 · %4 Ko<br>%5")
                              .arg(kind)
                              .arg(prepared.preview.width())

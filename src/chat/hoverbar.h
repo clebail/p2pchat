@@ -2,6 +2,7 @@
 #include "chatmodel.h"
 #include "chatstyle.h"
 #include "reactions.h"
+#include "theme.h"
 
 #include <QCoreApplication>
 #include <QFrame>
@@ -21,10 +22,6 @@ public:
     {
         setObjectName("hoverBar");
         setAttribute(Qt::WA_StyledBackground);
-        setStyleSheet("QFrame#hoverBar { background: #ffffff; border: 1px solid #e1e3e1; border-radius: 20px; }"
-                      "QToolButton { border: none; border-radius: 17px; background: transparent; padding: 0; }"
-                      "QToolButton:hover { background: #e9eef6; }"
-                      "QToolButton:checked { background: #d3e3fd; }");
         auto *lay = new QHBoxLayout(this);
         lay->setContentsMargins(3, 2, 3, 2);
         lay->setSpacing(0);
@@ -38,17 +35,31 @@ public:
             m_reactions << b;
             lay->addWidget(b);
         }
-        auto *sep = new QFrame(this);
-        sep->setFrameShape(QFrame::VLine);
-        sep->setStyleSheet("color: #e1e3e1;");
-        lay->addWidget(sep);
+        m_separator = new QFrame(this);
+        m_separator->setFrameShape(QFrame::VLine);
+        lay->addWidget(m_separator);
         m_reply = button(QStringLiteral("↩"), tr("Répondre"));
         m_reply->setObjectName("hoverReply");
         QFont f = m_reply->font();
         f.setPointSizeF(f.pointSizeF() * 1.25);
         m_reply->setFont(f);
         lay->addWidget(m_reply);
+        applyTheme();
         hide();
+    }
+
+    // Couleurs du thème (cf. theme.h) : à la construction, et à chaque passage du clair au sombre
+    void applyTheme()
+    {
+        const Theme::Colors &c = Theme::colors();
+        setStyleSheet(QStringLiteral("QFrame#hoverBar { background: %1; border: 1px solid %2; border-radius: 20px; }"
+                                     "QToolButton { border: none; border-radius: 17px; background: transparent;"
+                                     " padding: 0; color: %5; }"
+                                     "QToolButton:hover { background: %3; }"
+                                     "QToolButton:checked { background: %4; }")
+                          .arg(Theme::hex(c.surface), Theme::hex(c.outlineVariant), Theme::hex(c.hover),
+                               Theme::hex(c.primaryContainer), Theme::hex(c.onSurface)));
+        m_separator->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::hex(c.outlineVariant)));
     }
 
     std::function<void()> onLeave; // le pointeur quitte la barre
@@ -89,4 +100,5 @@ private:
 
     QList<QToolButton *> m_reactions;
     QToolButton *m_reply;
+    QFrame *m_separator;
 };
