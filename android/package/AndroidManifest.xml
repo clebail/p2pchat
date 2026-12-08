@@ -59,9 +59,6 @@
         <receiver
             android:name="org.p2pchat.CheckReceiver"
             android:exported="false" />
-        <receiver
-            android:name="org.p2pchat.QuitReceiver"
-            android:exported="false" />
         <service
             android:name="org.p2pchat.CheckService"
             android:exported="false"

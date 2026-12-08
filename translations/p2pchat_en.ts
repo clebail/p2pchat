@@ -2029,6 +2029,10 @@ with the invited person</translation>
         <translation>Stay connected in the background</translation>
     </message>
     <message>
+        <source>Masquer la notification de connexion…</source>
+        <translation>Hide the connection notification…</translation>
+    </message>
+    <message>
         <source>Les messages arrivent aussitôt, au prix d&apos;un peu de batterie. Sinon, ils sont vérifiés toutes les 15 minutes.</source>
         <translation>Messages arrive right away, at the cost of a little battery. Otherwise, they are checked every 15 minutes.</translation>
     </message>
@@ -2173,10 +2177,6 @@ with the invited person</translation>
     <message>
         <source>Connecté : les messages arrivent dès leur envoi</source>
         <translation>Connected: messages arrive as soon as they are sent</translation>
-    </message>
-    <message>
-        <source>Quitter</source>
-        <translation>Quit</translation>
     </message>
 </context>
 <context>

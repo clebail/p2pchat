@@ -31,8 +31,9 @@ import androidx.core.content.ContextCompat;
 // l'appli tourne, lui garde le réseau et empêche Android de la fermer. Les messages arrivent alors dès leur envoi ;
 // l'alarme ne fait plus que réveiller le processeur un moment pour relancer les connexions, sans CheckService.
 // L'exclusion de l'optimisation de la batterie est demandée une fois (sans elle, certains fabricants ferment quand
-// même l'appli). L'appli balayée des applis récentes continue sans fenêtre (cf. ChatActivity) ; le bouton « Quitter »
-// de la notification l'arrête pour de bon.
+// même l'appli). L'appli balayée des applis récentes continue sans fenêtre (cf. ChatActivity) ; « Quitter » (menu de
+// l'appli) l'arrête pour de bon. La notification du service peut être balayée (Android 13 et plus), ou masquée pour de
+// bon en coupant son canal (cf. openOnlineChannel).
 //
 // Seulement si l'appli tourne encore : sans elle (processus fermé par Android, ou appli balayée des applis récentes
 // sans connexion permanente), rien ne peut être vérifié, et une notification invite à la rouvrir.
@@ -70,14 +71,13 @@ public final class Background
 
     // Au démarrage de l'appli. texts : nom du canal des messages, nom du canal des vérifications, texte de la
     // notification pendant une vérification, titre et texte de celle qui invite à rouvrir l'appli, nom du canal de la
-    // connexion permanente, texte de sa notification et de son bouton « Quitter » (traduits par l'appli, gardés pour
-    // un processus sans elle).
+    // connexion permanente et texte de sa notification (traduits par l'appli, gardés pour un processus sans elle).
     public static void start(Context context, String[] texts)
     {
         final Context app = context.getApplicationContext();
         final SharedPreferences.Editor prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
         final String[] keys = {"messagesChannel", "checksChannel", "checking", "stoppedTitle", "stoppedText",
-                               "onlineChannel", "online", "quit"};
+                               "onlineChannel", "online"};
         for (int i = 0; i < keys.length && i < texts.length; ++i)
             prefs.putString(keys[i], texts[i]);
         prefs.apply();
@@ -153,9 +153,9 @@ public final class Background
         checkStarted();
     }
 
-    // Bouton « Quitter » de la notification de connexion permanente : l'appli s'arrête, fenêtre comprise, et les
-    // vérifications avec (pas de notification « Messages non vérifiés » : c'est voulu)
-    static void quit(Context context)
+    // « Quitter » (menu de l'appli, cf. phone.cpp) : l'appli s'arrête, fenêtre comprise, et les vérifications avec
+    // (pas de notification « Messages non vérifiés » : c'est voulu). Sur le fil principal d'Android.
+    public static void quit(Context context)
     {
         quitting = true;
         online = false;
@@ -170,6 +170,24 @@ public final class Background
             activity.finishAndRemoveTask(); // Qt s'arrête dans sa destruction, le processus avec
         else
             ChatActivity.terminateQt();
+    }
+
+    // Réglages d'Android du canal de la connexion permanente : le couper masque sa notification pour de bon, le
+    // service continue
+    public static void openOnlineChannel(Context context)
+    {
+        final Intent intent = Build.VERSION.SDK_INT >= 26
+            ? new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                  .putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName())
+                  .putExtra(Settings.EXTRA_CHANNEL_ID, ONLINE)
+            : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.getPackageName()));
+        if (!(context instanceof Activity))
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            context.startActivity(intent);
+        } catch (RuntimeException e) {
+            Log.w("p2pchat", "réglages de la notification inaccessibles : " + e);
+        }
     }
 
     public static void setActive(boolean value)
@@ -254,21 +272,16 @@ public final class Background
             .setContentIntent(openApp(context));
     }
 
-    // Notification de la connexion permanente (obligatoire pour un service au premier plan), avec son bouton
-    // « Quitter »
+    // Notification de la connexion permanente (obligatoire pour un service au premier plan). Pas « en cours » : Android
+    // 13 et plus la laissent balayer (elle revient au prochain démarrage de l'appli), le service continue.
     static NotificationCompat.Builder online(Context context)
     {
         createChannels(context);
-        final SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        final PendingIntent quit = PendingIntent.getBroadcast(context, 0, new Intent(context, QuitReceiver.class),
-                                                              PendingIntent.FLAG_IMMUTABLE);
         return new NotificationCompat.Builder(context, ONLINE)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(prefs.getString("online", "P2P Chat"))
-            .addAction(0, prefs.getString("quit", "Quitter"), quit)
+            .setContentTitle(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("online", "P2P Chat"))
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setSilent(true)
-            .setOngoing(true)
             .setContentIntent(openApp(context));
     }
 

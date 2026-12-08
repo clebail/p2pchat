@@ -991,6 +991,9 @@ void MainWindow::buildNotificationMenu(QMenu *menu)
     online->setChecked(m_settings.value("android/online", true).toBool());
     online->setToolTip(tr("Les messages arrivent aussitôt, au prix d'un peu de batterie. Sinon, ils sont vérifiés "
                           "toutes les 15 minutes."));
+    if (online->isChecked())
+        menu->addAction(tr("Masquer la notification de connexion…"), this, &Phone::openOnlineNotificationSettings);
+    menu->addAction(tr("Quitter"), this, &Phone::quit);
 #endif
 }
 

@@ -204,6 +204,25 @@ void Phone::setOnline(bool on)
 #endif
 }
 
+void Phone::quit()
+{
+#ifdef Q_OS_ANDROID
+    // Sur le fil d'Android : Qt y est arrêté, ce fil-ci attendu (cf. ChatActivity)
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([] {
+        QJniObject::callStaticMethod<void>("org/p2pchat/Background", "quit", "(Landroid/content/Context;)V",
+                                           QNativeInterface::QAndroidApplication::context().object());
+    });
+#endif
+}
+
+void Phone::openOnlineNotificationSettings()
+{
+#ifdef Q_OS_ANDROID
+    QJniObject::callStaticMethod<void>("org/p2pchat/Background", "openOnlineChannel", "(Landroid/content/Context;)V",
+                                       QNativeInterface::QAndroidApplication::context().object());
+#endif
+}
+
 void Phone::startBackgroundChecks(std::function<void()> onCheck, bool online)
 {
 #ifdef Q_OS_ANDROID
@@ -220,8 +239,7 @@ void Phone::startBackgroundChecks(std::function<void()> onCheck, bool online)
         QCoreApplication::translate("Phone", "Android a fermé P2P Chat : les messages ne sont plus vérifiés. "
                                              "Touchez pour le rouvrir."),
         QCoreApplication::translate("Phone", "Connexion permanente"),
-        QCoreApplication::translate("Phone", "Connecté : les messages arrivent dès leur envoi"),
-        QCoreApplication::translate("Phone", "Quitter")};
+        QCoreApplication::translate("Phone", "Connecté : les messages arrivent dès leur envoi")};
     const jobjectArray array = env->NewObjectArray(jsize(texts.size()), env.findClass("java/lang/String"), nullptr);
     for (int i = 0; i < texts.size(); ++i)
         env->SetObjectArrayElement(array, i, QJniObject::fromString(texts.at(i)).object<jstring>());

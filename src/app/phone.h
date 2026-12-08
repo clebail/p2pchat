@@ -32,5 +32,11 @@ void startBackgroundChecks(std::function<void()> onCheck, bool online);
 // arrière-plan, les messages arrivent dès leur envoi. Sinon, vérification toutes les 15 minutes. En l'activant,
 // demande aussi l'exclusion de l'optimisation de la batterie (sans effet ailleurs).
 void setOnline(bool on);
+// Android : quitter pour de bon (l'appli balayée des applis récentes continue en connexion permanente), vérifications
+// comprises (sans effet ailleurs)
+void quit();
+// Android : réglages du canal de notification de la connexion permanente, pour masquer sa notification (sans effet
+// ailleurs)
+void openOnlineNotificationSettings();
 
 } // namespace Phone

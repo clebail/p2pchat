@@ -57,6 +57,9 @@ Or by hand: copy the .apk file to the phone, open it and allow installing apps f
 
 By default, the app stays connected in the background: a foreground service, with its discreet notification
 “Connected: messages arrive as soon as they are sent”, keeps Android from closing it and keeps its network access.
+Android requires that notification, but it can be swiped away (Android 13 and later; it comes back when the app
+restarts), or hidden for good: ⋮ > Notifications > “Hide the connection notification…” opens its Android settings,
+where turning it off leaves the service running.
 Tor stays connected, messages arrive and are notified at once, as in a server-based messenger (which is woken up by
 Google's notifications: impossible without a server). On first launch, the app also asks to be exempted from
 battery optimization. Every 15 minutes, an alarm wakes the processor for a minute to restart the connections
@@ -68,8 +71,8 @@ messages…”); Tor reconnects, waiting messages arrive, ours leave.
 
 The back key moves the app to the background without quitting it. With the permanent connection, swiping it away
 from the recent apps only closes its window: the app keeps running and receiving messages (cf.
-`package/src/org/p2pchat/ChatActivity.java`), and reopening it restarts the interface (a few seconds, for Tor). The
-“Quit” button of the permanent connection's notification really stops it. Without the permanent connection, swiping
+`package/src/org/p2pchat/ChatActivity.java`), and reopening it restarts the interface (a few seconds, for Tor). ⋮ >
+Notifications > “Quit” really stops it. Without the permanent connection, swiping
 it away stops it: a “Messages not checked” notification then invites you to reopen it (likewise if Android closes
 its process). Some
 manufacturers (Xiaomi, Samsung, Huawei…) have their own power-saving settings, to adjust as well for P2P Chat
