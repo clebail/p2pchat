@@ -2174,6 +2174,10 @@ with the invited person</translation>
         <source>Connecté : les messages arrivent dès leur envoi</source>
         <translation>Connected: messages arrive as soon as they are sent</translation>
     </message>
+    <message>
+        <source>Quitter</source>
+        <translation>Quit</translation>
+    </message>
 </context>
 <context>
     <name>Protocol</name>

@@ -66,8 +66,12 @@ The setting is turned off in ⋮ > Notifications > “Stay connected in the back
 goes back to checks: every 15 minutes, the alarm gives it the network for 2 minutes (notification “Checking for
 messages…”); Tor reconnects, waiting messages arrive, ours leave.
 
-The back key moves the app to the background without quitting it. Swiping it away from the recent apps stops it: a
-“Messages not checked” notification then invites you to reopen it (likewise if Android closes its process). Some
+The back key moves the app to the background without quitting it. With the permanent connection, swiping it away
+from the recent apps only closes its window: the app keeps running and receiving messages (cf.
+`package/src/org/p2pchat/ChatActivity.java`), and reopening it restarts the interface (a few seconds, for Tor). The
+“Quit” button of the permanent connection's notification really stops it. Without the permanent connection, swiping
+it away stops it: a “Messages not checked” notification then invites you to reopen it (likewise if Android closes
+its process). Some
 manufacturers (Xiaomi, Samsung, Huawei…) have their own power-saving settings, to adjust as well for P2P Chat
 (dontkillmyapp.com describes them, brand by brand).
 

@@ -17,6 +17,12 @@ public class OnlineService extends Service
     @Override
     public int onStartCommand(Intent intent, int flags, int startId)
     {
+        // Relancé par Android après la fin du processus (« service planté ») : l'appli ne tourne pas ici, on le dit
+        if (!Background.running) {
+            Background.stopped(this);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         // Android 14 et plus : type « usage particulier » (messagerie sans serveur de notifications). Avant, pas de type.
         ServiceCompat.startForeground(this, Background.ONLINE_ID, Background.online(this).build(),
                                       Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0);
@@ -24,10 +30,13 @@ public class OnlineService extends Service
         return START_NOT_STICKY;
     }
 
-    // Appli balayée des applis récentes : Qt s'arrête avec sa fenêtre, plus rien n'est reçu. On le dit.
+    // Appli balayée des applis récentes : elle continue sans fenêtre (cf. ChatActivity). Sauf si Qt ne le permet pas :
+    // il s'arrête avec sa fenêtre, plus rien n'est reçu. On le dit.
     @Override
     public void onTaskRemoved(Intent rootIntent)
     {
+        if (ChatActivity.canOutliveWindow())
+            return;
         Background.running = false;
         Background.stopped(this);
         stopSelf();

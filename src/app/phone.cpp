@@ -220,7 +220,8 @@ void Phone::startBackgroundChecks(std::function<void()> onCheck, bool online)
         QCoreApplication::translate("Phone", "Android a fermé P2P Chat : les messages ne sont plus vérifiés. "
                                              "Touchez pour le rouvrir."),
         QCoreApplication::translate("Phone", "Connexion permanente"),
-        QCoreApplication::translate("Phone", "Connecté : les messages arrivent dès leur envoi")};
+        QCoreApplication::translate("Phone", "Connecté : les messages arrivent dès leur envoi"),
+        QCoreApplication::translate("Phone", "Quitter")};
     const jobjectArray array = env->NewObjectArray(jsize(texts.size()), env.findClass("java/lang/String"), nullptr);
     for (int i = 0; i < texts.size(); ++i)
         env->SetObjectArrayElement(array, i, QJniObject::fromString(texts.at(i)).object<jstring>());

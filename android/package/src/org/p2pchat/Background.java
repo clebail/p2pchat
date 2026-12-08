@@ -31,10 +31,11 @@ import androidx.core.content.ContextCompat;
 // l'appli tourne, lui garde le réseau et empêche Android de la fermer. Les messages arrivent alors dès leur envoi ;
 // l'alarme ne fait plus que réveiller le processeur un moment pour relancer les connexions, sans CheckService.
 // L'exclusion de l'optimisation de la batterie est demandée une fois (sans elle, certains fabricants ferment quand
-// même l'appli).
+// même l'appli). L'appli balayée des applis récentes continue sans fenêtre (cf. ChatActivity) ; le bouton « Quitter »
+// de la notification l'arrête pour de bon.
 //
-// Seulement si l'appli tourne encore : sans elle (processus fermé par Android, ou appli balayée des applis récentes),
-// rien ne peut être vérifié, et une notification invite à la rouvrir.
+// Seulement si l'appli tourne encore : sans elle (processus fermé par Android, ou appli balayée des applis récentes
+// sans connexion permanente), rien ne peut être vérifié, et une notification invite à la rouvrir.
 //
 // Appelé par l'appli (src/app/phone.cpp, src/notifications/notifier.cpp).
 public final class Background
@@ -59,6 +60,8 @@ public final class Background
     static volatile boolean online;
     // Notification de message affichée depuis le dernier retour à l'écran (effacée d'elle-même si on l'a touchée)
     private static volatile boolean notified;
+    // L'utilisateur quitte l'appli (cf. quit) : Qt s'arrête avec sa fenêtre
+    static volatile boolean quitting;
 
     private Background() {}
 
@@ -67,13 +70,14 @@ public final class Background
 
     // Au démarrage de l'appli. texts : nom du canal des messages, nom du canal des vérifications, texte de la
     // notification pendant une vérification, titre et texte de celle qui invite à rouvrir l'appli, nom du canal de la
-    // connexion permanente et texte de sa notification (traduits par l'appli, gardés pour un processus sans elle).
+    // connexion permanente, texte de sa notification et de son bouton « Quitter » (traduits par l'appli, gardés pour
+    // un processus sans elle).
     public static void start(Context context, String[] texts)
     {
         final Context app = context.getApplicationContext();
         final SharedPreferences.Editor prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
         final String[] keys = {"messagesChannel", "checksChannel", "checking", "stoppedTitle", "stoppedText",
-                               "onlineChannel", "online"};
+                               "onlineChannel", "online", "quit"};
         for (int i = 0; i < keys.length && i < texts.length; ++i)
             prefs.putString(keys[i], texts[i]);
         prefs.apply();
@@ -149,6 +153,25 @@ public final class Background
         checkStarted();
     }
 
+    // Bouton « Quitter » de la notification de connexion permanente : l'appli s'arrête, fenêtre comprise, et les
+    // vérifications avec (pas de notification « Messages non vérifiés » : c'est voulu)
+    static void quit(Context context)
+    {
+        quitting = true;
+        online = false;
+        running = false;
+        final Context app = context.getApplicationContext();
+        ((AlarmManager) app.getSystemService(Context.ALARM_SERVICE)).cancel(checkIntent(app));
+        manager(app).cancel(STOPPED_ID);
+        // Arrêté avant le processus : sinon Android le relance (« service planté »), sans l'appli
+        app.stopService(new Intent(app, OnlineService.class));
+        final ChatActivity activity = ChatActivity.current;
+        if (activity != null)
+            activity.finishAndRemoveTask(); // Qt s'arrête dans sa destruction, le processus avec
+        else
+            ChatActivity.terminateQt();
+    }
+
     public static void setActive(boolean value)
     {
         active = value;
@@ -158,15 +181,19 @@ public final class Background
     static void schedule(Context context)
     {
         final AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        final PendingIntent intent = PendingIntent.getBroadcast(
-            context, 0, new Intent(context, CheckReceiver.class),
-            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        final PendingIntent intent = checkIntent(context);
         final long at = SystemClock.elapsedRealtime() + INTERVAL_MS;
         // Alarme exacte : seule à autoriser le démarrage d'un service au premier plan depuis l'arrière-plan
         if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms())
             alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent);
         else
             alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, intent);
+    }
+
+    private static PendingIntent checkIntent(Context context)
+    {
+        return PendingIntent.getBroadcast(context, 0, new Intent(context, CheckReceiver.class),
+                                          PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
     // Message reçu, l'appli pas sous les yeux. Une notification par titre (auteur), remplacée au fil des messages.
@@ -227,13 +254,18 @@ public final class Background
             .setContentIntent(openApp(context));
     }
 
-    // Notification de la connexion permanente (obligatoire pour un service au premier plan)
+    // Notification de la connexion permanente (obligatoire pour un service au premier plan), avec son bouton
+    // « Quitter »
     static NotificationCompat.Builder online(Context context)
     {
         createChannels(context);
+        final SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        final PendingIntent quit = PendingIntent.getBroadcast(context, 0, new Intent(context, QuitReceiver.class),
+                                                              PendingIntent.FLAG_IMMUTABLE);
         return new NotificationCompat.Builder(context, ONLINE)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("online", "P2P Chat"))
+            .setContentTitle(prefs.getString("online", "P2P Chat"))
+            .addAction(0, prefs.getString("quit", "Quitter"), quit)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setSilent(true)
             .setOngoing(true)

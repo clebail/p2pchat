@@ -32,9 +32,10 @@
         android:label="P2P Chat"
         android:icon="@drawable/icon"
         android:enableOnBackInvokedCallback="false">
-        <!-- adjustResize : clavier ouvert, la fenêtre rapetisse (barre du haut et saisie restent visibles) -->
+        <!-- adjustResize : clavier ouvert, la fenêtre rapetisse (barre du haut et saisie restent visibles).
+             ChatActivity : celle de Qt, qui survit à sa fenêtre en connexion permanente -->
         <activity
-            android:name="org.qtproject.qt.android.bindings.QtActivity"
+            android:name="org.p2pchat.ChatActivity"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
             android:label="P2P Chat"
             android:launchMode="singleTop"
@@ -57,6 +58,9 @@
 
         <receiver
             android:name="org.p2pchat.CheckReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="org.p2pchat.QuitReceiver"
             android:exported="false" />
         <service
             android:name="org.p2pchat.CheckService"
