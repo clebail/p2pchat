@@ -149,10 +149,16 @@ void GroupNode::sendGovernance(PeerConnection *c)
 {
     if (m_chain.isEmpty())
         return;
+    // Avec la clé de chaque auteur : un fondateur ou un administrateur parti depuis n'est plus dans la liste des
+    // membres, et un nouveau venu ne pourrait pas vérifier ses enregistrements (cf. onGovernance)
     QJsonArray records;
-    for (const Governance::Record &r : std::as_const(m_chain))
+    QJsonObject keys;
+    for (const Governance::Record &r : std::as_const(m_chain)) {
         records.append(r.json);
-    c->send({{"t", "gov"}, {"records", records}});
+        if (const QByteArray k = keyOf(r.author); !k.isEmpty())
+            keys.insert(r.author, Protocol::toB64(k));
+    }
+    c->send({{"t", "gov"}, {"records", records}, {"keys", keys}});
     // Le secret en vigueur, seulement à un membre non exclu, et s'il a changé depuis la création
     const QString peer = c->peerOnion();
     if (m_chain.last().seq > 0 && !m_chain.last().isExcluded(peer)
@@ -176,9 +182,12 @@ bool GroupNode::integrateRecords(const QJsonArray &records)
             continue; // déjà connu
         }
         const auto h = head();
-        if (Governance::checkNext(h, r, keyOf(parsed->author), h ? QString() : m_group.expectedGroupId())
-            != Governance::Check::Ok) {
-            qWarning().noquote() << "[gouvernance] enregistrement refusé, seq" << parsed->seq;
+        if (const Governance::Check check =
+                Governance::checkNext(h, r, keyOf(parsed->author), h ? QString() : m_group.expectedGroupId());
+            check != Governance::Check::Ok) {
+            qWarning().noquote() << "[gouvernance] enregistrement refusé, seq" << parsed->seq << "raison"
+                                 << int(check) << "auteur" << parsed->author.left(8)
+                                 << (keyOf(parsed->author).isEmpty() ? "(clé inconnue)" : "(clé connue)");
             return advanced;
         }
         m_chain << *parsed;
@@ -232,7 +241,17 @@ void GroupNode::applyRecord(const Governance::Record &previous, const Governance
 
 void GroupNode::onGovernance(PeerConnection *c, const QJsonObject &o)
 {
-    if (!integrateRecords(o.value("records").toArray()))
+    // Clés des auteurs que nous ne connaissons pas encore, proposées comme celles de la liste des membres (cf.
+    // onMembers) : jamais à la place d'une clé connue ; le premier enregistrement reste ancré par l'identifiant
+    // du groupe du code d'invitation
+    const QJsonArray records = o.value("records").toArray();
+    const QJsonObject keys = o.value("keys").toObject();
+    for (const QJsonValue &v : records) {
+        const QString author = v.toObject().value("a").toString();
+        if (author != m_ownOnion && keys.contains(author) && keyOf(author).isEmpty())
+            pinKey(author, Protocol::fromB64(keys.value(author)));
+    }
+    if (!integrateRecords(records))
         return;
     if (!m_group.inGroup())
         return; // exclus

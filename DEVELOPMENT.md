@@ -221,7 +221,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 |---|---|
 | `groupnode.*` | The group, without UI: mesh, reconnection, presence, sync, messages, reactions, history |
 | `groupnode_files.cpp` | `GroupNode`, attached files: announcements, pieces, sources, resuming |
-| `groupnode_governance.cpp` | `GroupNode`, governance (administrators, exclusions, secret), conversation name and avatar, direct invitations, member avatars |
+| `groupnode_governance.cpp` | `GroupNode`, governance (administrators, exclusions, secret; the chain sent with its authors' keys, a founder or administrator who left is no longer in the member list), conversation name and avatar, direct invitations, member avatars |
 | `groupnode_p.h` | Shared by the `GroupNode` files |
 | `groupstore.*` | Persistent state: nickname, avatars, identity and keyring (shared), secret and members (per conversation) |
 | `governance.*` | Group governance: administrators, exclusions, current secret (signed records) |

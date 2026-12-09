@@ -1011,6 +1011,24 @@ private slots:
         QVERIFY(!a.store->isMember(b.onion));
     }
 
+    void governanceReachesNewcomerAfterFounderLeft()
+    {
+        // Le fondateur parti n'est plus dans la liste des membres : sa clé arrive avec la gouvernance
+        mesh();
+        Peer &a = peer('a'), &b = peer('b'), &c = peer('c');
+        QTRY_COMPARE(b.node->groupId(), a.node->groupId());
+        const QString group = a.node->groupId();
+        a.node->leaveGroup();
+        QTRY_VERIFY(b.system.contains("parti " + a.nick));
+        QTRY_VERIFY(c.system.contains("parti " + a.nick));
+        Peer &d = peer('d');
+        QCOMPARE(d.node->join(invitation(b)), GroupNode::JoinResult::Joined);
+        d.node->setOnline(d.onion);
+        QTRY_VERIFY(linked(b, d));
+        QTRY_COMPARE(d.node->groupId(), group);
+        QVERIFY(!d.store->isMember(a.onion)); // sa clé sert à vérifier la chaîne, il ne redevient pas membre
+    }
+
     // ---------------------------------------------------------------- Plusieurs conversations
 
     void messagesAreEditedAndDeleted()
