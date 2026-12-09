@@ -327,7 +327,7 @@ void MainWindow::onUnlinked()
 bool MainWindow::joinLinked(const Invitation &inv, const QString &name)
 {
     for (const auto &c : m_convs) {
-        const bool sameGroup = !inv.groupId.isEmpty() && c->node().groupId() == inv.groupId;
+        const bool sameGroup = !inv.groupId.isEmpty() && groupOf(*c) == inv.groupId;
         if (c->store().inGroup() && (sameGroup || c->node().acceptedSecrets().contains(inv.secret)))
             return false; // déjà membre
     }

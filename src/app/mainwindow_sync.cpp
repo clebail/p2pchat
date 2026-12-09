@@ -46,10 +46,18 @@ bool MainWindow::hasOtherDevices() const
     return m_selfStore && m_selfStore->inGroup();
 }
 
+QString MainWindow::groupOf(const Conversation &c)
+{
+    const QString g = c.node().groupId();
+    return g.isEmpty() ? c.store().expectedGroupId() : g;
+}
+
 Conversation *MainWindow::conversationByGroup(const QString &groupId) const
 {
+    if (groupId.isEmpty())
+        return nullptr;
     for (const auto &c : m_convs)
-        if (c->store().inGroup() && c->node().groupId() == groupId)
+        if (c->store().inGroup() && groupOf(*c) == groupId)
             return c.get();
     return nullptr;
 }
@@ -58,8 +66,8 @@ QStringList MainWindow::joinedGroups() const
 {
     QStringList out;
     for (const auto &c : m_convs)
-        if (c->store().inGroup() && !c->node().groupId().isEmpty())
-            out << c->node().groupId();
+        if (const QString g = groupOf(*c); c->store().inGroup() && !g.isEmpty() && !out.contains(g))
+            out << g;
     return out;
 }
 

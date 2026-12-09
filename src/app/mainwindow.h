@@ -182,6 +182,9 @@ private:
     // Synchronisation entre nos postes (mainwindow_sync.cpp, cf. devicesync.h) : groupe caché de nos postes, et ce qu'il demande
     void setupDeviceSync();
     bool hasOtherDevices() const;
+    // Groupe d'une conversation : celui de sa gouvernance, ou, pas encore arrivée, celui du code d'invitation
+    // (sans lui, une conversation rejointe en attente serait rejointe une seconde fois)
+    static QString groupOf(const Conversation &c);
     Conversation *conversationByGroup(const QString &groupId) const;
     QStringList joinedGroups() const override;
     QString localName(const QString &groupId) const override;
