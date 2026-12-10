@@ -2234,6 +2234,42 @@ private slots:
     }
 
     // Écran tactile : deux doigts zooment (le point pincé reste sous les doigts) sans jouer ; un doigt joue
+    // Souris : Ctrl + molette zoome autour du pointeur, la molette déplace la scène zoomée, rien sans zoom
+    void appViewWheelZooms()
+    {
+        AppView view;
+        view.resize(400, 200); // scène de 200 × 100 : deux pixels par unité
+        QJsonArray items{QJsonObject{{"rect", QJsonArray{0, 0, 100, 100}}, {"id", "left"}},
+                         QJsonObject{{"rect", QJsonArray{100, 0, 100, 100}}, {"id", "right"}}};
+        view.setScene({{"size", QJsonArray{200, 100}}, {"items", items}});
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        auto wheel = [&view](const QPointF &at, const QPoint &angle, Qt::KeyboardModifiers modifiers) {
+            QWheelEvent e(at, view.mapToGlobal(at.toPoint()), QPoint(), angle, Qt::NoButton, modifiers,
+                          Qt::NoScrollPhase, false);
+            QApplication::sendEvent(&view, &e);
+        };
+        wheel({100, 100}, {0, -120}, Qt::NoModifier); // sans zoom : rien ne bouge
+        QCOMPARE(view.zoom(), 1.0);
+        QCOMPARE(view.itemCenter("left"), QPointF(100, 100));
+        for (int i = 0; i < 4; ++i)
+            wheel({100, 100}, {0, 120}, Qt::ControlModifier);
+        QVERIFY(view.zoom() > 1.9 && view.zoom() < 2.1);
+        QVERIFY(QLineF(view.itemCenter("left"), QPointF(100, 100)).length() < 0.01); // le point visé ne bouge pas
+        wheel({100, 100}, {0, -120}, Qt::ShiftModifier); // Maj : de côté, vers la droite de la scène
+        QVERIFY(view.itemCenter("left").x() < 100 - 59);
+        for (int i = 0; i < 40; ++i) // jamais de bord vide
+            wheel({100, 100}, {0, 120}, Qt::ShiftModifier);
+        QCOMPARE(view.itemCenter("left").x(), 100.0 * view.zoom());
+        for (int i = 0; i < 40; ++i)
+            wheel({100, 100}, {0, 120}, Qt::ControlModifier);
+        QCOMPARE(view.zoom(), AppView::MaxZoom);
+        for (int i = 0; i < 40; ++i)
+            wheel({100, 100}, {0, -120}, Qt::ControlModifier);
+        QCOMPARE(view.zoom(), 1.0);
+        QCOMPARE(view.itemCenter("left"), QPointF(100, 100));
+    }
+
     void appViewPinchZooms()
     {
         TouchMode::setEnabled(true);
@@ -2737,6 +2773,69 @@ const app = {
 
     // La grille du jour se trace à la souris, bouton enfoncé, dans la vraie fenêtre (le paquet Haze dessine et
     // répond) ; résolue, elle se fige et le résultat part
+    // Filo dans sa fenêtre : chaque touche renvoie une indication en plus de la partie gardée, puis de la fin. La
+    // fenêtre doit traiter les trois (avant : l'indication passait seule, la dernière flèche ne publiait rien)
+    void filoDialogClearsTheGrid()
+    {
+        pair();
+        Person &b = person('b');
+        QTRY_VERIFY(b.conv->daily("filo"));
+        const QDate today = testDay();
+        const QJsonObject data = dayData(*b.conv, "filo", today);
+        const QJsonArray arrows = data.value("arrows").toArray();
+        const int size = data.value("size").toInt();
+        QVERIFY(!arrows.isEmpty() && size > 0);
+        auto isFree = [&](const QVector<bool> &removed, int i) { // la route de la flèche i jusqu'au bord est vide
+            QVector<int> owner(size * size, -1);
+            for (int a = 0; a < arrows.size(); ++a)
+                if (!removed[a])
+                    for (const QJsonValue &c : arrows.at(a).toArray())
+                        owner[c.toInt()] = a;
+            const QJsonArray cells = arrows.at(i).toArray();
+            const int head = cells.last().toInt(), prev = cells.at(cells.size() - 2).toInt();
+            const int dr = head / size - prev / size, dc = head % size - prev % size;
+            for (int r = head / size + dr, c = head % size + dc; r >= 0 && r < size && c >= 0 && c < size;
+                 r += dr, c += dc)
+                if (owner[r * size + c] >= 0)
+                    return false;
+            return true;
+        };
+        ScriptDailyDialog dialog(*b.conv, "filo");
+        dialog.show();
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.view()->isHidden(), 30000);
+        AppView *view = dialog.view();
+        QVector<bool> removed(arrows.size(), false);
+        for (int left = arrows.size(); left > 0; --left) {
+            int next = -1;
+            for (int a = 0; a < arrows.size() && next < 0; ++a)
+                if (!removed[a] && isFree(removed, a))
+                    next = a;
+            QVERIFY(next >= 0);
+            const QPoint at = view->itemCenter(QStringLiteral("arrow:%1").arg(next)).toPoint();
+            QTest::mouseClick(view, Qt::LeftButton, {}, at);
+            removed[next] = true;
+            QCOMPARE(dialog.state().value("left").toInt(), left - 1);
+            if (left > 1) // partie gardée touche par touche, malgré l'indication
+                QCOMPARE(b.conv->dailyProgress("filo", today).split(',').size(), arrows.size() - left + 1);
+        }
+        QVERIFY(dialog.state().value("solved").toBool());
+        for (const QJsonValue &item : view->scene().value("items").toArray()) // plus une flèche à toucher
+            QVERIFY(!item.toObject().value("id").toString().startsWith("arrow:"));
+        auto bravo = [view] { // la dernière flèche sortie (la minuterie de la fenêtre fait glisser), la grille fêtée
+            for (const QJsonValue &item : view->scene().value("items").toArray())
+                if (item.toObject().value("text").toString() == QLatin1String("Bravo !")
+                    || item.toObject().value("text").toString() == QLatin1String("Well done!"))
+                    return true;
+            return false;
+        };
+        QTRY_VERIFY(bravo());
+        QVERIFY(!view->scene().contains("tick"));
+        QVERIFY(b.conv->dailyProgress("filo", today).isEmpty());
+        QString payload; // publiée : toutes les flèches, sans faute
+        QVERIFY(b.conv->dailyResult("filo", today, &payload));
+        QCOMPARE(payload.section(';', 1).split(',').size(), arrows.size());
+    }
+
     void hazeDialogFollowsTheMouse()
     {
         pair();

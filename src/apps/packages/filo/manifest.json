@@ -1,0 +1,12 @@
+{
+    "id": "filo",
+    "name": "Filo",
+    "version": 1,
+    "api": 1,
+    "icon": "🏹",
+    "kind": "daily",
+    "description": {
+        "fr": "Les flèches du jour",
+        "en": "The daily arrows"
+    }
+}

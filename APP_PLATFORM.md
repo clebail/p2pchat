@@ -6,8 +6,8 @@ reasons: how it is layered, what the sandbox guarantees, how packages are identi
 do.
 
 What P2P Chat does is in the [README](README.md); how the code is organised is in [DEVELOPMENT.md](DEVELOPMENT.md);
-how to write an app is in [APP_GUIDE.md](APP_GUIDE.md). The seven built-in apps (🌀 Haze, 🧱 Casa, 🔤 Lettro,
-🎻 Quatuor, ⚫ Go, 💣 Minesweeper, 📦 Cocoban) are packages too, with no C++ of their own.
+how to write an app is in [APP_GUIDE.md](APP_GUIDE.md). The eight built-in apps (🌀 Haze, 🧱 Casa, 🔤 Lettro,
+🎻 Quatuor, 🏹 Filo, ⚫ Go, 💣 Minesweeper, 📦 Cocoban) are packages too, with no C++ of their own.
 
 ---
 

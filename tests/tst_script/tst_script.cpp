@@ -223,6 +223,8 @@ private:
     {
         return QString::fromLatin1(QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256).toHex().left(16));
     }
+    static constexpr int FiloSize = 20, FiloCells = FiloSize * FiloSize; // la grille de Filo
+
     // Les verdicts des règles sur des contenus publiés : leur nombre de valables, puis leur empreinte
     static QString verdicts(ScriptRules &rules, const QDate &day, const QStringList &payloads)
     {
@@ -1041,6 +1043,263 @@ const app = { kind(a, b, ctx) { return [typeof ctx.hash, a.n, b[1]].join(); } };
         view = s.call("played", {data, "1;2"})->toObject();
         QCOMPARE(piece(0).value("cell").toInt(), -1);
         QVERIFY(view.value("readOnly").toBool());
+    }
+
+    // Les flèches de Filo, recalculées ici sans le paquet. Une flèche : ses cases de la queue à la tête (20×20, ligne par
+    // ligne), sa tête pointant dans le sens de son dernier pas. Rend la première flèche sur la route de la flèche i
+    // parmi celles qui restent, -1 si elle peut sortir.
+    static int filoBlocker(const QJsonArray &arrows, const QVector<bool> &removed, int i)
+    {
+        QVector<int> owner(FiloCells, -1);
+        for (int a = 0; a < arrows.size(); ++a)
+            if (!removed[a])
+                for (const QJsonValue &c : arrows.at(a).toArray())
+                    owner[c.toInt()] = a;
+        const QJsonArray cells = arrows.at(i).toArray();
+        const int head = cells.last().toInt(), prev = cells.at(cells.size() - 2).toInt();
+        const int dr = head / FiloSize - prev / FiloSize, dc = head % FiloSize - prev % FiloSize;
+        for (int r = head / FiloSize + dr, c = head % FiloSize + dc; r >= 0 && r < FiloSize && c >= 0 && c < FiloSize;
+             r += dr, c += dc)
+            if (owner[r * FiloSize + c] >= 0 && owner[r * FiloSize + c] != i)
+                return owner[r * FiloSize + c];
+        return -1;
+    }
+
+    // Un ordre qui vide la grille de Filo : la première flèche libre, tant qu'il en reste ; vide si l'on reste coincé
+    static QVector<int> filoSolution(const QJsonArray &arrows)
+    {
+        QVector<bool> removed(arrows.size(), false);
+        QVector<int> order;
+        while (order.size() < arrows.size()) {
+            int free = -1;
+            for (int i = 0; i < arrows.size() && free < 0; ++i)
+                if (!removed[i] && filoBlocker(arrows, removed, i) < 0)
+                    free = i;
+            if (free < 0)
+                return {};
+            removed[free] = true;
+            order << free;
+        }
+        return order;
+    }
+
+    static QString joined(const QVector<int> &numbers)
+    {
+        QStringList out;
+        for (int n : numbers)
+            out << QString::number(n);
+        return out.join(',');
+    }
+
+    // Les grilles de Filo, figées : chaque flèche est faite de cases voisines, aucune case n'est prise deux fois, la
+    // grille est presque pleine, quatorze flèches au plus sortent d'emblée, et elle se vide en sept vagues au moins
+    // (vérifié ici, sans le paquet). Jugement des résultats publiés : cœurs perdus
+    // comptés, partie finie seulement
+    void filoPackageRules()
+    {
+        const Package package = *Package::builtIn("filo");
+        QCOMPARE(package.kind, QString("daily"));
+        QStringList grids;
+        for (const QString group : {"conversation", "0123456789abcdef"}) {
+            ScriptRules js(package, group);
+            for (int i = 0; i < 20; ++i) {
+                const QJsonObject grid = js.dayData(QDate(2026, 12, 1).addDays(i * 3)).toObject();
+                QVERIFY2(js.error().isEmpty(), qPrintable(js.error()));
+                grids << QString::fromUtf8(QJsonDocument(grid).toJson(QJsonDocument::Compact));
+                QCOMPARE(grid.value("size").toInt(), FiloSize);
+                const QJsonArray arrows = grid.value("arrows").toArray();
+                QVERIFY(arrows.size() >= 20 && arrows.size() <= 80);
+                QSet<int> covered;
+                for (const QJsonValue &a : arrows) {
+                    const QJsonArray cells = a.toArray();
+                    QVERIFY(cells.size() >= 2 && cells.size() <= 16);
+                    for (int k = 0; k < cells.size(); ++k) {
+                        const int c = cells.at(k).toInt();
+                        QVERIFY(c >= 0 && c < FiloCells && !covered.contains(c));
+                        covered.insert(c);
+                        if (k > 0) {
+                            const int p = cells.at(k - 1).toInt();
+                            QCOMPARE(std::abs(c / FiloSize - p / FiloSize) + std::abs(c % FiloSize - p % FiloSize), 1);
+                        }
+                    }
+                }
+                QVERIFY(covered.size() >= 376);
+                int free = 0;
+                for (int a = 0; a < arrows.size(); ++a)
+                    free += filoBlocker(arrows, QVector<bool>(arrows.size(), false), a) < 0;
+                QVERIFY(free >= 1 && free <= 14);
+                QCOMPARE(filoSolution(arrows).size(), arrows.size());
+                QVector<bool> removed(arrows.size(), false); // vagues : toutes les libres sortent ensemble
+                int waves = 0;
+                for (int left = arrows.size(); left > 0; ++waves) {
+                    QVector<int> wave;
+                    for (int a = 0; a < arrows.size(); ++a)
+                        if (!removed[a] && filoBlocker(arrows, removed, a) < 0)
+                            wave << a;
+                    QVERIFY(!wave.isEmpty());
+                    for (int a : wave)
+                        removed[a] = true;
+                    left -= wave.size();
+                }
+                QVERIFY(waves >= 7);
+            }
+        }
+        QCOMPARE(digest(grids.join('\n')), QString("174ab9b9df78855d"));
+
+        ScriptRules js(package, "conversation");
+        const QDate day(2026, 12, 2);
+        const QJsonArray arrows = js.dayData(day).toObject().value("arrows").toArray();
+        const QVector<int> solution = filoSolution(arrows);
+        int blocked = -1; // une flèche bloquée au départ
+        for (int a = 0; a < arrows.size() && blocked < 0; ++a)
+            if (filoBlocker(arrows, QVector<bool>(arrows.size(), false), a) >= 0)
+                blocked = a;
+        QVERIFY(blocked >= 0);
+        const QString b = QString::number(blocked);
+        QStringList payloads;
+        for (const QString &ms : {QString("61000"), QString(" 61000"), QString("-5"), QString()})
+            for (const QString &taps : {joined(solution),                          // sans faute
+                                        b + ',' + joined(solution),                // une ratée
+                                        b + ',' + b + ',' + joined(solution),      // deux
+                                        b + ',' + b + ',' + b,                     // trois : perdue
+                                        b + ',' + b + ',' + b + ',' + joined(solution), // jouée après la fin
+                                        joined(solution.mid(1)),                   // pas finie (ou bloquée)
+                                        joined(solution) + ',' + QString::number(solution.first()), // déjà sortie
+                                        joined(solution).replace(",", ", "), QString("99"), QString("1,x"), QString()})
+                payloads << ms + ';' + taps;
+        payloads << "" << joined(solution) << "61000;" + joined(solution) + ";1";
+        // 0, 1 ou 2 cœurs perdus, perdue au troisième ; chrono négatif laissé au tableau (Daily::Board le refuse)
+        QCOMPARE(verdicts(js, day, payloads), QString("8 1c768e8baa7eeb04"));
+    }
+
+    // L'interface de Filo : une flèche touchée sort, ou bute (un cœur de moins, elle et sa bloqueuse en couleur) ;
+    // partie gardée touche par touche, publiée vidée ou perdue, relue figée
+    void filoPackageInterface()
+    {
+        const Package package = *Package::builtIn("filo");
+        Script s;
+        QVERIFY(s.load(package.source));
+        s.setContext({{"seed", "conversation"}, {"lang", "fr"}}, package.assets);
+        const QJsonObject data = ScriptRules(package, "conversation").dayData(QDate(2026, 12, 9)).toObject();
+        const QJsonArray arrows = data.value("arrows").toArray();
+        const QVector<int> solution = filoSolution(arrows);
+        QCOMPARE(solution.size(), arrows.size());
+        int blocked = -1;
+        for (int a = 0; a < arrows.size() && blocked < 0; ++a)
+            if (filoBlocker(arrows, QVector<bool>(arrows.size(), false), a) >= 0)
+                blocked = a;
+        QVERIFY(blocked >= 0);
+        const int blocker = filoBlocker(arrows, QVector<bool>(arrows.size(), false), blocked);
+
+        QJsonObject view = s.call("start", {data, ""})->toObject();
+        bool done = false;
+        QString hint, save;
+        auto tap = [&](int arrow) { // chaque case d'une flèche porte son identifiant
+            const QJsonObject r =
+                s.call("input", {data, view, QJsonObject{{"click", QString("arrow:%1").arg(arrow)}}})->toObject();
+            view = r.value("view").toObject();
+            done = r.value("done").toBool();
+            hint = r.value("hint").toString();
+            save = r.value("save").toString();
+        };
+        auto scene = [&] { return s.call("render", {data, view})->toObject(); };
+        auto render = [&] { return scene().value("items").toArray(); };
+        auto ticks = [&] { // l'animation jusqu'au bout : un {tick} tant que la scène en demande ; combien
+            int n = 0;
+            for (; scene().contains("tick") && n < 100; ++n)
+                view = s.call("input", {data, view, QJsonObject{{"tick", true}}})->toObject().value("view").toObject();
+            return n;
+        };
+        auto paths = [&] {
+            int n = 0;
+            for (const QJsonValue &v : render())
+                n += v.toObject().contains("path");
+            return n;
+        };
+        auto touchable = [&] {
+            int n = 0;
+            for (const QJsonValue &v : render())
+                n += v.toObject().value("id").toString().startsWith("arrow:");
+            return n;
+        };
+        auto colored = [&](const QString &color) {
+            int n = 0;
+            for (const QJsonValue &v : render())
+                n += v.toObject().contains("path") && v.toObject().value("stroke").toString() == color;
+            return n;
+        };
+        int cells = 0;
+        for (const QJsonValue &a : arrows)
+            cells += a.toArray().size();
+        QCOMPARE(touchable(), cells); // une case touchable par case de flèche
+        QCOMPARE(colored("#d93025"), 0);
+
+        tap(blocked);
+        QCOMPARE(view.value("mistakes").toInt(), 1);
+        QVERIFY(!done);
+        QCOMPARE(save, QString::number(blocked));
+        QCOMPARE(hint, QString("%1 flèches · 2 cœurs").arg(arrows.size()));
+        QCOMPARE(view.value("last").toObject().value("blocker").toInt(), blocker);
+        QCOMPARE(colored("#d93025"), 3); // la ratée (corps et pointe) et sa route
+        QCOMPARE(colored("#e37400"), 2); // la bloqueuse
+        QCOMPARE(scene().value("tick").toInt(), 50); // elle avance jusqu'à la bloqueuse et revient
+        QCOMPARE(ticks(), 8);
+        QCOMPARE(colored("#d93025"), 3); // revenue, toujours montrée
+
+        // Partie gardée : reprise telle quelle, une touche impossible tronque
+        QJsonObject resumed = s.call("start", {data, save + "," + QString::number(solution.first()) + ",x,0"})->toObject();
+        QCOMPARE(resumed.value("taps").toArray().size(), 2);
+        QCOMPARE(resumed.value("left").toInt(), arrows.size() - 1);
+
+        const int still = paths();
+        tap(solution.first());
+        QCOMPARE(paths(), still - 3); // la route ratée en moins : la flèche qui sort est encore là, elle glisse
+        QVERIFY(ticks() >= 5);
+        QCOMPARE(paths(), still - 5); // sortie
+        QCOMPARE(view.value("left").toInt(), arrows.size() - 1);
+        QVERIFY(view.value("last").isNull());
+        QCOMPARE(colored("#d93025"), 0);
+        const QJsonObject before = view;
+        tap(solution.first()); // déjà sortie : rien
+        QCOMPARE(view, before);
+        for (int i = 1; i < solution.size(); ++i)
+            tap(solution[i]);
+        QVERIFY(done);
+        QVERIFY(view.value("solved").toBool() && view.value("readOnly").toBool());
+        QCOMPARE(hint, QString("Grille vidée !"));
+        QCOMPARE(touchable(), 0);
+        QVERIFY(scene().contains("tick")); // la partie est finie (publiée), la dernière flèche sort encore
+        for (const QJsonValue &v : render())
+            QVERIFY(v.toObject().value("text").toString() != "Bravo !");
+        QVERIFY(ticks() > 0);
+        bool bravo = false; // dessinée (une scène en erreur n'aurait rien à toucher non plus)
+        for (const QJsonValue &v : render())
+            bravo = bravo || v.toObject().value("text").toString() == "Bravo !";
+        QVERIFY2(bravo, qPrintable(s.error()));
+        const QString payload = s.call("result", {data, view, 61000})->toString();
+        QVERIFY(payload.startsWith("61000;"));
+        const QJsonObject score = s.call("check", {data, payload})->toObject();
+        QVERIFY(score.value("solved").toBool());
+        QCOMPARE(score.value("rank").toInt(), 1);
+
+        // Déjà jouée : relue, figée
+        view = s.call("played", {data, payload})->toObject();
+        QVERIFY(view.value("readOnly").toBool() && view.value("solved").toBool());
+        QCOMPARE(view.value("mistakes").toInt(), 1);
+
+        // Trois ratées : perdue, publiée
+        view = s.call("start", {data, ""})->toObject();
+        tap(blocked);
+        tap(blocked);
+        QVERIFY(!done);
+        tap(blocked);
+        QVERIFY(done);
+        QVERIFY(view.value("lost").toBool() && view.value("readOnly").toBool());
+        QCOMPARE(hint, QString("Plus de cœur : partie perdue."));
+        const QJsonObject lost =
+            s.call("check", {data, s.call("result", {data, view, 5000})->toString()})->toObject();
+        QVERIFY(!lost.value("solved").toBool());
+        QCOMPARE(lost.value("rank").toInt(), 3);
     }
 
     // Les groupes de Quatuor : chaque grille tirée a seize mots montrables, un groupe par niveau, et une seule solution

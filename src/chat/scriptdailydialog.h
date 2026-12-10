@@ -11,6 +11,7 @@ class AppSession;
 class AppView;
 class ButtonRow;
 class QLabel;
+class QTimer;
 class SpellChecker;
 
 // La fenêtre d'un jeu du jour en paquet (cf. APP_GUIDE.md, « daily apps » ; dailydialog.h pour le chrono, les résultats et la
@@ -21,12 +22,14 @@ class SpellChecker;
 // result(données, vue, ms, ctx) -> contenu à publier. Facultatif : rules(ctx) -> texte en haut ;
 // buttons(données, vue, ctx) -> [{id, label, enabled}] à côté du chrono ({action: id} à input) ;
 // score({solved, rank, ms, time}, ctx) -> « 4/6 · 1:42 » (sinon le chrono) ; ended(données, vue, ctx) -> texte
-// montré une fois la partie finie. Le manifeste peut demander un dictionnaire ("dictionary": "fr") : ctx.isWord.
+// montré une fois la partie finie. Une scène avec "tick": ms (MinTickMs au moins) reçoit {tick} à ce rythme, tant
+// que les scènes suivantes le demandent : une animation (Filo : la flèche qui glisse), même la partie finie. Le manifeste peut demander un dictionnaire ("dictionary": "fr") : ctx.isWord.
 class ScriptDailyDialog : public DailyDialog
 {
     Q_OBJECT
 public:
     static constexpr int MaxButtons = 4; // à côté du chrono
+    static constexpr int MinTickMs = 50; // une animation : un pas toutes les 50 ms au plus vite
 
     ScriptDailyDialog(Conversation &conversation, const QString &game, QWidget *parent = nullptr);
     ~ScriptDailyDialog() override;
@@ -54,6 +57,7 @@ private:
 
     AppView *m_view;
     QLabel *m_hint;
+    QTimer *m_tick; // le {tick} que la scène demande (une animation)
     ButtonRow *m_buttons;
     std::unique_ptr<AppSession> m_session;
     std::unique_ptr<SpellChecker> m_spell;

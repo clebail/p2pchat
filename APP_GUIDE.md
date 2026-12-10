@@ -16,6 +16,7 @@ apps are the reference examples, in `src/apps/packages/`:
 | 🌀 Haze (`haze`) | `daily` | a heavy computation (`day`), the mouse dragged across a grid, buttons |
 | 🧱 Casa (`casa`) | `daily` | a selection and buttons that act on it (turn, resize), a piece dragged across a grid, a hint |
 | 🎻 Quatuor (`quatuor`) | `daily` | a large text file of its own (`assets/`), a day drawn with a uniqueness check, a game in progress kept |
+| 🏹 Filo (`filo`) | `daily` | a large scene to zoom, an animation with `tick` (the arrow sliding out), a result that can be lost (`solved: false`), a hint, a save and the end returned together |
 
 ## A package
 
@@ -332,8 +333,8 @@ drawing. `ctx.seed` is the conversation's id: the puzzle of a day depends on it 
 | `check(data, payload, ctx)` | `{solved, rank, ms}` if a published result is valid, `null` otherwise. Smaller `rank` first (attempts…), then `ms` |
 | `start(data, saved, ctx)` | the view of a game not played yet (`saved`: what `save` kept) |
 | `played(data, payload, ctx)` | the view of a game already played (our result) |
-| `render(data, view, ctx)` | the scene (see "Scenes") |
-| `input(data, view, event, ctx)` | `{view, hint, save, done}`; `done`: the game is over, the result is published |
+| `render(data, view, ctx)` | the scene (see "Scenes"); with `tick: ms` in it (50 at least), `input` gets `{tick}` that often, as long as the scenes ask for it: an animation, even once the game is over |
+| `input(data, view, event, ctx)` | `{view, hint, save, done}`; `done`: the game is over, the result is published (the chrono stops: an animation may go on) |
 | `result(data, view, ms, ctx)` | the result to publish (the payload): what `check` will verify. Checked before it leaves: if `result` fails, or `check` rejects it, nothing is published and the game stays in progress (as last `save`d) |
 
 Optional:
@@ -346,7 +347,7 @@ Optional:
 | `ended(data, view, ctx)` | the line shown once the game is over (the word of the day…) |
 | `announce({solved, rank, ms, time, me, name}, ctx)` | the conversation's line for a valid result |
 
-Input events are `{click: id}`, `{drag: id}`, `{key, text}` and `{action: id}`. Publish what lets others check the
+Input events are `{click: id}`, `{drag: id}`, `{key, text}`, `{action: id}` and `{tick}`. Publish what lets others check the
 result (Lettro publishes the attempts, Haze the path) and show the others only the score until you have played: the
 window does that.
 
@@ -375,7 +376,9 @@ rectangle, circle or image with an `id` answers clicks, drags and right clicks; 
 background with them; `#rrggbb` colours never change, which suits a board with its own light background. A text
 or a line without a colour is in `ink`.
 
-On a touch screen (the Android app), two fingers zoom and pan the scene, and a long press is a right click. With
+On a touch screen (the Android app), two fingers zoom and pan the scene, and a long press is a right click. With a
+mouse, Ctrl + wheel (or a touchpad pinch) zooms around the pointer and the wheel pans the zoomed scene (Shift:
+sideways); dragging stays the game's. With
 `swipe: true` in the scene, a finger sliding across it (instead of dragging over elements) sends an arrow key in its
 direction: `{ key: "ArrowLeft" }`… (Cocoban: one step, or a push).
 

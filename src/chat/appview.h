@@ -31,8 +31,9 @@
 // Texte toujours brut. Une scène illisible ou démesurée (plus de MaxItems éléments) n'est pas dessinée.
 // Écran tactile (TouchMode) : un appui long (LongPressMs, sans quitter l'élément) vaut un clic droit ; le clic part
 // donc au relâchement (ou dès que le doigt glisse sur un autre élément), plus à l'appui. Deux doigts : zoom (jusqu'à
-// MaxZoom) et déplacement de la scène, sans rien envoyer au jeu ; un doigt joue. Zoom oublié quand la taille de la
-// scène change (autre niveau). Scène avec "swipe": true : un doigt qui glisse (SwipePx au moins) vaut une flèche du
+// MaxZoom) et déplacement de la scène, sans rien envoyer au jeu ; un doigt joue. Souris : Ctrl + molette (ou le
+// pincement d'un pavé tactile) zoome autour du pointeur, la molette déplace la scène zoomée (Maj : de côté) ; le
+// glisser reste au jeu. Zoom oublié quand la taille de la scène change (autre niveau). Scène avec "swipe": true : un doigt qui glisse (SwipePx au moins) vaut une flèche du
 // clavier dans sa direction (un pas de Cocoban), au lieu d'un trait.
 // Clavier : keyPressed("Enter" | "Backspace" | "ArrowLeft"… , texte tapé) ; Échap reste à la fenêtre.
 class QTouchEvent;
@@ -76,6 +77,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent *e) override;
     void leaveEvent(QEvent *e) override;
     void keyPressEvent(QKeyEvent *e) override;
+    void wheelEvent(QWheelEvent *e) override;
 
 private:
     // Un élément de la scène, lu une fois (setScene) : dessiné et testé aux clics sans relire le JSON
@@ -102,6 +104,7 @@ private:
     void releaseAt(const QPointF &pos);
     void touch(QTouchEvent *e);
     void clampPan(); // la scène zoomée couvre le widget : pas de bord vide au-delà
+    void zoomAt(const QPointF &pos, qreal zoom); // le point de la scène sous pos (pixels) y reste
 
     QJsonObject m_scene;
     QSizeF m_size;

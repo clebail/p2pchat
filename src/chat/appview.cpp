@@ -9,10 +9,13 @@
 #include <QJsonArray>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QNativeGestureEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QTouchEvent>
+#include <QWheelEvent>
 
+#include <cmath>
 #include <utility>
 
 namespace {
@@ -284,6 +287,36 @@ void AppView::clampPan()
     m_pan = {clamp(m_pan.x(), r.left(), r.right(), width()), clamp(m_pan.y(), r.top(), r.bottom(), height())};
 }
 
+void AppView::zoomAt(const QPointF &pos, qreal zoom)
+{
+    const QPointF anchor = (pos - m_pan) / m_zoom;
+    m_zoom = qBound<qreal>(1, zoom, MaxZoom);
+    m_pan = pos - anchor * m_zoom;
+    clampPan();
+    update();
+}
+
+void AppView::wheelEvent(QWheelEvent *e)
+{
+    const QPoint angle = e->angleDelta();
+    if (e->modifiers() & Qt::ControlModifier) { // un cran (120) : × 1,2 environ
+        zoomAt(e->position(), m_zoom * std::pow(1.0015, angle.y()));
+        e->accept();
+        return;
+    }
+    if (m_zoom <= 1) { // rien à déplacer : la fenêtre en fait ce qu'elle veut
+        QWidget::wheelEvent(e);
+        return;
+    }
+    QPointF step = e->pixelDelta().isNull() ? QPointF(angle) / 2 : QPointF(e->pixelDelta()); // un cran : 60 pixels
+    if ((e->modifiers() & Qt::ShiftModifier) && qFuzzyIsNull(step.x()))
+        step = {step.y(), 0};
+    m_pan += step;
+    clampPan();
+    update();
+    e->accept();
+}
+
 void AppView::resizeEvent(QResizeEvent *e)
 {
     QWidget::resizeEvent(e);
@@ -300,6 +333,18 @@ bool AppView::event(QEvent *e)
         touch(static_cast<QTouchEvent *>(e));
         e->accept();
         return true;
+    case QEvent::NativeGesture: { // pincement d'un pavé tactile (macOS)
+        const auto *g = static_cast<QNativeGestureEvent *>(e);
+        if (g->gestureType() != Qt::ZoomNativeGesture)
+            return QWidget::event(e);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        zoomAt(g->position(), m_zoom * (1 + g->value()));
+#else
+        zoomAt(g->localPos(), m_zoom * (1 + g->value()));
+#endif
+        e->accept();
+        return true;
+    }
     default:
         return QWidget::event(e);
     }

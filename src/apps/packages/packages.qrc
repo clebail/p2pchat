@@ -7,6 +7,8 @@
         <file>cocoban/app.js</file>
         <file>cocoban/assets/levels.txt</file>
         <file>cocoban/assets/sprites.png</file>
+        <file>filo/manifest.json</file>
+        <file>filo/app.js</file>
         <file>go/manifest.json</file>
         <file>go/app.js</file>
         <file>haze/manifest.json</file>

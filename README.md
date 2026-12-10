@@ -173,7 +173,7 @@ connections are reopened without waiting for the idle timeout.
 
 ### 📅 Daily games
 
-Four games a day for the whole conversation, from the 🧩 button at the top (✔ in front of those already played
+Five games a day for the whole conversation, from the 🧩 button at the top (✔ in front of those already played
 today). Every member gets the **same game**, computed from the date (UTC) and the conversation: nothing is
 exchanged to play.
 
@@ -198,12 +198,17 @@ exchanged to play.
   Pick four words and *Submit*; four mistakes allowed, and “one away…” when three of the four go together. Some words
   seem to fit two groups, but each grid has exactly one solution. *Shuffle* rearranges the words; Enter submits,
   Escape deselects. A found group turns into a coloured band; a lost game shows them all.
+- **🏹 Filo, the daily arrows**: a 20×20 grid filled with winding arrows, each one pointing the way of its head.
+  Click an arrow: it slides out of the grid straight ahead if nothing is in its way; otherwise it bumps into another
+  one (both shown, with the way between them) and you lose a heart. Clear the grid before losing your three hearts.
+  Removing an arrow never blocks another, so every grid can be cleared: the game is to see which arrows are free.
+  Zoom with Ctrl + wheel, a touchpad pinch or two fingers.
 - **Results**: when you finish, your result is published to the conversation (“🌀 Alice solved today's Haze in
   1:42”, “🔤 Bob found today's Lettro in 4 tries”, shown at the time it was played, also after a restart) and
-  ranked with the others' (Lettro: fewest tries first, then time; Quatuor: fewest mistakes, then time). Others only see your score, never your path or
+  ranked with the others' (Lettro: fewest tries first, then time; Quatuor: fewest mistakes, then time; Filo: fewest hearts lost, then time). Others only see your score, never your path or
   your words. Finished without network (Tor not ready yet), it waits and leaves as soon as the network is back,
   still counting for the day it was played. The chrono starts the first time you open the day's game on a device
-  and keeps running across restarts; an unfinished Lettro or Quatuor keeps its tries too (on that device only, never
+  and keeps running across restarts; an unfinished Lettro, Quatuor or Filo keeps its tries too (on that device only, never
   published). Each member checks every published result against the day's game, so nobody
   can claim a solution they did not find; the time itself is declared by each player and cannot be checked.
 - **Group streak**, per game: consecutive days on which at least half of the members succeeded. Your linked

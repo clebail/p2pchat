@@ -51,6 +51,8 @@ ScriptDailyDialog::ScriptDailyDialog(Conversation &conversation, const QString &
     m_hint->setTextFormat(Qt::PlainText);
     actionRow()->addWidget(m_hint);
     AppSession::connectView(m_view, this, [this](const QJsonObject &event) { input(event); });
+    m_tick = new QTimer(this);
+    connect(m_tick, &QTimer::timeout, this, [this] { input({{"tick", true}}); });
 
     const Apps::Package *package = conversation.dailyPackage(game);
     setWindowTitle(tr("%1 du %2").arg(package ? package->name : game, QLocale().toString(day(), QLocale::LongFormat)));
@@ -133,8 +135,18 @@ QString ScriptDailyDialog::scoreText(const Daily::Score &score) const
 void ScriptDailyDialog::render()
 {
     QJsonValue scene;
-    if (call(QStringLiteral("render"), {dayData(), m_state}, &scene))
+    const bool drawn = call(QStringLiteral("render"), {dayData(), m_state}, &scene);
+    if (drawn)
         m_view->setScene(scene.toObject());
+    // Une animation : un {tick} au rythme demandé, tant que la scène le demande (une app en erreur n'en a plus)
+    const QJsonValue tick = scene.toObject().value(QStringLiteral("tick"));
+    if (drawn && tick.isDouble() && tick.toDouble() > 0) {
+        const int ms = int(qBound(double(MinTickMs), tick.toDouble(), 60.0 * 1000));
+        if (!m_tick->isActive() || m_tick->interval() != ms)
+            m_tick->start(ms);
+    } else {
+        m_tick->stop();
+    }
     renderButtons();
 }
 
@@ -181,16 +193,16 @@ void ScriptDailyDialog::input(const QJsonObject &event)
     if (r.value(QStringLiteral("view")).isObject())
         m_state = r.value(QStringLiteral("view")).toObject();
     render();
+    // L'indication ne remplace ni la partie gardée ni la fin de partie : une app peut renvoyer les trois (Filo)
     const QString hint = r.value(QStringLiteral("hint")).toString();
-    if (!hint.isEmpty()) {
+    if (!hint.isEmpty())
         showHint(hint.left(200));
-        return;
-    }
     Conversation *c = conversation();
     const bool done = r.value(QStringLiteral("done")).toBool();
     // Partie en cours : gardée si on ferme la fenêtre ; finie, elle ne s'efface qu'une fois le résultat publié
     if (r.contains(QStringLiteral("save")) && c && !done) {
-        m_hint->clear();
+        if (hint.isEmpty())
+            m_hint->clear();
         c->setDailyProgress(game(), day(), r.value(QStringLiteral("save")).toString().left(1000));
     }
     if (done) {
