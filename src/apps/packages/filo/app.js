@@ -533,8 +533,8 @@ const ui = {
 
     played(data, payload, ctx) {
         const r = decodeResult(payload);
-        const played = r !== null && replay(data, r.taps) !== null ? r.taps : [];
-        const view = viewOf(data, played, true);
+        const taps = r !== null && replay(data, r.taps) !== null ? r.taps : [];
+        const view = viewOf(data, taps, true);
         view.readOnly = true;
         return view;
     },
