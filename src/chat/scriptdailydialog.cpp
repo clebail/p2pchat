@@ -49,7 +49,10 @@ ScriptDailyDialog::ScriptDailyDialog(Conversation &conversation, const QString &
     actionRow()->addLayout(m_buttons);
     m_hint = new QLabel(this);
     m_hint->setTextFormat(Qt::PlainText);
-    actionRow()->addWidget(m_hint);
+    // Sous la rangée, pas à côté des boutons : une phrase longue y élargirait la fenêtre (hors de l'écran du téléphone)
+    m_hint->setWordWrap(true);
+    m_hint->setMinimumHeight(m_hint->fontMetrics().height()); // la ligne reste là, vide ou non : le plateau ne saute pas
+    addBelowActions(m_hint);
     AppSession::connectView(m_view, this, [this](const QJsonObject &event) { input(event); });
     m_tick = new QTimer(this);
     connect(m_tick, &QTimer::timeout, this, [this] { input({{"tick", true}}); });

@@ -27,6 +27,7 @@ protected:
     void setPlayArea(QWidget *area);
     void setRules(const QString &rules); // texte brut, en haut
     QHBoxLayout *actionRow() const { return m_row; } // boutons du jeu, à côté du chrono
+    void addBelowActions(QWidget *widget); // sur sa propre ligne, sous le chrono : un texte qui peut s'allonger
     void refresh();
 
     // Données du jour prêtes, partie pas encore jouée : la préparer (en reprenant

@@ -71,6 +71,11 @@ void DailyDialog::setPlayArea(QWidget *area)
     m_layout->insertWidget(m_layout->indexOf(m_waiting) + 1, m_area, 1);
 }
 
+void DailyDialog::addBelowActions(QWidget *widget)
+{
+    m_layout->insertWidget(m_layout->indexOf(m_row) + 1, widget);
+}
+
 void DailyDialog::setRules(const QString &rules)
 {
     m_rules->setText(rules);
