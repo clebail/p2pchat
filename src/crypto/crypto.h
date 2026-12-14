@@ -18,6 +18,20 @@ QByteArray deriveKey(const QByteArray &key, const QByteArray &label, int size = 
 // 32 octets ; aad est authentifié sans être chiffré (ce à quoi le chiffré est lié). seal : vide si erreur.
 QByteArray seal(const QByteArray &key, const QByteArray &plain, const QByteArray &aad = {});
 bool open(const QByteArray &key, const QByteArray &sealed, QByteArray &plain, const QByteArray &aad = {});
+
+// scrypt (RFC 7914) : clé tirée d'un mot de passe, lente et gourmande en mémoire exprès (2^logN blocs de 128 × r
+// octets : logN = 16, r = 8, 64 Mo). logN de 10 à 20 ; vide si erreur.
+QByteArray scrypt(const QByteArray &password, const QByteArray &salt, int logN, int r, int p, int size = 32);
+}
+
+// Clé X25519 gardée (pas éphémère, cf. KeyExchange) : on peut chiffrer pour son détenteur, sans échange préalable
+namespace X25519 {
+QByteArray generatePrivate();                // 32 octets
+QByteArray publicKey(const QByteArray &priv); // 32 octets, vide si erreur
+// Pour le seul détenteur de la clé privée de pub : clé publique éphémère (32 octets), puis Crypto::seal avec une
+// clé tirée de l'échange (HKDF, liée aux deux clés publiques). Vide si erreur.
+QByteArray sealTo(const QByteArray &pub, const QByteArray &plain, const QByteArray &aad = {});
+bool openSealed(const QByteArray &priv, const QByteArray &sealed, QByteArray &plain, const QByteArray &aad = {});
 }
 
 // Clé d'identité Ed25519 d'un poste (la graine de 32 octets est la clé privée).

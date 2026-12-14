@@ -1,0 +1,15 @@
+<RCC>
+    <qresource prefix="/">
+        <file>browser-extension/background.js</file>
+        <file>browser-extension/icons/icon128.png</file>
+        <file>browser-extension/icons/icon16.png</file>
+        <file>browser-extension/icons/icon32.png</file>
+        <file>browser-extension/icons/icon48.png</file>
+        <file>browser-extension/_locales/en/messages.json</file>
+        <file>browser-extension/_locales/fr/messages.json</file>
+        <file>browser-extension/manifest.json</file>
+        <file>browser-extension/popup.css</file>
+        <file>browser-extension/popup.html</file>
+        <file>browser-extension/popup.js</file>
+    </qresource>
+</RCC>

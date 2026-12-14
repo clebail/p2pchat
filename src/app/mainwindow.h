@@ -8,6 +8,10 @@
 #include "groupnode.h"
 #include "groupstore.h"
 #include "invitation.h"
+#include "browserbridge.h"
+#include "browserhost.h"
+#include "passwordsync.h"
+#include "passwordtools.h"
 
 #include <QDateTime>
 #include <QHash>
@@ -21,6 +25,9 @@
 
 namespace Apps {
 class Library;
+}
+namespace Passwords {
+class PasswordDialog;
 }
 
 #include <functional>
@@ -181,6 +188,12 @@ private:
     void onUnlinked(); // ce poste a été délié depuis un autre
     // Synchronisation entre nos postes (mainwindow_sync.cpp, cf. devicesync.h) : groupe caché de nos postes, et ce qu'il demande
     void setupDeviceSync();
+    // Mots de passe (⋮ → Mots de passe…, cf. passwordstore.h) : le coffre personnel, synchronisé entre nos postes
+    void showPasswords();
+    void setupPasswordSync(Conversation *c); // son coffre partagé, entre ses membres
+    void setupBrowserBridge();               // l'extension de navigateur (cf. browserbridge.h)
+    void setupBrowserExtension();            // déclarée au navigateur, déposée dans un dossier, expliquée
+    QString deviceOnion() const; // notre adresse : celle de Tor, ou la dernière connue (avant qu'il soit prêt)
     bool hasOtherDevices() const;
     // Groupe d'une conversation : celui de sa gouvernance, ou, pas encore arrivée, celui du code d'invitation
     // (sans lui, une conversation rejointe en attente serait rejointe une seconde fois)
@@ -259,6 +272,13 @@ private:
     std::unique_ptr<GroupStore> m_selfStore;
     std::unique_ptr<GroupNode> m_selfNode;
     std::unique_ptr<DeviceSync::Engine> m_sync;
+    std::unique_ptr<Passwords::DeviceDirectory> m_pwDirectory;
+    std::unique_ptr<Passwords::Store> m_passwords;
+    std::unique_ptr<Passwords::Sync> m_pwSync;
+    QHash<Conversation *, Passwords::Sync *> m_pwSyncs; // coffre partagé de chaque conversation
+    QPointer<Passwords::PasswordDialog> m_pwDialog;
+    Passwords::BrowserBridge *m_browserBridge = nullptr;
+    QTimer *m_pwLock = nullptr; // le coffre se verrouille un peu après la fermeture de sa fenêtre
     QTimer *m_syncCheck = nullptr; // conversations rejointes ici : nos postes prévenus (regroupé)
     QTimer *m_draftSave = nullptr;   // brouillon enregistré un peu après la dernière frappe
     QTimer *m_syncPublish = nullptr; // lus ici, mode de notification changé : nos postes prévenus (regroupé)

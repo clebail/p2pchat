@@ -21,6 +21,9 @@ TESTS = \
     tst_reactions \
     tst_safetynumber \
     tst_vault \
+    tst_passwords \
+    tst_passworddialog \
+    tst_browserbridge \
     tst_singleinstance \
     tst_torservice \
     tst_spellchecker \

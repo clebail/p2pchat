@@ -2036,6 +2036,68 @@ with the invited person</translation>
         <source>Les messages arrivent aussitôt, au prix d&apos;un peu de batterie. Sinon, ils sont vérifiés toutes les 15 minutes.</source>
         <translation>Messages arrive right away, at the cost of a little battery. Otherwise, they are checked every 15 minutes.</translation>
     </message>
+    <message>
+        <source>Mots de passe…</source>
+        <translation>Passwords…</translation>
+    </message>
+    <message>
+        <source>votre autre poste %1…</source>
+        <translation>your other device %1…</translation>
+    </message>
+    <message>
+        <source>Mots de passe</source>
+        <translation>Passwords</translation>
+    </message>
+    <message>
+        <source>Une extension de navigateur demande à remplir vos mots de passe :
+%1
+
+Ne l&apos;acceptez que si vous venez de cliquer sur « Associer » dans votre navigateur.</source>
+        <translation>A browser extension asks to fill your passwords:
+%1
+
+Only accept it if you just clicked “Pair” in your browser.</translation>
+    </message>
+    <message>
+        <source>Accepter</source>
+        <translation>Accept</translation>
+    </message>
+    <message>
+        <source>Personnel</source>
+        <translation>Personal</translation>
+    </message>
+    <message>
+        <source>Extension pour Chrome</source>
+        <translation>Chrome extension</translation>
+    </message>
+    <message>
+        <source>L&apos;extension n&apos;a pas pu être installée : %1</source>
+        <translation>The extension could not be installed: %1</translation>
+    </message>
+    <message>
+        <source>&lt;p&gt;L&apos;extension remplit vos identifiants dans Chrome (ou Chromium, Brave, Edge), depuis ce gestionnaire, tant que P2P Chat est ouvert et le coffre déverrouillé.&lt;/p&gt;&lt;p&gt;P2P Chat est déclaré auprès du navigateur. Pour ajouter l&apos;extension :&lt;/p&gt;&lt;ol&gt;&lt;li&gt;ouvrez &lt;b&gt;chrome://extensions&lt;/b&gt; dans le navigateur ;&lt;/li&gt;&lt;li&gt;activez le &lt;b&gt;mode développeur&lt;/b&gt; (en haut à droite) ;&lt;/li&gt;&lt;li&gt;&lt;b&gt;Charger l&apos;extension non empaquetée&lt;/b&gt;, puis choisissez ce dossier :&lt;br&gt;&lt;tt&gt;%1&lt;/tt&gt;&lt;/li&gt;&lt;li&gt;épinglez son icône, cliquez dessus, puis &lt;b&gt;Associer&lt;/b&gt; : P2P Chat vous demandera de confirmer.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;Raccourci : &lt;b&gt;Ctrl+Maj+L&lt;/b&gt; remplit la page quand le site a un seul identifiant.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;The extension fills your logins in Chrome (or Chromium, Brave, Edge) from this manager, as long as P2P Chat is open and the vault unlocked.&lt;/p&gt;&lt;p&gt;P2P Chat is declared to the browser. To add the extension:&lt;/p&gt;&lt;ol&gt;&lt;li&gt;open &lt;b&gt;chrome://extensions&lt;/b&gt; in the browser;&lt;/li&gt;&lt;li&gt;turn on &lt;b&gt;Developer mode&lt;/b&gt; (top right);&lt;/li&gt;&lt;li&gt;&lt;b&gt;Load unpacked&lt;/b&gt;, then choose this folder:&lt;br&gt;&lt;tt&gt;%1&lt;/tt&gt;&lt;/li&gt;&lt;li&gt;pin its icon, click it, then &lt;b&gt;Pair&lt;/b&gt;: P2P Chat will ask you to confirm.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;Shortcut: &lt;b&gt;Ctrl+Shift+L&lt;/b&gt; fills the page when the site has a single login.&lt;/p&gt;</translation>
+    </message>
+    <message>
+        <source>Copier « chrome://extensions »</source>
+        <translation>Copy “chrome://extensions”</translation>
+    </message>
+    <message>
+        <source>Copier le chemin du dossier</source>
+        <translation>Copy the folder path</translation>
+    </message>
+    <message>
+        <source>Ouvrir le dossier</source>
+        <translation>Open the folder</translation>
+    </message>
+    <message>
+        <source>Oublier les extensions associées</source>
+        <translation>Forget paired extensions</translation>
+    </message>
+    <message>
+        <source>Les extensions associées devront l&apos;être de nouveau.</source>
+        <translation>Paired extensions will have to be paired again.</translation>
+    </message>
 </context>
 <context>
     <name>Notifier</name>
@@ -2083,6 +2145,340 @@ with the invited person</translation>
     <message>
         <source>Configuration illisible : %1</source>
         <translation>Unreadable configuration: %1</translation>
+    </message>
+</context>
+<context>
+    <name>Passwords</name>
+    <message>
+        <source>Le fichier est vide.</source>
+        <translation>The file is empty.</translation>
+    </message>
+    <message>
+        <source>Colonnes non reconnues : la première ligne doit nommer les colonnes (Name, Url, Login, Pwd, Note…).</source>
+        <translation>Columns not recognized: the first line must name the columns (Name, Url, Login, Pwd, Note…).</translation>
+    </message>
+    <message>
+        <source>Aucune entrée trouvée dans le fichier.</source>
+        <translation>No entries found in the file.</translation>
+    </message>
+</context>
+<context>
+    <name>Passwords::PasswordDialog</name>
+    <message>
+        <source>Mots de passe</source>
+        <translation>Passwords</translation>
+    </message>
+    <message>
+        <source>Mot de passe maître :</source>
+        <translation>Master password:</translation>
+    </message>
+    <message>
+        <source>Encore une fois :</source>
+        <translation>Once more:</translation>
+    </message>
+    <message>
+        <source>Créer le mot de passe maître</source>
+        <translation>Create the master password</translation>
+    </message>
+    <message>
+        <source>Le coffre est verrouillé. Entrez votre mot de passe maître.</source>
+        <translation>The vault is locked. Enter your master password.</translation>
+    </message>
+    <message>
+        <source>Mot de passe maître oublié…</source>
+        <translation>Forgot the master password…</translation>
+    </message>
+    <message>
+        <source>Déverrouiller</source>
+        <translation>Unlock</translation>
+    </message>
+    <message>
+        <source>Rechercher</source>
+        <translation>Search</translation>
+    </message>
+    <message>
+        <source>Ajouter…</source>
+        <translation>Add…</translation>
+    </message>
+    <message>
+        <source>Importer un fichier CSV (RoboForm…)…</source>
+        <translation>Import a CSV file (RoboForm…)…</translation>
+    </message>
+    <message>
+        <source>Changer le mot de passe maître…</source>
+        <translation>Change the master password…</translation>
+    </message>
+    <message>
+        <source>Verrouiller</source>
+        <translation>Lock</translation>
+    </message>
+    <message>
+        <source>Copier</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>Identifiant :</source>
+        <translation>Username:</translation>
+    </message>
+    <message>
+        <source>Afficher</source>
+        <translation>Show</translation>
+    </message>
+    <message>
+        <source>Mot de passe :</source>
+        <translation>Password:</translation>
+    </message>
+    <message>
+        <source>Site :</source>
+        <translation>Website:</translation>
+    </message>
+    <message>
+        <source>Pas de notes</source>
+        <translation>No notes</translation>
+    </message>
+    <message>
+        <source>Modifier…</source>
+        <translation>Edit…</translation>
+    </message>
+    <message>
+        <source>Supprimer…</source>
+        <translation>Delete…</translation>
+    </message>
+    <message>
+        <source>Choisissez un nouveau mot de passe maître. Les coffres de ce poste vous seront remis par un autre de vos postes, la prochaine fois qu&apos;il sera déverrouillé et connecté.</source>
+        <translation>Choose a new master password. This device&apos;s vaults will be handed back to you by another of your devices, the next time it is unlocked and connected.</translation>
+    </message>
+    <message>
+        <source>Vos mots de passe sont chiffrés sur ce poste par un mot de passe maître, et synchronisés avec vos autres postes liés, sans serveur. Choisissez-le long et facile à retenir (une phrase, par exemple) : sans lui, le coffre ne peut être rouvert que depuis un autre de vos postes.</source>
+        <translation>Your passwords are encrypted on this device by a master password, and synchronized with your other linked devices, with no server. Choose it long and easy to remember (a sentence, for instance): without it, the vault can only be reopened from another of your devices.</translation>
+    </message>
+    <message>
+        <source>La clé de votre coffre est sur un autre de vos postes : elle vous sera remise dès que ce poste sera déverrouillé et connecté.</source>
+        <translation>Your vault&apos;s key is on another of your devices: it will be handed to you as soon as that device is unlocked and connected.</translation>
+    </message>
+    <message>
+        <source>ce poste</source>
+        <translation>this device</translation>
+    </message>
+    <message>
+        <source>le poste %1…</source>
+        <translation>device %1…</translation>
+    </message>
+    <message>
+        <source>Modifié le %1 sur %2</source>
+        <translation>Modified on %1 on %2</translation>
+    </message>
+    <message>
+        <source>Au moins %1 caractères.</source>
+        <translation>At least %1 characters.</translation>
+    </message>
+    <message>
+        <source>Les deux saisies sont différentes.</source>
+        <translation>The two entries differ.</translation>
+    </message>
+    <message>
+        <source>Le mot de passe maître n&apos;a pas pu être enregistré.</source>
+        <translation>The master password could not be saved.</translation>
+    </message>
+    <message>
+        <source>Mot de passe incorrect.</source>
+        <translation>Wrong password.</translation>
+    </message>
+    <message>
+        <source>Mot de passe maître oublié</source>
+        <translation>Forgotten master password</translation>
+    </message>
+    <message>
+        <source>Un nouveau mot de passe maître remplacera l&apos;ancien. Vos entrées vous seront remises par un autre de vos postes, la prochaine fois qu&apos;il sera déverrouillé et connecté.
+
+Sans autre poste, elles sont perdues. Continuer ?</source>
+        <translation>A new master password will replace the old one. Your entries will be handed back to you by another of your devices, the next time it is unlocked and connected.
+
+Without another device, they are lost. Continue?</translation>
+    </message>
+    <message>
+        <source>Changer le mot de passe maître</source>
+        <translation>Change the master password</translation>
+    </message>
+    <message>
+        <source>Mot de passe actuel :</source>
+        <translation>Current password:</translation>
+    </message>
+    <message>
+        <source>Nouveau :</source>
+        <translation>New:</translation>
+    </message>
+    <message>
+        <source>Mot de passe actuel incorrect.</source>
+        <translation>Wrong current password.</translation>
+    </message>
+    <message>
+        <source>Mot de passe maître changé sur ce poste. Vos autres postes gardent le leur.</source>
+        <translation>Master password changed on this device. Your other devices keep theirs.</translation>
+    </message>
+    <message>
+        <source>Nouvelle entrée</source>
+        <translation>New entry</translation>
+    </message>
+    <message>
+        <source>Modifier l&apos;entrée</source>
+        <translation>Edit entry</translation>
+    </message>
+    <message>
+        <source>Générer</source>
+        <translation>Generate</translation>
+    </message>
+    <message>
+        <source>Titre :</source>
+        <translation>Title:</translation>
+    </message>
+    <message>
+        <source>Notes :</source>
+        <translation>Notes:</translation>
+    </message>
+    <message>
+        <source>Donnez au moins un titre ou un site.</source>
+        <translation>Give at least a title or a website.</translation>
+    </message>
+    <message>
+        <source>L&apos;entrée n&apos;a pas pu être enregistrée (coffre verrouillé, ou connexion pas encore prête au premier lancement).</source>
+        <translation>The entry could not be saved (vault locked, or connection not ready yet on first launch).</translation>
+    </message>
+    <message>
+        <source>Supprimer « %1 » ? Elle le sera aussi sur vos autres postes.</source>
+        <translation>Delete “%1”? It will also be deleted on your other devices.</translation>
+    </message>
+    <message>
+        <source>Importer des mots de passe</source>
+        <translation>Import passwords</translation>
+    </message>
+    <message>
+        <source>Fichiers CSV (*.csv);;Tous les fichiers (*)</source>
+        <translation>CSV files (*.csv);;All files (*)</translation>
+    </message>
+    <message>
+        <source>Impossible de lire ce fichier.</source>
+        <translation>Cannot read this file.</translation>
+    </message>
+    <message>
+        <source>Toutes les entrées de ce fichier sont déjà dans le coffre.</source>
+        <translation>All the entries of this file are already in the vault.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n entrée(s) à importer.</source>
+        <translation>
+            <numerusform>%n entry to import.</numerusform>
+            <numerusform>%n entries to import.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n déjà présente(s), ignorée(s).</source>
+        <translation>
+            <numerusform>%n already there, skipped.</numerusform>
+            <numerusform>%n already there, skipped.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Importer ?</source>
+        <translation>Import?</translation>
+    </message>
+    <message>
+        <source>Rien n&apos;a pu être importé.</source>
+        <translation>Nothing could be imported.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n entrée(s) importée(s).</source>
+        <translation>
+            <numerusform>%n entry imported.</numerusform>
+            <numerusform>%n entries imported.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Le fichier exporté contient vos mots de passe en clair. Le supprimer maintenant ?</source>
+        <translation>The exported file holds your passwords in clear. Delete it now?</translation>
+    </message>
+    <message>
+        <source>Le fichier n&apos;a pas pu être supprimé : faites-le vous-même.</source>
+        <translation>The file could not be deleted: please do it yourself.</translation>
+    </message>
+    <message>
+        <source>identifiant</source>
+        <translation>username</translation>
+    </message>
+    <message>
+        <source>mot de passe</source>
+        <translation>password</translation>
+    </message>
+    <message>
+        <source>adresse du site</source>
+        <translation>website address</translation>
+    </message>
+    <message>
+        <source>Copié (%1) : effacé du presse-papiers dans %2 secondes.</source>
+        <translation>Copied (%1): cleared from the clipboard in %2 seconds.</translation>
+    </message>
+    <message>
+        <source>Créer un coffre partagé…</source>
+        <translation>Create a shared vault…</translation>
+    </message>
+    <message>
+        <source>Déplacer vers…</source>
+        <translation>Move to…</translation>
+    </message>
+    <message>
+        <source>Coffre partagé : visible par tous les membres de « %1 », sur tous leurs postes.</source>
+        <translation>Shared vault: visible to every member of “%1”, on all their devices.</translation>
+    </message>
+    <message>
+        <source>La clé de ce coffre vous sera remise par un membre de la conversation, déverrouillé et connecté.</source>
+        <translation>A member of the conversation will hand you this vault’s key once they are unlocked and connected.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n entrée(s) pas encore lisible(s) ici : un autre poste, déverrouillé, vous en remettra la clé.</source>
+        <translation>
+            <numerusform>%n entry not readable here yet: another device, once unlocked, will hand you its key.</numerusform>
+            <numerusform>%n entries not readable here yet: another device, once unlocked, will hand you their key.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Personnel</source>
+        <translation>Personal</translation>
+    </message>
+    <message>
+        <source>Partagé : %1</source>
+        <translation>Shared: %1</translation>
+    </message>
+    <message>
+        <source>Chacune de vos conversations a déjà son coffre partagé (ou vous n&apos;en avez aucune).</source>
+        <translation>Each of your conversations already has its shared vault (or you have none).</translation>
+    </message>
+    <message>
+        <source>Créer un coffre partagé</source>
+        <translation>Create a shared vault</translation>
+    </message>
+    <message>
+        <source>Les entrées d&apos;un coffre partagé sont visibles par tous les membres de la conversation, sur tous leurs postes. Un membre qui part ou qui est exclu ne voit plus ce qui est ajouté ou modifié ensuite ; ce qu&apos;il a déjà vu, il peut l&apos;avoir gardé.</source>
+        <translation>The entries of a shared vault are visible to every member of the conversation, on all their devices. A member who leaves or is removed no longer sees what is added or changed afterwards; what they already saw, they may have kept.</translation>
+    </message>
+    <message>
+        <source>Le coffre partagé n&apos;a pas pu être créé.</source>
+        <translation>The shared vault could not be created.</translation>
+    </message>
+    <message>
+        <source>Aucun autre coffre lisible ici : créez d&apos;abord un coffre partagé.</source>
+        <translation>No other vault readable here: create a shared vault first.</translation>
+    </message>
+    <message>
+        <source>L&apos;entrée n&apos;a pas pu être déplacée.</source>
+        <translation>The entry could not be moved.</translation>
+    </message>
+    <message>
+        <source>Supprimer « %1 » ? Elle le sera pour tous les membres de la conversation.</source>
+        <translation>Delete “%1”? It will be deleted for every member of the conversation.</translation>
+    </message>
+    <message>
+        <source>Extension pour Chrome…</source>
+        <translation>Chrome extension…</translation>
     </message>
 </context>
 <context>

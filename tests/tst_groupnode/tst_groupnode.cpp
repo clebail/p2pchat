@@ -9,6 +9,8 @@
 #include "governance.h"
 #include "invitation.h"
 #include "keystore.h"
+#include "passwordsync.h"
+#include "passwordtools.h"
 #include "peerconnection.h"
 #include "person.h"
 #include "switchboard.h"
@@ -1074,6 +1076,56 @@ private slots:
         QTest::qWait(200);
         QCOMPARE(a.system.count("parti " + b.nick), 1);
         QVERIFY(!a.store->hasDeparted(b.onion));
+    }
+
+    void conversationVaultTravelsBetweenMembers()
+    {
+        // Le coffre partagé de la conversation, par ses vraies connexions (« pw- », cf. passwordsync.h)
+        mesh();
+        Peer &a = peer('a'), &b = peer('b'), &c = peer('c');
+        struct Side
+        {
+            std::unique_ptr<Passwords::DeviceDirectory> dir;
+            std::unique_ptr<Passwords::Store> store;
+            std::unique_ptr<Passwords::Sync> sync;
+        };
+        std::map<char, Side> sides;
+        for (auto [name, p] : {std::pair<char, Peer *>{'a', &a}, {'b', &b}, {'c', &c}}) {
+            Side &side = sides[name];
+            const QString onion = p->onion;
+            GroupStore *store = p->store.get();
+            GroupNode *node = p->node.get();
+            side.dir = std::make_unique<Passwords::DeviceDirectory>(
+                *store, [onion] { return onion; },
+                [store, node](const QString &g) { return g == node->groupId() ? store : nullptr; },
+                [node] { return QStringList{node->groupId()}; });
+            side.store = std::make_unique<Passwords::Store>(m_dir->filePath(QStringLiteral("pw-%1.json").arg(name)),
+                                                            *side.dir, 10);
+            side.sync = std::make_unique<Passwords::Sync>(*side.store, *node);
+        }
+        const QString group = a.node->groupId();
+        Passwords::Store &sa = *sides['a'].store, &sb = *sides['b'].store, &sc = *sides['c'].store;
+        QVERIFY(sa.setMasterPassword("alice"));
+        QVERIFY(sa.createVault(group));
+        Passwords::Entry wifi;
+        wifi.title = "Wifi";
+        wifi.password = "maison";
+        QVERIFY(sa.put(group, wifi));
+        QVERIFY(sb.setMasterPassword("bob")); // sa clé de poste annoncée : A lui remet celle du coffre
+        QTRY_COMPARE(sb.entries(group).size(), 1);
+        QCOMPARE(sb.entries(group).first().password, QString("maison"));
+        QVERIFY(sc.setMasterPassword("carole"));
+        QTRY_COMPARE(sc.entries(group).size(), 1);
+
+        // C quitte la conversation : la clé change, la suite ne lui parvient plus
+        c.node->leaveGroup();
+        QTRY_VERIFY(!a.store->isMember(c.onion));
+        wifi.password = "changé";
+        QVERIFY(sa.put(group, wifi));
+        QTRY_COMPARE(sb.entries(group).first().password, QString("changé"));
+        QTest::qWait(200);
+        QVERIFY(sc.entries(group).isEmpty() || sc.entries(group).first().password == "maison");
+        sides.clear(); // avant les groupes
     }
 
     // ---------------------------------------------------------------- Plusieurs conversations

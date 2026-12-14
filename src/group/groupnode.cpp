@@ -886,6 +886,8 @@ void GroupNode::onReceived(PeerConnection *c, const QJsonObject &o)
     const QString type = o.value("t").toString();
     if (type.startsWith(QLatin1String("term-"))) {
         emit terminalMessage(c->peerOnion(), o);
+    } else if (type.startsWith(QLatin1String("pw-"))) {
+        emit passwordMessage(c->peerOnion(), o); // coffre partagé de la conversation (cf. passwordsync.h)
     } else if (type.startsWith(QLatin1String("self-"))) {
         if (m_group.isMyDevice(c->peerOnion())) // synchronisation entre nos postes (cf. devicesync.h)
             emit selfMessage(c->peerOnion(), o);

@@ -133,7 +133,7 @@ GroupStore::GroupStore(QSettings &settings, const QString &conversation)
 bool GroupStore::isPrivateKey(const QString &key)
 {
     static const QRegularExpression re(QStringLiteral(
-        "^(identity/(seed|person|certificate)|contact/secret|nickname|avatar/image|keyring|keyringConfirmed|boundSince|verified|verifiedPersons|spelling/words|tor/key"
+        "^(identity/(seed|person|certificate)|contact/secret|nickname|avatar/image|keyring|keyringConfirmed|boundSince|verified|verifiedPersons|spelling/words|tor/key|passwords/device|passwords/browser"
         "|self/conversations|(devices|avatars|unlinked)/[^/]+"
         "|(conversations/[^/]+/)?(group/(secret|previousSecrets|members|records|nameRecord|avatarRecord|departed|leaves"
         "|promotedDevices|expectedId)|firstSeen|name|draft|read|unread|game/[A-Za-z]+))$"));

@@ -103,6 +103,16 @@ They cover:
   absence, forged message, impostor, files downloaded automatically or on demand, resuming after an outage,
   source with a damaged file…);
 - linked devices (`tst_person`, `tst_devicelink`);
+- password vaults (`tst_passwords`: master password, entries, nothing stored in clear, devices sharing the
+  personal vault, locked or not, keys created on two devices at once, the most recent change winning, deletions,
+  forged records refused, a forgotten master password, imports in one batch, the generator, CSV exports read, a
+  conversation's shared vault, never the personal one, the key changed when a member leaves or a device is
+  unlinked, entries moved between vaults; end to end between members in `tst_groupnode`) and their window
+  (`tst_passworddialog`: master password, entries added, searched, shown, edited, deleted, copied then cleared from
+  the clipboard, locking when idle, a shared vault created and an entry moved into it); the browser extension's
+  side (`tst_browserbridge`: pairing, logins found by site, a password for its site only, a site saved, messages
+  framed like the browser's, the declaration and the unpacked extension; with `P2PCHAT_HOST` set to the built
+  `p2pchat`, the real go-between end to end);
 - shared console negotiation (`tst_terminalsharing`, without opening a terminal) and the console end to end
   (`tst_terminalsession`, Linux only: a real shell in a pseudo-terminal, a fake terminal, control given or not;
   the Windows side, ConPTY and the console window, is only built by the CI);
@@ -247,7 +257,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 
 | File | Role |
 |---|---|
-| `crypto.*` | X25519, Ed25519, HKDF, ChaCha20-Poly1305 (OpenSSL); sealing data at rest |
+| `crypto.*` | X25519, Ed25519, HKDF, ChaCha20-Poly1305 (OpenSSL); sealing data at rest; scrypt (master password); sealing for the holder of a kept X25519 key (`X25519::sealTo`) |
 | `safetynumber.*` | Safety code between two members |
 | `vault.*` | Data at rest: master key, keys derived per use; configuration values sealed and bound to their key name (`sealed:v2:…`, which ones: `GroupStore::isPrivateKey`; older `sealed:v1:` values are rebound once when the vault opens, then refused), onion addresses in key names replaced by `Vault::hideName`, history lines sealed (`~…`, cf. `history.h`); attached files sealed piece by piece (cf. `filestore.h`) |
 | `keystore.h`, `keystore_unix.cpp`, `keystore_mac.cpp`, `keystore_win.cpp` | System keychain holding the master key: Secret Service (libsecret), Keychain, DPAPI |
@@ -299,6 +309,17 @@ application itself (start-up, main window)
 | `packages/lettro/` | Lettro, the daily word, a package only: frozen list of 804 common words (`assets/words.txt`), the day's word (each conversation goes through the whole list in its own order, 64-bit SplitMix64 emulated without `BigInt`), results checked against it; its interface (`start`, `played`, `render`, `input`, `result`): the grid and the AZERTY keyboard, the French dictionary, rules, score, announcements and the word at the end, in French and English (`ctx.lang`) |
 | `dailyboard.*` | Daily games (Haze, Lettro, Casa, Quatuor, Filo, installed ones): the board of published results (best per person, linked devices counting once; its rules: `Apps::ScriptRules`), group streak |
 
+**`src/passwords/`**: password manager
+
+| File | Role |
+|---|---|
+| `passwordstore.*` | Password vaults (`Passwords::Store`): entries sealed with a random key per vault, so that they travel and are kept unreadable; a kept X25519 key per device, its private half sealed by the device's master password (scrypt); a vault's key handed to each device allowed to read it in an envelope sealed for that device, by any unlocked device holding it (the reference key: highest generation, then oldest; entries sealed with another one re-sealed; a new generation when a device holding it is no longer allowed); device keys, envelopes and entries signed by the device that writes them; synchronized by state, with no date limit (inventories, then what the other lacks; the most recent version of each item wins, deletions kept as empty records); who may read what given by the application (`Passwords::Directory`) |
+| `passwordsync.*` | Vaults exchanged by a group (`Passwords::Sync`): all of ours between our linked devices (`self-pw-have` and `self-pw` in their hidden group, cf. `devicesync.h`), a conversation's shared vault between its members (`pw-have` and `pw-batch`, `GroupNode::passwordMessage`); each peer only receives what it may read (`Store::visibleTo`) |
+| `passwordtools.*` | The password generator (unbiased, every kind of character), CSV exports of other managers read (RoboForm, Bitwarden, Chrome, Firefox: columns found by their header, quotes, UTF-8 or UTF-16), and the rights on the vaults (`Passwords::DeviceDirectory`): the personal one from the linked devices' certificates, a conversation's one from its members |
+| `browserbridge.*` | What P2P Chat answers the browser extension (`Passwords::BrowserBridge`): a local socket for the user only, one JSON object per line; pairing confirmed in P2P Chat (a token, kept as a hash in `passwords/browser`), logins of a site (`siteMatches`: same site or a subdomain), a password only for its site unless the user picked the entry, a site saved to the personal vault; its use postpones the idle lock |
+| `browserhost.*` | The go-between the browser launches (`p2pchat chrome-extension://…/`, native messaging, cf. `main.cpp`): browser messages relayed to the open P2P Chat and back, P2P Chat opened on request; its declaration to Chrome, Chromium, Brave and Edge (`NativeMessagingHosts` files, Windows registry), refreshed at each start once installed; the extension (`resources/browser-extension`, embedded) put in a folder. The extension's id is fixed by the `key` of its `manifest.json` |
+| `passworddialog.*` | The password manager window (`Passwords::PasswordDialog`, ⋮ → *Passwords…*, opened by `MainWindow::showPasswords`): master password created, vault unlocked, entries searched, shown, copied (marked secret, cleared after 30 s), added, edited, deleted, imported, moved to another vault; a conversation's shared vault created; locked after 5 minutes without activity, and by the main window 5 minutes after it is closed. The device's onion address is kept (`passwords/device`) so that the vault opens before Tor is ready |
+
 **`src/notifications/`**: notifications
 
 | File | Role |
@@ -323,7 +344,7 @@ application itself (start-up, main window)
 |---|---|
 | `src/core.pri` | Non-UI files (protocol, crypto, group, history…), shared by the application and the tests; OpenSSL and Hunspell |
 | `src/ui.pri` | Conversation components, shared by the application and the UI tests |
-| `resources/` | Icon (`icons/`: `p2pchat.svg` source, `.icns` macOS, `.ico` Windows, `.png`), Linux menu entry (`p2pchat.desktop`), Qt resources |
+| `resources/` | Icon (`icons/`: `p2pchat.svg` source, `.icns` macOS, `.ico` Windows, `.png`), Linux menu entry (`p2pchat.desktop`), Qt resources, the Chrome extension for passwords (`browser-extension/`: popup, filling, `background.js` talking to P2P Chat; to regenerate `browser-extension.qrc` after adding a file, list them all) |
 | `translations/` | English translation (see [Translations](#-translations)) |
 | `tests/` | Unit tests (Qt Test); `p2plib/`, the core and UI components compiled once for all of them |
 

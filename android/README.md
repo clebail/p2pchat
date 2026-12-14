@@ -83,7 +83,10 @@ Settings > Apps > P2P Chat > Battery is set to “Unrestricted” (which accepti
 
 ## Limitations
 
-- No keyring: the configuration (keys included) is stored unencrypted in the app's private folder.
+- No keyring: the configuration (keys included) is stored unencrypted in the app's private folder. The password
+  vault (⋮ → *Passwords…*) stays encrypted all the same: this device's key is sealed by its master password.
+- Passwords: no browser extension and no autofill in other apps yet; copy a username or password from the window
+  (cleared from the clipboard after 30 seconds).
 - Without the permanent connection, messages are received at most 15 minutes after they were sent while the app is
   in the background.
 - Games and apps full screen; a long press is a right click (the Minesweeper flag), two fingers zoom and pan the

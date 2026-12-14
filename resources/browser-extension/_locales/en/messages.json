@@ -1,0 +1,120 @@
+{
+  "name": {
+    "message": "P2P Chat – Passwords"
+  },
+  "description": {
+    "message": "Fills your logins from P2P Chat's password manager, with no server."
+  },
+  "commandFill": {
+    "message": "Fill the page with the site's login"
+  },
+  "searchPlaceholder": {
+    "message": "Search all vaults"
+  },
+  "addSite": {
+    "message": "Add this site…"
+  },
+  "title": {
+    "message": "Title"
+  },
+  "login": {
+    "message": "Username"
+  },
+  "password": {
+    "message": "Password"
+  },
+  "generate": {
+    "message": "Generate"
+  },
+  "save": {
+    "message": "Save to the personal vault"
+  },
+  "connecting": {
+    "message": "Connecting to P2P Chat…"
+  },
+  "noHost": {
+    "message": "The extension is not declared to the browser yet. In P2P Chat: ⋮ → Passwords… → ⋯ → Chrome extension…, then reopen this panel."
+  },
+  "notRunning": {
+    "message": "P2P Chat is not open."
+  },
+  "launch": {
+    "message": "Open P2P Chat"
+  },
+  "unpaired": {
+    "message": "This extension is not paired with P2P Chat yet."
+  },
+  "pair": {
+    "message": "Pair"
+  },
+  "pairing": {
+    "message": "Confirm the pairing in the P2P Chat window…"
+  },
+  "pairRefused": {
+    "message": "Pairing refused in P2P Chat."
+  },
+  "pairFailed": {
+    "message": "The pairing did not complete."
+  },
+  "retry": {
+    "message": "Try again"
+  },
+  "locked": {
+    "message": "The vault is locked."
+  },
+  "unlock": {
+    "message": "Unlock in P2P Chat"
+  },
+  "unlocking": {
+    "message": "Enter your master password in P2P Chat…"
+  },
+  "failed": {
+    "message": "Error: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "copyLogin": {
+    "message": "Copy"
+  },
+  "copyLoginTitle": {
+    "message": "Copy the username"
+  },
+  "copied": {
+    "message": "Username copied."
+  },
+  "filling": {
+    "message": "Filling…"
+  },
+  "noField": {
+    "message": "No login field found on this page."
+  },
+  "noEntry": {
+    "message": "No login for this site."
+  },
+  "notAWebsite": {
+    "message": "This page is not a website."
+  },
+  "noMatch": {
+    "message": "No matching entry."
+  },
+  "saved": {
+    "message": "Saved to your personal vault."
+  },
+  "saveRefused": {
+    "message": "Nothing saved: a username or a password is needed."
+  },
+  "loginsFor": {
+    "message": "Logins for $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "searchResults": {
+    "message": "Results in all vaults"
+  }
+}

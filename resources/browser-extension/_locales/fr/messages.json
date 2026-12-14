@@ -1,0 +1,120 @@
+{
+  "name": {
+    "message": "P2P Chat – Mots de passe"
+  },
+  "description": {
+    "message": "Remplit vos identifiants depuis le gestionnaire de mots de passe de P2P Chat, sans serveur."
+  },
+  "commandFill": {
+    "message": "Remplir la page avec l'identifiant du site"
+  },
+  "searchPlaceholder": {
+    "message": "Chercher dans tous les coffres"
+  },
+  "addSite": {
+    "message": "Ajouter ce site…"
+  },
+  "title": {
+    "message": "Titre"
+  },
+  "login": {
+    "message": "Identifiant"
+  },
+  "password": {
+    "message": "Mot de passe"
+  },
+  "generate": {
+    "message": "Générer"
+  },
+  "save": {
+    "message": "Enregistrer dans le coffre personnel"
+  },
+  "connecting": {
+    "message": "Connexion à P2P Chat…"
+  },
+  "noHost": {
+    "message": "L'extension n'est pas encore déclarée auprès du navigateur. Dans P2P Chat : ⋮ → Mots de passe… → ⋯ → Extension pour Chrome…, puis rouvrez ce panneau."
+  },
+  "notRunning": {
+    "message": "P2P Chat n'est pas ouvert."
+  },
+  "launch": {
+    "message": "Ouvrir P2P Chat"
+  },
+  "unpaired": {
+    "message": "Cette extension n'est pas encore associée à P2P Chat."
+  },
+  "pair": {
+    "message": "Associer"
+  },
+  "pairing": {
+    "message": "Confirmez l'association dans la fenêtre de P2P Chat…"
+  },
+  "pairRefused": {
+    "message": "Association refusée dans P2P Chat."
+  },
+  "pairFailed": {
+    "message": "L'association n'a pas abouti."
+  },
+  "retry": {
+    "message": "Réessayer"
+  },
+  "locked": {
+    "message": "Le coffre est verrouillé."
+  },
+  "unlock": {
+    "message": "Déverrouiller dans P2P Chat"
+  },
+  "unlocking": {
+    "message": "Saisissez votre mot de passe maître dans P2P Chat…"
+  },
+  "failed": {
+    "message": "Erreur : $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "copyLogin": {
+    "message": "Copier"
+  },
+  "copyLoginTitle": {
+    "message": "Copier l'identifiant"
+  },
+  "copied": {
+    "message": "Identifiant copié."
+  },
+  "filling": {
+    "message": "Remplissage…"
+  },
+  "noField": {
+    "message": "Aucun champ de connexion trouvé sur cette page."
+  },
+  "noEntry": {
+    "message": "Aucun identifiant pour ce site."
+  },
+  "notAWebsite": {
+    "message": "Cette page n'est pas un site web."
+  },
+  "noMatch": {
+    "message": "Aucune entrée ne correspond."
+  },
+  "saved": {
+    "message": "Enregistré dans votre coffre personnel."
+  },
+  "saveRefused": {
+    "message": "Rien d'enregistré : il faut un identifiant ou un mot de passe."
+  },
+  "loginsFor": {
+    "message": "Identifiants pour $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "searchResults": {
+    "message": "Résultats dans tous les coffres"
+  }
+}

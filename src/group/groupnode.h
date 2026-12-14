@@ -243,6 +243,7 @@ signals:
     void peerLost(const QString &onion);
     void allClosed();
     void terminalMessage(const QString &onion, const QJsonObject &obj);
+    void passwordMessage(const QString &onion, const QJsonObject &obj); // « pw- » : coffre partagé (passwordsync.h)
     // Synchronisation entre nos postes (type « self-… », cf. devicesync.h) : seulement d'un de nos postes
     void selfMessage(const QString &onion, const QJsonObject &obj);
 

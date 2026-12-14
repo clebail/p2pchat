@@ -24,7 +24,8 @@ SOURCES += \
     $$PWD/chat/plainbox.cpp \
     $$PWD/chat/scriptdailydialog.cpp \
     $$PWD/chat/touchmode.cpp \
-    $$PWD/chat/mentioncompleter.cpp
+    $$PWD/chat/mentioncompleter.cpp \
+    $$PWD/passwords/passworddialog.cpp
 
 HEADERS += \
     $$PWD/chat/chatdelegate.h \
@@ -45,4 +46,5 @@ HEADERS += \
     $$PWD/chat/scriptdailydialog.h \
     $$PWD/chat/touchmode.h \
     $$PWD/chat/hoverbar.h \
-    $$PWD/chat/mentioncompleter.h
+    $$PWD/chat/mentioncompleter.h \
+    $$PWD/passwords/passworddialog.h

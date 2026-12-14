@@ -113,6 +113,88 @@ bool Crypto::open(const QByteArray &key, const QByteArray &sealed, QByteArray &p
     return aead(false, key, u(sealed), aad, sealed.mid(NonceLen), plain);
 }
 
+QByteArray Crypto::scrypt(const QByteArray &password, const QByteArray &salt, int logN, int r, int p, int size)
+{
+    if (logN < 10 || logN > 20 || r < 1 || r > 32 || p < 1 || p > 4 || size < 16 || size > 64)
+        return {};
+    const quint64 n = quint64(1) << logN;
+    // Mémoire demandée : 128 × r × (n + p) octets, et un peu de marge (sinon OpenSSL refuse, au-delà de 32 Mo)
+    const quint64 maxmem = 128 * quint64(r) * (n + quint64(p) + 2) + (quint64(1) << 20);
+    QByteArray out(size, Qt::Uninitialized);
+    if (EVP_PBE_scrypt(password.constData(), size_t(password.size()), u(salt), size_t(salt.size()), n, quint64(r),
+                       quint64(p), maxmem, u(out), size_t(size))
+        != 1)
+        return {};
+    return out;
+}
+
+namespace {
+
+QByteArray x25519(const QByteArray &priv, const QByteArray &peerPublic)
+{
+    if (priv.size() != 32 || peerPublic.size() != 32)
+        return {};
+    EVP_PKEY *key = EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, u(priv), 32);
+    EVP_PKEY *peer = EVP_PKEY_new_raw_public_key(EVP_PKEY_X25519, nullptr, u(peerPublic), 32);
+    EVP_PKEY_CTX *ctx = key ? EVP_PKEY_CTX_new(key, nullptr) : nullptr;
+    QByteArray secret(32, Qt::Uninitialized);
+    size_t len = 32;
+    const bool ok = ctx && peer && EVP_PKEY_derive_init(ctx) == 1 && EVP_PKEY_derive_set_peer(ctx, peer) == 1
+                    && EVP_PKEY_derive(ctx, u(secret), &len) == 1 && len == 32; // refuse le résultat nul
+    EVP_PKEY_CTX_free(ctx);
+    EVP_PKEY_free(peer);
+    EVP_PKEY_free(key);
+    return ok ? secret : QByteArray();
+}
+
+QByteArray sealedBoxKey(const QByteArray &shared, const QByteArray &ephemeralPub, const QByteArray &recipientPub)
+{
+    QByteArray key(32, Qt::Uninitialized);
+    if (shared.isEmpty() || !hkdf(shared, ephemeralPub + recipientPub, QByteArrayLiteral("p2pchat-sealed-box-v1"), key))
+        return {};
+    return key;
+}
+
+} // namespace
+
+QByteArray X25519::generatePrivate()
+{
+    return Crypto::randomBytes(32);
+}
+
+QByteArray X25519::publicKey(const QByteArray &priv)
+{
+    if (priv.size() != 32)
+        return {};
+    EVP_PKEY *key = EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, u(priv), 32);
+    if (!key)
+        return {};
+    QByteArray pub(32, Qt::Uninitialized);
+    size_t len = 32;
+    const bool ok = EVP_PKEY_get_raw_public_key(key, u(pub), &len) == 1 && len == 32;
+    EVP_PKEY_free(key);
+    return ok ? pub : QByteArray();
+}
+
+QByteArray X25519::sealTo(const QByteArray &pub, const QByteArray &plain, const QByteArray &aad)
+{
+    const QByteArray ephemeral = generatePrivate();
+    const QByteArray ephemeralPub = publicKey(ephemeral);
+    const QByteArray key = sealedBoxKey(x25519(ephemeral, pub), ephemeralPub, pub);
+    const QByteArray sealed = key.isEmpty() ? QByteArray() : Crypto::seal(key, plain, aad);
+    return sealed.isEmpty() ? QByteArray() : ephemeralPub + sealed;
+}
+
+bool X25519::openSealed(const QByteArray &priv, const QByteArray &sealed, QByteArray &plain, const QByteArray &aad)
+{
+    plain.clear();
+    if (sealed.size() < 32)
+        return false;
+    const QByteArray ephemeralPub = sealed.left(32);
+    const QByteArray key = sealedBoxKey(x25519(priv, ephemeralPub), ephemeralPub, publicKey(priv));
+    return !key.isEmpty() && Crypto::open(key, sealed.mid(32), plain, aad);
+}
+
 QByteArray Crypto::randomBytes(int n)
 {
     QByteArray b(n, Qt::Uninitialized);

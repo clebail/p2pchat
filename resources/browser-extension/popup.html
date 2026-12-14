@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon32.png" alt="">
+    <span data-i18n="name"></span>
+  </header>
+
+  <!-- Un seul de ces panneaux est visible à la fois (popup.js) -->
+  <section id="message" hidden>
+    <p id="messageText"></p>
+    <button id="messageAction" hidden></button>
+  </section>
+
+  <section id="vault" hidden>
+    <input id="search" type="search" data-i18n-placeholder="searchPlaceholder" autocomplete="off">
+    <p id="listLabel" class="label"></p>
+    <ul id="entries"></ul>
+    <p id="empty" class="hint" hidden></p>
+    <details id="add">
+      <summary data-i18n="addSite"></summary>
+      <form id="addForm">
+        <label><span data-i18n="title"></span><input id="addTitle" autocomplete="off"></label>
+        <label><span data-i18n="login"></span><input id="addLogin" autocomplete="off"></label>
+        <label><span data-i18n="password"></span>
+          <span class="row"><input id="addPassword" type="password" autocomplete="new-password">
+            <button type="button" id="generate" data-i18n="generate"></button></span>
+        </label>
+        <button type="submit" id="save" data-i18n="save"></button>
+      </form>
+    </details>
+    <p id="status" class="hint"></p>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -193,6 +193,11 @@ MainWindow::~MainWindow()
         c->node().disconnect(this);
     }
     m_sync.reset();
+    delete m_browserBridge; // avant le coffre
+    m_browserBridge = nullptr;
+    qDeleteAll(m_pwSyncs); // avant le coffre et les groupes qu'elles utilisent
+    m_pwSyncs.clear();
+    m_pwSync.reset();
     if (m_selfNode)
         m_selfNode->disconnect(this);
     qDeleteAll(m_sharings);
@@ -264,6 +269,7 @@ Conversation *MainWindow::openConversation(const QString &id)
                                                                         : tr("%1 / %2").arg(current).arg(total));
     });
     setupTerminalSharing(c);
+    setupPasswordSync(c);
     c->loadHistory();
     // Conversation rejointe ici : nos autres postes la rejoignent aussi (cf. devicesync.h)
     connect(&c->node(), &GroupNode::stateChanged, this, [this] {
@@ -315,6 +321,7 @@ void MainWindow::closeConversation(Conversation *c)
     const QString id = c->id();
     m_board->remove(&c->node());
     delete m_sharings.take(c); // avant le groupe, qu'elle utilise
+    delete m_pwSyncs.take(c);
     delete m_items.take(c);
     m_convs.erase(it); // la conversation, son groupe et sa vue
     m_conversations.remove(id);
@@ -732,6 +739,10 @@ void MainWindow::startTor()
     });
     connect(m_tor, &TorService::ready, this, [this](const QString &onion) {
         m_onion = onion;
+        if (QString::fromUtf8(GroupStore::readPrivate(m_settings, "passwords/device")) != onion)
+            GroupStore::writePrivate(m_settings, "passwords/device", onion.toUtf8());
+        if (m_passwords)
+            m_passwords->maintain(); // notre clé de poste annoncée, si elle ne l'était pas encore
         for (const auto &c : m_convs)
             c->node().setOnline(onion);
         if (m_selfNode)

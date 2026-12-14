@@ -9,7 +9,9 @@ A small group messenger written in Qt 6 / C++ for Linux, macOS and Windows, with
 - outgoing connections to **ports 443/80** only;
 - end-to-end encryption;
 - **shared console**: open your console to another member so they can watch, or even type,
-  commands that run on your computer.
+  commands that run on your computer;
+- **password manager**: your logins synchronized between your devices, vaults shared with a conversation, and a
+  Chrome extension to fill them in.
 
 Building from source, running the tests and finding your way around the code: see
 [DEVELOPMENT.md](DEVELOPMENT.md).
@@ -319,6 +321,40 @@ when it's your move or a challenge is waiting for your answer).
   to expand). A disconnection is only announced if the member has not come back after 60 s and no other member
   still sees them online.
 
+### 🔑 Passwords
+
+A password manager (⋮ → *Passwords…*): your logins, kept encrypted and synchronized between your linked devices,
+with no server; and, if you wish, a vault shared with a conversation.
+
+- **Master password**: chosen the first time, per device (each device may have its own). It protects this device's
+  key; without it, nothing in the vault can be read on this device. Forgotten: choose a new one, and another of
+  your devices, unlocked and connected, hands the vault back.
+- **Entries**: title, website, username, password, notes. Search (title, website, username), the password shown
+  on request, a generator (20 characters: letters, digits, symbols).
+- **Copying**: the username, password or website goes to the clipboard, marked as secret (KDE's and Windows'
+  clipboard history do not keep it), and is cleared after 30 seconds if it is still there.
+- **Import**: a CSV export from RoboForm, Bitwarden, Chrome, Firefox… (columns recognized by their header); entries
+  already in the vault are skipped, and the app offers to delete the exported file, which holds the passwords in
+  clear.
+- **Locking**: after 5 minutes without activity in the window, or 5 minutes after it is closed.
+- **Synchronization**: complete (no 30-day limit), even between locked devices: entries travel and are kept
+  encrypted with the vault's key, which each of your devices receives sealed for itself. The most recent change
+  of an entry wins, deletions included.
+- **Shared vaults** (⋯ → *Create a shared vault…*): one per conversation, visible to all its members on all their
+  devices; the vault is chosen at the top of the window, and an entry can be moved from one vault to another. Your
+  personal vault is never sent to the other members.
+- **Chrome extension** (⋯ → *Chrome extension…*, on a computer): fills your logins in Chrome, Chromium, Brave or
+  Edge, as long as P2P Chat is open and the vault unlocked. P2P Chat declares itself to the browser and puts the
+  extension in a folder; you load it once from `chrome://extensions` (Developer mode → *Load unpacked*), then click
+  *Pair* in it and confirm in P2P Chat. Its panel lists the logins of the site in the tab (a click fills the page),
+  searches all vaults, and saves the site to your personal vault (with a generated password if you wish);
+  **Ctrl+Shift+L** fills the page when the site has a single login. A password is only given for the site it
+  belongs to (or `www.` and subdomains), unless you pick the entry yourself in the search. Not filled: login forms
+  inside a frame from another site. A browser installed as a Flatpak or a Snap cannot start P2P Chat's go-between.
+- **Leaving**: when a device is unlinked, or a member leaves or is removed, the vault's key changes: what is added
+  or changed afterwards no longer reaches them. What they had already received, they keep (change those passwords
+  if needed).
+
 ### Everything else
 
 - **Spell checking** (⋮ → *Spell checking*): unknown words are underlined in red in the input field, once the
@@ -515,4 +551,5 @@ The configuration (`p2pchat.ini`) is in `~/.config/p2pchat/` (Linux), `~/Library
 or `%APPDATA%\p2pchat\` (Windows); on Android, everything is in the application's private folder. It also holds
 the key of your onion service, so your onion address: Tor receives it at startup and never writes it to disk.
 Conversations are in the application's data folder (`~/.local/share/p2pchat/p2pchat/`, `~/Library/Application Support/p2pchat/p2pchat/`…): one
-`conversations/<id>/` subfolder per conversation, with its history and files; `tor/` only holds Tor's cache.
+`conversations/<id>/` subfolder per conversation, with its history and files; `tor/` only holds Tor's cache;
+`passwords.json` is the password vault (entries encrypted, this device's key sealed by its master password). `chrome-extension/` is the browser extension put there by ⋯ → *Chrome extension…*.

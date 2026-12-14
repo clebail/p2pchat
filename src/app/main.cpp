@@ -1,3 +1,4 @@
+#include "browserhost.h"
 #include "groupstore.h"
 #include "keystore.h"
 #include "language.h"
@@ -99,6 +100,9 @@ int runPackageTool(int argc, char *argv[])
 
 int main(int argc, char *argv[])
 {
+    // Lancé par le navigateur pour son extension (mots de passe) : relais, sans interface (cf. browserhost.h)
+    if (Passwords::BrowserHost::isHostCall(argc, argv))
+        return Passwords::BrowserHost::run(argc, argv);
     // Fenêtre de console partagée : simple relais terminal <-> P2P Chat, sans interface graphique
     if (argc >= 3 && std::strcmp(argv[1], "--terminal") == 0)
         return runTerminalClient(argv[2], argc >= 4 ? argv[3] : nullptr, argc >= 5 ? argv[4] : nullptr);

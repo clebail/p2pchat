@@ -1,0 +1,26 @@
+:root { color-scheme: light dark; --accent: #2f7d6d; --muted: #777; --line: rgba(128, 128, 128, 0.25); }
+body { width: 340px; margin: 0; font: 13px system-ui, sans-serif; }
+header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+header img { width: 20px; height: 20px; }
+header span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.label { margin: 10px 0 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+section { padding: 10px 12px; }
+#message p { margin: 0 0 10px; line-height: 1.4; }
+input { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+        font: inherit; background: transparent; color: inherit; }
+button { padding: 6px 12px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit;
+         cursor: pointer; }
+button.quiet { background: transparent; color: inherit; border: 1px solid var(--line); padding: 3px 8px; }
+ul { list-style: none; margin: 8px 0; padding: 0; max-height: 300px; overflow-y: auto; }
+li { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 6px; cursor: pointer; }
+li:hover, li:focus { background: var(--line); outline: none; }
+li .text { flex: 1; min-width: 0; }
+li .title, li .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li .title { font-weight: 600; }
+li .detail, .hint { color: var(--muted); font-size: 12px; }
+details { margin-top: 6px; }
+summary { cursor: pointer; color: var(--accent); padding: 4px 0; }
+form label { display: block; margin: 6px 0; }
+form label > span:first-child { display: block; margin-bottom: 2px; color: var(--muted); font-size: 12px; }
+.row { display: flex; gap: 6px; }
+#save { margin-top: 4px; width: 100%; }

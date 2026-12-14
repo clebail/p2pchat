@@ -7,7 +7,7 @@ CONFIG += c++17
 # (QStringLiteral, u"…") qui contiennent des accents ou des émojis
 win32-msvc*: QMAKE_CXXFLAGS += /utf-8
 # Un dossier par fonctionnalité (cf. DEVELOPMENT.md, « Source layout ») ; les #include restent sans chemin
-CORE_DIRS = crypto files apps group messages network notifications text app
+CORE_DIRS = crypto files apps group messages network notifications passwords text app
 for(dir, CORE_DIRS) {
     INCLUDEPATH += $$PWD/$$dir
     DEPENDPATH += $$PWD/$$dir
@@ -46,6 +46,11 @@ SOURCES += \
     $$PWD/notifications/notifications.cpp \
     $$PWD/text/mentions.cpp \
     $$PWD/network/peerconnection.cpp \
+    $$PWD/passwords/browserbridge.cpp \
+    $$PWD/passwords/browserhost.cpp \
+    $$PWD/passwords/passwordstore.cpp \
+    $$PWD/passwords/passwordsync.cpp \
+    $$PWD/passwords/passwordtools.cpp \
     $$PWD/network/protocol.cpp \
     $$PWD/messages/reactions.cpp \
     $$PWD/crypto/safetynumber.cpp \
@@ -86,6 +91,11 @@ HEADERS += \
     $$PWD/notifications/notifications.h \
     $$PWD/text/mentions.h \
     $$PWD/network/peerconnection.h \
+    $$PWD/passwords/browserbridge.h \
+    $$PWD/passwords/browserhost.h \
+    $$PWD/passwords/passwordstore.h \
+    $$PWD/passwords/passwordsync.h \
+    $$PWD/passwords/passwordtools.h \
     $$PWD/network/protocol.h \
     $$PWD/messages/reactions.h \
     $$PWD/crypto/safetynumber.h \
@@ -168,3 +178,4 @@ HUNSPELL_DIR = $$(HUNSPELL_DIR)
 }
 
 RESOURCES += $$PWD/apps/packages/packages.qrc # jeux intégrés (cf. apps/package.h)
+RESOURCES += $$PWD/../resources/browser-extension.qrc # extension de navigateur (cf. passwords/browserhost.h)

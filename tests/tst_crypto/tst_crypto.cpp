@@ -169,6 +169,38 @@ private slots:
         QVERIFY(Crypto::deriveKey(master, "a") != master);
         QVERIFY(Crypto::deriveKey({}, "a").isEmpty());
     }
+
+    void scryptMatchesRfc7914()
+    {
+        // RFC 7914, § 12 : N = 16384, r = 8, p = 1
+        QCOMPARE(Crypto::scrypt("pleaseletmein", "SodiumChloride", 14, 8, 1, 64).toHex(),
+                 QByteArray("7023bdcb3afd7348461c06cd81fd38ebfda8fbba904f8e3ea9b543f6545da1f2"
+                            "d5432955613f0fcf62d49705242a9af9e61e85dc0d651e40dfcf017b45575887"));
+        QCOMPARE(Crypto::scrypt("mot", "sel", 10, 8, 1).size(), 32);
+        QVERIFY(Crypto::scrypt("mot", "sel", 10, 8, 1) != Crypto::scrypt("mot", "sel2", 10, 8, 1));
+        QVERIFY(Crypto::scrypt("mot", "sel", 9, 8, 1).isEmpty());  // trop faible
+        QVERIFY(Crypto::scrypt("mot", "sel", 21, 8, 1).isEmpty()); // trop gourmand
+    }
+
+    void sealedBoxOpensOnlyForRecipient()
+    {
+        const QByteArray priv = X25519::generatePrivate(), other = X25519::generatePrivate();
+        const QByteArray pub = X25519::publicKey(priv);
+        QCOMPARE(pub.size(), 32);
+        const QByteArray sealed = X25519::sealTo(pub, "clé du coffre", "contexte");
+        QVERIFY(!sealed.isEmpty());
+        QVERIFY(X25519::sealTo(pub, "clé du coffre", "contexte") != sealed); // éphémère : jamais le même
+        QByteArray plain;
+        QVERIFY(X25519::openSealed(priv, sealed, plain, "contexte"));
+        QCOMPARE(plain, QByteArray("clé du coffre"));
+        QVERIFY(!X25519::openSealed(other, sealed, plain, "contexte"));
+        QVERIFY(!X25519::openSealed(priv, sealed, plain, "autre contexte"));
+        QByteArray tampered = sealed;
+        tampered[5] = char(tampered[5] ^ 1); // dans la clé éphémère
+        QVERIFY(!X25519::openSealed(priv, tampered, plain, "contexte"));
+        QVERIFY(!X25519::openSealed(priv, sealed.left(31), plain, "contexte"));
+        QVERIFY(X25519::sealTo("courte", "x").isEmpty());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestCrypto)

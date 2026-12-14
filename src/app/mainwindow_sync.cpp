@@ -6,13 +6,26 @@
 #include "groupnode.h"
 #include "groupstore.h"
 #include "mainwindow.h"
+#include "passworddialog.h"
+#include "plainbox.h"
 #include "spellchecker.h"
 #include "switchboard.h"
+#include "touchmode.h"
 
+#include <QClipboard>
+#include <QCoreApplication>
 #include <QDateTime>
+#include <QDesktopServices>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
+#include <QGuiApplication>
+#include <QLabel>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QTimer>
+#include <QUrl>
+#include <QVBoxLayout>
 
 void MainWindow::setupDeviceSync()
 {
@@ -39,6 +52,177 @@ void MainWindow::setupDeviceSync()
     m_syncPublish->setSingleShot(true);
     m_syncPublish->setInterval(1500);
     connect(m_syncPublish, &QTimer::timeout, this, [this] { m_sync->publish(); });
+
+    // Mots de passe : le coffre personnel par le groupe caché de nos postes, celui d'une conversation entre ses
+    // membres
+    m_pwDirectory = std::make_unique<Passwords::DeviceDirectory>(
+        *m_selfStore, [this] { return deviceOnion(); },
+        [this](const QString &groupId) -> const GroupStore * {
+            const Conversation *c = conversationByGroup(groupId);
+            return c ? &c->store() : nullptr;
+        },
+        [this] { return joinedGroups(); });
+    m_passwords = std::make_unique<Passwords::Store>(dataDir() + "/passwords.json", *m_pwDirectory);
+    m_pwSync = std::make_unique<Passwords::Sync>(*m_passwords, *m_selfStore, *m_selfNode);
+    for (const auto &c : m_convs)
+        setupPasswordSync(c.get());
+    m_pwLock = new QTimer(this);
+    m_pwLock->setSingleShot(true);
+    m_pwLock->setInterval(Passwords::PasswordDialog::IdleLockMs);
+    connect(m_pwLock, &QTimer::timeout, this, [this] {
+        if (!m_pwDialog)
+            m_passwords->lock();
+    });
+    setupBrowserBridge();
+}
+
+// ---------------------------------------------------------------- Extension de navigateur
+
+void MainWindow::setupBrowserBridge()
+{
+#ifndef Q_OS_ANDROID
+    Passwords::BrowserBridge::Hooks hooks;
+    hooks.approve = [this](const QString &origin, std::function<void(bool)> done) {
+        showAndRaise();
+        auto *box = new QMessageBox(QMessageBox::Question, tr("Mots de passe"),
+                                    tr("Une extension de navigateur demande à remplir vos mots de passe :\n%1\n\n"
+                                       "Ne l'acceptez que si vous venez de cliquer sur « Associer » dans votre "
+                                       "navigateur.")
+                                        .arg(origin),
+                                    QMessageBox::Yes | QMessageBox::No, this);
+        box->button(QMessageBox::Yes)->setText(tr("Accepter"));
+        box->button(QMessageBox::No)->setText(tr("Refuser"));
+        box->setDefaultButton(QMessageBox::No);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        connect(box, &QMessageBox::finished, this, [box, done](int) {
+            done(box->clickedButton() == box->button(QMessageBox::Yes));
+        });
+        box->open();
+    };
+    hooks.showUnlock = [this] {
+        showAndRaise();
+        showPasswords();
+    };
+    hooks.vaultName = [this](const QString &vault) {
+        if (vault == Passwords::personal())
+            return tr("Personnel");
+        const Conversation *c = conversationByGroup(vault);
+        return c ? c->displayName() : QString();
+    };
+    m_browserBridge = new Passwords::BrowserBridge(*m_passwords, m_settings,
+                                                   Passwords::BrowserHost::serverName(dataDir()), hooks, this);
+    // Utilisé depuis le navigateur : le verrouillage pour inactivité attend
+    connect(m_browserBridge, &Passwords::BrowserBridge::used, this, [this] {
+        if (!m_pwDialog)
+            m_pwLock->start();
+    });
+    // Déjà installée : déclarée de nouveau, l'application a pu changer de place
+    if (m_settings.value("passwords/browserHost").toBool())
+        Passwords::BrowserHost::install(QCoreApplication::applicationFilePath(), dataDir(), QDir::homePath());
+#endif
+}
+
+void MainWindow::setupBrowserExtension()
+{
+    QString error;
+    const QString folder = dataDir() + "/chrome-extension";
+    const QStringList declared =
+        Passwords::BrowserHost::install(QCoreApplication::applicationFilePath(), dataDir(), QDir::homePath(), &error);
+    if (declared.isEmpty() || !Passwords::BrowserHost::extractExtension(folder, &error)) {
+        PlainBox::warning(m_pwDialog ? static_cast<QWidget *>(m_pwDialog) : this, tr("Extension pour Chrome"),
+                          tr("L'extension n'a pas pu être installée : %1").arg(error));
+        return;
+    }
+    m_settings.setValue("passwords/browserHost", true);
+
+    QDialog dlg(m_pwDialog ? static_cast<QWidget *>(m_pwDialog) : this);
+    dlg.setWindowTitle(tr("Extension pour Chrome"));
+    auto *lay = new QVBoxLayout(&dlg);
+    auto *text = new QLabel(&dlg);
+    text->setWordWrap(true);
+    text->setTextFormat(Qt::RichText);
+    text->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    text->setText(
+        tr("<p>L'extension remplit vos identifiants dans Chrome (ou Chromium, Brave, Edge), depuis ce gestionnaire, "
+           "tant que P2P Chat est ouvert et le coffre déverrouillé.</p>"
+           "<p>P2P Chat est déclaré auprès du navigateur. Pour ajouter l'extension :</p><ol>"
+           "<li>ouvrez <b>chrome://extensions</b> dans le navigateur ;</li>"
+           "<li>activez le <b>mode développeur</b> (en haut à droite) ;</li>"
+           "<li><b>Charger l'extension non empaquetée</b>, puis choisissez ce dossier :<br><tt>%1</tt></li>"
+           "<li>épinglez son icône, cliquez dessus, puis <b>Associer</b> : P2P Chat vous demandera de confirmer."
+           "</li></ol><p>Raccourci : <b>Ctrl+Maj+L</b> remplit la page quand le site a un seul identifiant.</p>")
+            .arg(QDir::toNativeSeparators(folder).toHtmlEscaped()));
+    lay->addWidget(text);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
+    QPushButton *copyAddress = buttons->addButton(tr("Copier « chrome://extensions »"), QDialogButtonBox::ActionRole);
+    QPushButton *copyFolder = buttons->addButton(tr("Copier le chemin du dossier"), QDialogButtonBox::ActionRole);
+    QPushButton *openFolder = buttons->addButton(tr("Ouvrir le dossier"), QDialogButtonBox::ActionRole);
+    QPushButton *forget = buttons->addButton(tr("Oublier les extensions associées"), QDialogButtonBox::ResetRole);
+    connect(copyAddress, &QPushButton::clicked, &dlg, [] { QGuiApplication::clipboard()->setText("chrome://extensions"); });
+    connect(copyFolder, &QPushButton::clicked, &dlg,
+            [folder] { QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(folder)); });
+    connect(openFolder, &QPushButton::clicked, &dlg, [folder] { QDesktopServices::openUrl(QUrl::fromLocalFile(folder)); });
+    connect(forget, &QPushButton::clicked, &dlg, [this, &dlg] {
+        if (m_browserBridge)
+            m_browserBridge->forget();
+        PlainBox::information(&dlg, tr("Extension pour Chrome"),
+                              tr("Les extensions associées devront l'être de nouveau."));
+    });
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    lay->addWidget(buttons);
+    dlg.exec();
+}
+
+void MainWindow::setupPasswordSync(Conversation *c)
+{
+    if (m_passwords && !m_pwSyncs.contains(c))
+        m_pwSyncs.insert(c, new Passwords::Sync(*m_passwords, c->node(), this));
+}
+
+QString MainWindow::deviceOnion() const
+{
+    return m_onion.isEmpty() ? QString::fromUtf8(GroupStore::readPrivate(m_settings, "passwords/device")) : m_onion;
+}
+
+void MainWindow::showPasswords()
+{
+    if (m_pwDialog) {
+        m_pwDialog->raise();
+        m_pwDialog->activateWindow();
+        return;
+    }
+    m_pwLock->stop();
+    m_pwDialog = new Passwords::PasswordDialog(*m_passwords, this);
+    m_pwDialog->setAttribute(Qt::WA_DeleteOnClose);
+    Passwords::PasswordDialog::Hooks hooks;
+    hooks.vaultName = [this](const QString &groupId) {
+        const Conversation *c = conversationByGroup(groupId);
+        return c ? c->displayName() : QString();
+    };
+    // Pseudo du membre (le même dans toutes nos conversations) ; nos autres postes, d'après le groupe caché
+    hooks.deviceName = [this](const QString &onion) {
+        if (m_selfStore->isMyDevice(onion))
+            return tr("votre autre poste %1…").arg(onion.left(8));
+        for (const auto &c : m_convs)
+            if (c->store().isMember(onion))
+                return c->memberNick(onion);
+        return QString();
+    };
+    hooks.conversations = [this] {
+        QList<QPair<QString, QString>> out;
+        for (const auto &c : m_convs)
+            if (const QString g = c->node().groupId(); c->store().inGroup() && !g.isEmpty())
+                out << qMakePair(g, c->displayName());
+        return out;
+    };
+#ifndef Q_OS_ANDROID
+    hooks.browserExtension = [this] { setupBrowserExtension(); };
+#endif
+    m_pwDialog->setHooks(hooks);
+    connect(m_pwDialog, &QDialog::finished, m_pwLock, qOverload<>(&QTimer::start));
+    if (TouchMode::enabled())
+        m_pwDialog->setWindowState(m_pwDialog->windowState() | Qt::WindowMaximized); // téléphone : tout l'écran
+    m_pwDialog->show();
 }
 
 bool MainWindow::hasOtherDevices() const

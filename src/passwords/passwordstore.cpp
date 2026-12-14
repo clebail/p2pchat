@@ -1,0 +1,899 @@
+#include "passwordstore.h"
+
+#include "crypto.h"
+#include "protocol.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QFile>
+#include <QFileInfo>
+#include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSaveFile>
+
+namespace Passwords {
+
+namespace {
+
+constexpr qint64 MaxAheadMs = 24 * 3600 * 1000; // une date plus d'un jour en avance est refusée
+constexpr int MaxIdLength = 128;
+constexpr int MaxEnvelopeBytes = 32 + 12 + 32 + 16 + 64; // clé éphémère, nonce, clé, tag (et de la marge)
+
+bool isId(const QString &s)
+{
+    if (s.size() != 16)
+        return false;
+    for (const QChar c : s)
+        if (!((c >= QLatin1Char('0') && c <= QLatin1Char('9')) || (c >= QLatin1Char('a') && c <= QLatin1Char('f'))))
+            return false;
+    return true;
+}
+
+QString newId()
+{
+    return QString::fromLatin1(Crypto::randomBytes(8).toHex());
+}
+
+QByteArray num(qint64 n)
+{
+    return QByteArray::number(n);
+}
+
+QString hash16(const QByteArray &b)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(b, QCryptographicHash::Sha256).toHex().left(16));
+}
+
+QByteArray masterAad()
+{
+    return QByteArrayLiteral("p2pchat-pw-master-v1");
+}
+
+QByteArray deviceSigned(const QString &onion, const QByteArray &pub, qint64 ts)
+{
+    return Crypto::pack({"p2pchat-pw-device-v1", onion.toUtf8(), pub, num(ts)});
+}
+
+QByteArray envelopeAad(const QString &vault, const QString &keyId, int generation, qint64 created, const QString &to)
+{
+    return Crypto::pack({"p2pchat-pw-key-v1", vault.toUtf8(), keyId.toLatin1(), num(generation), num(created),
+                         to.toUtf8()});
+}
+
+QByteArray envelopeSigned(const QString &vault, const QString &keyId, int generation, qint64 created,
+                          const QString &to, const QByteArray &pub, const QByteArray &sealed, const QString &by)
+{
+    return Crypto::pack({"p2pchat-pw-grant-v1", vault.toUtf8(), keyId.toLatin1(), num(generation), num(created),
+                         to.toUtf8(), pub, sealed, by.toUtf8()});
+}
+
+QByteArray entryAad(const QString &vault, const QString &id)
+{
+    return Crypto::pack({"p2pchat-pw-entry-v1", vault.toUtf8(), id.toLatin1()});
+}
+
+QByteArray recordSigned(const QString &vault, const QString &id, qint64 ts, const QString &keyId,
+                        const QByteArray &sealed, const QString &author)
+{
+    return Crypto::pack({"p2pchat-pw-record-v1", vault.toUtf8(), id.toLatin1(), num(ts), keyId.toLatin1(), sealed,
+                         author.toUtf8()});
+}
+
+void wipe(QByteArray &b)
+{
+    b.fill('\0');
+    b.clear();
+}
+
+int jsonSize(const QJsonObject &o)
+{
+    return int(QJsonDocument(o).toJson(QJsonDocument::Compact).size());
+}
+
+} // namespace
+
+// Lots d'au plus MaxBatchBytes (estimés enregistrement par enregistrement)
+static QList<QJsonObject> split(const QJsonArray &dv, const QJsonArray &kv, const QJsonArray &en)
+{
+    QList<QJsonObject> out;
+    QJsonObject current;
+    int size = 0;
+    const auto add = [&](const char *kind, const QJsonValue &v) {
+        const int n = jsonSize(v.toObject()) + 1;
+        if (size + n > MaxBatchBytes && size > 0) {
+            out << current;
+            current = {};
+            size = 0;
+        }
+        QJsonArray a = current.value(QLatin1String(kind)).toArray();
+        a.append(v);
+        current.insert(QLatin1String(kind), a);
+        size += n;
+    };
+    for (const QJsonValue &v : dv)
+        add("dv", v);
+    for (const QJsonValue &v : kv)
+        add("kv", v);
+    for (const QJsonValue &v : en)
+        add("en", v);
+    if (size > 0)
+        out << current;
+    return out;
+}
+
+Store::Store(const QString &path, Directory &directory, int logN, QObject *parent)
+    : QObject(parent), m_path(path), m_dir(directory), m_logN(logN)
+{
+    load();
+}
+
+Store::~Store()
+{
+    lock();
+}
+
+qint64 Store::now() const
+{
+    return m_clock ? m_clock() : QDateTime::currentMSecsSinceEpoch();
+}
+
+// ---------------------------------------------------------------- Fichier
+
+void Store::load()
+{
+    QFile f(m_path);
+    if (!f.open(QIODevice::ReadOnly))
+        return;
+    const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    if (root.value("format").toInt() != 1)
+        return;
+    const QJsonObject me = root.value("device").toObject();
+    m_devicePublic = Protocol::fromB64(me.value("pub"));
+    m_wrappedPrivate = Protocol::fromB64(me.value("wrapped"));
+    m_salt = Protocol::fromB64(me.value("salt"));
+    m_wrapLogN = me.value("n").toInt(DefaultLogN);
+    m_wrapR = me.value("r").toInt(8);
+    m_wrapP = me.value("p").toInt(1);
+    if (m_devicePublic.size() != 32 || m_wrappedPrivate.isEmpty() || m_salt.isEmpty()) {
+        m_devicePublic.clear();
+        m_wrappedPrivate.clear();
+        m_salt.clear();
+    }
+    // Notre propre fichier : relu sans vérifier les signatures (un poste délié depuis n'a plus de clé connue)
+    for (const QJsonValue &v : root.value("dv").toArray()) {
+        const QJsonObject o = v.toObject();
+        Device d{o.value("d").toString(), Protocol::fromB64(o.value("k")), qint64(o.value("ts").toDouble()), o};
+        if (!d.onion.isEmpty() && d.pub.size() == 32)
+            m_devices.insert(d.onion, d);
+    }
+    for (const QJsonValue &v : root.value("kv").toArray()) {
+        const QJsonObject o = v.toObject();
+        Envelope e{o.value("v").toString(), o.value("i").toString(), o.value("to").toString(),
+                   o.value("by").toString(), o.value("g").toInt(), qint64(o.value("c").toDouble()),
+                   Protocol::fromB64(o.value("pk")), Protocol::fromB64(o.value("e")), o};
+        if (e.vault.isEmpty() || !isId(e.keyId) || e.to.isEmpty())
+            continue;
+        m_envelopes.insert(envelopeId(e.vault, e.keyId, e.to), e);
+        const QString k = e.vault + "/" + e.keyId;
+        if (!m_keyInfo.contains(k))
+            m_keyInfo.insert(k, {e.generation, e.created});
+    }
+    for (const QJsonValue &v : root.value("en").toArray()) {
+        const QJsonObject o = v.toObject();
+        Record r{o.value("v").toString(), o.value("i").toString(), o.value("k").toString(), o.value("a").toString(),
+                 qint64(o.value("ts").toDouble()), Protocol::fromB64(o.value("d")), o};
+        if (!r.vault.isEmpty() && isId(r.id))
+            m_records[r.vault].insert(r.id, r);
+    }
+}
+
+bool Store::save()
+{
+    QJsonArray dv, kv, en;
+    for (const Device &d : std::as_const(m_devices))
+        dv.append(d.record);
+    for (const Envelope &e : std::as_const(m_envelopes))
+        kv.append(e.record);
+    for (const auto &vault : std::as_const(m_records))
+        for (const Record &r : vault)
+            en.append(r.record);
+    QJsonObject root{{"format", 1}, {"dv", dv}, {"kv", kv}, {"en", en}};
+    if (!m_devicePublic.isEmpty())
+        root.insert("device", QJsonObject{{"pub", Protocol::toB64(m_devicePublic)},
+                                          {"wrapped", Protocol::toB64(m_wrappedPrivate)},
+                                          {"salt", Protocol::toB64(m_salt)},
+                                          {"n", m_wrapLogN},
+                                          {"r", m_wrapR},
+                                          {"p", m_wrapP}});
+    QDir().mkpath(QFileInfo(m_path).absolutePath());
+    QSaveFile f(m_path);
+    if (!f.open(QIODevice::WriteOnly))
+        return false;
+    f.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+    return f.commit();
+}
+
+// ---------------------------------------------------------------- Mot de passe maître
+
+bool Store::hasMasterPassword() const
+{
+    return !m_devicePublic.isEmpty();
+}
+
+bool Store::setMasterPassword(const QString &password)
+{
+    if (password.isEmpty())
+        return false;
+    QByteArray priv = X25519::generatePrivate();
+    const QByteArray pub = X25519::publicKey(priv);
+    const QByteArray salt = Crypto::randomBytes(16);
+    QByteArray kek = Crypto::scrypt(password.toUtf8(), salt, m_logN, 8, 1);
+    const QByteArray wrapped = kek.isEmpty() ? QByteArray() : Crypto::seal(kek, priv, masterAad());
+    wipe(kek);
+    if (pub.isEmpty() || wrapped.isEmpty()) {
+        wipe(priv);
+        return false;
+    }
+    lock();
+    m_devicePublic = pub;
+    m_wrappedPrivate = wrapped;
+    m_salt = salt;
+    m_wrapLogN = m_logN;
+    m_wrapR = 8;
+    m_wrapP = 1;
+    m_devicePrivate = priv;
+    wipe(priv);
+    save();
+    maintain(); // nouvelle clé annoncée : nos autres postes nous remettent les clés de coffre
+    emit changed();
+    return true;
+}
+
+bool Store::unlock(const QString &password)
+{
+    if (!hasMasterPassword())
+        return false;
+    QByteArray kek = Crypto::scrypt(password.toUtf8(), m_salt, m_wrapLogN, m_wrapR, m_wrapP);
+    QByteArray priv;
+    const bool ok = !kek.isEmpty() && Crypto::open(kek, m_wrappedPrivate, priv, masterAad()) && priv.size() == 32
+                    && X25519::publicKey(priv) == m_devicePublic;
+    wipe(kek);
+    if (!ok) {
+        wipe(priv);
+        return false;
+    }
+    m_devicePrivate = priv;
+    wipe(priv);
+    maintain();
+    emit changed();
+    return true;
+}
+
+bool Store::changeMasterPassword(const QString &current, const QString &replacement)
+{
+    if (replacement.isEmpty() || !hasMasterPassword())
+        return false;
+    QByteArray kek = Crypto::scrypt(current.toUtf8(), m_salt, m_wrapLogN, m_wrapR, m_wrapP);
+    QByteArray priv;
+    const bool ok = !kek.isEmpty() && Crypto::open(kek, m_wrappedPrivate, priv, masterAad()) && priv.size() == 32;
+    wipe(kek);
+    if (!ok)
+        return false;
+    const QByteArray salt = Crypto::randomBytes(16);
+    kek = Crypto::scrypt(replacement.toUtf8(), salt, m_logN, 8, 1);
+    const QByteArray wrapped = kek.isEmpty() ? QByteArray() : Crypto::seal(kek, priv, masterAad());
+    wipe(kek);
+    wipe(priv);
+    if (wrapped.isEmpty())
+        return false;
+    m_wrappedPrivate = wrapped;
+    m_salt = salt;
+    m_wrapLogN = m_logN;
+    m_wrapR = 8;
+    m_wrapP = 1;
+    return save();
+}
+
+void Store::lock()
+{
+    const bool was = isUnlocked();
+    wipe(m_devicePrivate);
+    for (QByteArray &k : m_keys)
+        k.fill('\0');
+    m_keys.clear();
+    if (was)
+        emit changed();
+}
+
+// ---------------------------------------------------------------- Entrées
+
+bool Store::canRead(const QString &vault) const
+{
+    return isUnlocked() && !writingKey(vault).isEmpty();
+}
+
+bool Store::decrypt(const Record &r, Entry &e) const
+{
+    const QByteArray key = m_keys.value(r.vault + "/" + r.keyId);
+    QByteArray plain;
+    if (key.isEmpty() || r.sealed.isEmpty() || !Crypto::open(key, r.sealed, plain, entryAad(r.vault, r.id)))
+        return false;
+    const QJsonObject o = QJsonDocument::fromJson(plain).object();
+    wipe(plain);
+    e.id = r.id;
+    e.title = o.value("t").toString();
+    e.url = o.value("u").toString();
+    e.login = o.value("l").toString();
+    e.password = o.value("p").toString();
+    e.notes = o.value("n").toString();
+    e.editedBy = o.value("by").toString();
+    e.editedAt = qint64(o.value("at").toDouble());
+    return true;
+}
+
+QList<Entry> Store::entries(const QString &vault) const
+{
+    QList<Entry> out;
+    if (!isUnlocked())
+        return out;
+    for (const Record &r : m_records.value(vault)) {
+        Entry e;
+        if (decrypt(r, e))
+            out << e;
+    }
+    std::sort(out.begin(), out.end(), [](const Entry &a, const Entry &b) {
+        const int c = QString::localeAwareCompare(a.title.toLower(), b.title.toLower());
+        return c != 0 ? c < 0 : a.id < b.id;
+    });
+    return out;
+}
+
+int Store::unreadable(const QString &vault) const
+{
+    int n = 0;
+    for (const Record &r : m_records.value(vault)) {
+        Entry e;
+        if (!r.sealed.isEmpty() && !decrypt(r, e))
+            ++n;
+    }
+    return n;
+}
+
+QJsonObject Store::sealRecord(const QString &vault, const QString &id, qint64 ts, const QString &keyId,
+                              const QByteArray &plain)
+{
+    QByteArray sealed;
+    if (!plain.isEmpty()) {
+        sealed = Crypto::seal(m_keys.value(vault + "/" + keyId), plain, entryAad(vault, id));
+        if (sealed.isEmpty())
+            return {};
+    }
+    const QString me = m_dir.ownDevice();
+    const QByteArray sig = Ed25519::sign(m_dir.ownSigningSeed(), recordSigned(vault, id, ts, keyId, sealed, me));
+    if (sig.isEmpty())
+        return {};
+    return {{"v", vault}, {"i", id}, {"ts", double(ts)}, {"k", keyId}, {"d", Protocol::toB64(sealed)},
+            {"a", me}, {"s", Protocol::toB64(sig)}};
+}
+
+QJsonObject Store::prepare(const QString &vault, const QString &keyId, Entry &entry)
+{
+    const bool fresh = entry.id.isEmpty();
+    if (fresh)
+        entry.id = newId();
+    else if (!isId(entry.id))
+        return {};
+    if (!m_records.value(vault).contains(entry.id) && m_records.value(vault).size() >= MaxEntries)
+        return {};
+    entry.title = entry.title.left(200);
+    entry.url = entry.url.left(2000);
+    entry.login = entry.login.left(500);
+    entry.password = entry.password.left(1000);
+    entry.notes = entry.notes.left(10000);
+    entry.editedBy = m_dir.ownDevice();
+    entry.editedAt = now();
+    const qint64 ts = std::max(entry.editedAt, m_records.value(vault).value(entry.id).ts + 1);
+    QByteArray plain = QJsonDocument(QJsonObject{{"t", entry.title},
+                                                 {"u", entry.url},
+                                                 {"l", entry.login},
+                                                 {"p", entry.password},
+                                                 {"n", entry.notes},
+                                                 {"by", entry.editedBy},
+                                                 {"at", double(entry.editedAt)}})
+                           .toJson(QJsonDocument::Compact);
+    const QJsonObject record = sealRecord(vault, entry.id, ts, keyId, plain);
+    wipe(plain);
+    if (record.isEmpty() || !acceptRecord(record))
+        return {};
+    return record;
+}
+
+bool Store::put(const QString &vault, Entry &entry)
+{
+    QList<Entry> one{entry};
+    if (putAll(vault, one) != 1)
+        return false;
+    entry = one.first();
+    return true;
+}
+
+int Store::putAll(const QString &vault, QList<Entry> &entries)
+{
+    const QString keyId = writingKey(vault);
+    if (!isUnlocked() || keyId.isEmpty() || !m_dir.vaults().contains(vault) || m_dir.ownDevice().isEmpty())
+        return 0;
+    QJsonArray records;
+    for (Entry &e : entries) {
+        const QJsonObject record = prepare(vault, keyId, e);
+        if (!record.isEmpty())
+            records.append(record);
+    }
+    if (records.isEmpty())
+        return 0;
+    save();
+    publish({}, {}, records);
+    emit changed();
+    return int(records.size());
+}
+
+bool Store::remove(const QString &vault, const QString &id)
+{
+    const QString keyId = writingKey(vault);
+    if (!isUnlocked() || keyId.isEmpty() || !m_records.value(vault).contains(id))
+        return false;
+    const qint64 ts = std::max(now(), m_records.value(vault).value(id).ts + 1);
+    const QJsonObject record = sealRecord(vault, id, ts, keyId, {});
+    if (record.isEmpty() || !acceptRecord(record))
+        return false;
+    save();
+    publish({}, {}, QJsonArray{record});
+    emit changed();
+    return true;
+}
+
+bool Store::move(const QString &from, const QString &to, const QString &id)
+{
+    if (from == to || writingKey(to).isEmpty())
+        return false;
+    Entry entry;
+    bool found = false;
+    for (const Entry &e : entries(from))
+        if (e.id == id) {
+            entry = e;
+            found = true;
+        }
+    if (!found)
+        return false;
+    entry.id.clear(); // une nouvelle entrée là-bas
+    return put(to, entry) && remove(from, id);
+}
+
+// ---------------------------------------------------------------- Coffres
+
+bool Store::exists(const QString &vault) const
+{
+    return !referenceKey(vault).isEmpty();
+}
+
+QStringList Store::existingVaults() const
+{
+    QStringList out;
+    for (const QString &vault : m_dir.vaults())
+        if (exists(vault) && !out.contains(vault))
+            out << vault;
+    return out;
+}
+
+bool Store::createVault(const QString &vault)
+{
+    if (!isUnlocked() || vault == personal() || !m_dir.vaults().contains(vault) || exists(vault))
+        return false;
+    QJsonArray kv;
+    if (!createKey(vault, 1, kv))
+        return false;
+    save();
+    publish({}, kv, {});
+    maintain(); // remise aux autres membres qui ont annoncé leur clé de poste
+    emit changed();
+    return true;
+}
+
+// ---------------------------------------------------------------- Clés
+
+QString Store::envelopeId(const QString &vault, const QString &keyId, const QString &to)
+{
+    return vault + "/" + keyId + "/" + to;
+}
+
+QString Store::referenceKey(const QString &vault) const
+{
+    QString best;
+    KeyInfo bestInfo;
+    const QString prefix = vault + "/";
+    for (auto it = m_keyInfo.cbegin(); it != m_keyInfo.cend(); ++it) {
+        if (!it.key().startsWith(prefix))
+            continue;
+        const QString id = it.key().mid(prefix.size());
+        const KeyInfo &i = it.value();
+        if (best.isEmpty() || i.generation > bestInfo.generation
+            || (i.generation == bestInfo.generation
+                && (i.created < bestInfo.created || (i.created == bestInfo.created && id < best)))) {
+            best = id;
+            bestInfo = i;
+        }
+    }
+    return best;
+}
+
+QString Store::writingKey(const QString &vault) const
+{
+    const QString ref = referenceKey(vault);
+    if (!ref.isEmpty() && m_keys.contains(vault + "/" + ref))
+        return ref;
+    // La référence pas encore remise : la meilleure qu'on ait (rechiffrée plus tard par qui a les deux)
+    QString best;
+    KeyInfo bestInfo;
+    const QString prefix = vault + "/";
+    for (auto it = m_keys.cbegin(); it != m_keys.cend(); ++it) {
+        if (!it.key().startsWith(prefix))
+            continue;
+        const QString id = it.key().mid(prefix.size());
+        const KeyInfo i = m_keyInfo.value(it.key());
+        if (best.isEmpty() || i.generation > bestInfo.generation
+            || (i.generation == bestInfo.generation
+                && (i.created < bestInfo.created || (i.created == bestInfo.created && id < best)))) {
+            best = id;
+            bestInfo = i;
+        }
+    }
+    return best;
+}
+
+void Store::openEnvelopes()
+{
+    if (!isUnlocked())
+        return;
+    const QString me = m_dir.ownDevice();
+    for (const Envelope &e : std::as_const(m_envelopes)) {
+        const QString k = e.vault + "/" + e.keyId;
+        if (e.to != me || e.pub != m_devicePublic || m_keys.contains(k))
+            continue;
+        QByteArray key;
+        if (X25519::openSealed(m_devicePrivate, e.sealed, key,
+                               envelopeAad(e.vault, e.keyId, e.generation, e.created, e.to))
+            && key.size() == 32)
+            m_keys.insert(k, key);
+        wipe(key);
+    }
+}
+
+bool Store::grant(const QString &vault, const QString &keyId, const QString &device, QJsonArray &out)
+{
+    const QByteArray key = m_keys.value(vault + "/" + keyId);
+    const Device d = m_devices.value(device);
+    const KeyInfo info = m_keyInfo.value(vault + "/" + keyId);
+    if (key.isEmpty() || d.pub.size() != 32)
+        return false;
+    const QByteArray sealed =
+        X25519::sealTo(d.pub, key, envelopeAad(vault, keyId, info.generation, info.created, device));
+    const QString me = m_dir.ownDevice();
+    const QByteArray sig = Ed25519::sign(
+        m_dir.ownSigningSeed(), envelopeSigned(vault, keyId, info.generation, info.created, device, d.pub, sealed, me));
+    if (sealed.isEmpty() || sig.isEmpty())
+        return false;
+    const QJsonObject record{{"v", vault},
+                             {"i", keyId},
+                             {"g", info.generation},
+                             {"c", double(info.created)},
+                             {"to", device},
+                             {"pk", Protocol::toB64(d.pub)},
+                             {"e", Protocol::toB64(sealed)},
+                             {"by", me},
+                             {"s", Protocol::toB64(sig)}};
+    if (!acceptEnvelope(record))
+        return false;
+    out.append(record);
+    return true;
+}
+
+bool Store::createKey(const QString &vault, int generation, QJsonArray &out)
+{
+    const QString keyId = newId();
+    const QString k = vault + "/" + keyId;
+    m_keyInfo.insert(k, {generation, now()});
+    m_keys.insert(k, Crypto::randomBytes(32));
+    if (grant(vault, keyId, m_dir.ownDevice(), out))
+        return true;
+    m_keyInfo.remove(k);
+    m_keys.remove(k);
+    return false;
+}
+
+QJsonObject Store::deviceRecord(const QByteArray &pub, qint64 ts) const
+{
+    const QString me = m_dir.ownDevice();
+    const QByteArray sig = Ed25519::sign(m_dir.ownSigningSeed(), deviceSigned(me, pub, ts));
+    return {{"d", me}, {"k", Protocol::toB64(pub)}, {"ts", double(ts)}, {"s", Protocol::toB64(sig)}};
+}
+
+void Store::maintain()
+{
+    if (!isUnlocked())
+        return;
+    QJsonArray dv, kv, en;
+    const QString me = m_dir.ownDevice();
+    // Notre clé de poste, annoncée (nouvelle, ou après un mot de passe maître oublié)
+    if (m_devices.value(me).pub != m_devicePublic) {
+        const QJsonObject record = deviceRecord(m_devicePublic, std::max(now(), m_devices.value(me).ts + 1));
+        if (acceptDevice(record))
+            dv.append(record);
+    }
+    openEnvelopes();
+    for (const QString &vault : m_dir.vaults()) {
+        QString ref = referenceKey(vault);
+        if (ref.isEmpty()) {
+            // Personne n'a encore de clé pour ce coffre : la nôtre (les coffres partagés sont créés en les partageant)
+            if (vault != personal() || !createKey(vault, 1, kv))
+                continue;
+            ref = referenceKey(vault);
+        }
+        if (!m_keys.contains(vault + "/" + ref))
+            continue; // pas encore remise : un autre poste s'en chargera
+        // Un poste qui l'avait n'y a plus droit (délié, membre parti ou exclu) : nouvelle clé, une génération de
+        // plus ; ce qu'il a déjà reçu reste lu, la suite non
+        bool revoked = false;
+        for (const Envelope &e : std::as_const(m_envelopes))
+            revoked = revoked || (e.vault == vault && e.keyId == ref && !m_dir.allowed(vault, e.to));
+        if (revoked && createKey(vault, m_keyInfo.value(vault + "/" + ref).generation + 1, kv))
+            ref = referenceKey(vault);
+        // Remise aux postes qui y ont droit et ne l'ont pas (ou pas pour leur clé actuelle)
+        for (const Device &d : std::as_const(m_devices)) {
+            if (!m_dir.allowed(vault, d.onion))
+                continue;
+            const Envelope e = m_envelopes.value(envelopeId(vault, ref, d.onion));
+            if (e.pub != d.pub)
+                grant(vault, ref, d.onion, kv);
+        }
+        // Entrées chiffrées avec une autre clé : rechiffrées avec la référence (un peu plus récentes, elles
+        // l'emportent partout)
+        const QList<Record> records = m_records.value(vault).values();
+        for (const Record &r : records) {
+            if (r.keyId == ref || !m_keys.contains(vault + "/" + r.keyId))
+                continue;
+            QByteArray plain;
+            if (!r.sealed.isEmpty()
+                && !Crypto::open(m_keys.value(vault + "/" + r.keyId), r.sealed, plain, entryAad(vault, r.id)))
+                continue;
+            const QJsonObject record = sealRecord(vault, r.id, r.ts + 1, ref, plain);
+            wipe(plain);
+            if (!record.isEmpty() && acceptRecord(record))
+                en.append(record);
+        }
+    }
+    if (dv.isEmpty() && kv.isEmpty() && en.isEmpty())
+        return;
+    save();
+    publish(dv, kv, en);
+    emit changed();
+}
+
+void Store::publish(const QJsonArray &dv, const QJsonArray &kv, const QJsonArray &en)
+{
+    for (const QJsonObject &batch : split(dv, kv, en))
+        emit published(batch);
+}
+
+// ---------------------------------------------------------------- Vérification
+
+bool Store::acceptDevice(const QJsonObject &o)
+{
+    const QString onion = o.value("d").toString();
+    const QByteArray pub = Protocol::fromB64(o.value("k"));
+    const qint64 ts = qint64(o.value("ts").toDouble());
+    if (onion.isEmpty() || onion.size() > MaxIdLength || pub.size() != 32 || ts <= 0 || ts > now() + MaxAheadMs)
+        return false;
+    const QString me = m_dir.ownDevice();
+    if (onion == me && pub != m_devicePublic)
+        return false; // notre clé, c'est nous qui la disons
+    bool relevant = false;
+    for (const QString &vault : m_dir.vaults())
+        relevant = relevant || m_dir.allowed(vault, onion);
+    const QByteArray signer = onion == me ? Ed25519::publicKey(m_dir.ownSigningSeed()) : m_dir.signingKey(onion);
+    if (!relevant || !Ed25519::verify(signer, deviceSigned(onion, pub, ts), Protocol::fromB64(o.value("s"))))
+        return false;
+    if (m_devices.contains(onion) ? ts <= m_devices.value(onion).ts : m_devices.size() >= MaxDevices)
+        return false;
+    m_devices.insert(onion, {onion, pub, ts, o});
+    return true;
+}
+
+bool Store::acceptEnvelope(const QJsonObject &o)
+{
+    const QString vault = o.value("v").toString(), keyId = o.value("i").toString(), to = o.value("to").toString(),
+                  by = o.value("by").toString();
+    const int generation = o.value("g").toInt();
+    const qint64 created = qint64(o.value("c").toDouble());
+    const QByteArray pub = Protocol::fromB64(o.value("pk")), sealed = Protocol::fromB64(o.value("e"));
+    if (!m_dir.vaults().contains(vault) || !isId(keyId) || generation < 1 || generation > 1000000 || created <= 0
+        || created > now() + MaxAheadMs || pub.size() != 32 || sealed.isEmpty() || sealed.size() > MaxEnvelopeBytes
+        || !m_dir.allowed(vault, to) || !m_dir.allowed(vault, by))
+        return false;
+    const QString me = m_dir.ownDevice();
+    const QByteArray signer = by == me ? Ed25519::publicKey(m_dir.ownSigningSeed()) : m_dir.signingKey(by);
+    if (!Ed25519::verify(signer, envelopeSigned(vault, keyId, generation, created, to, pub, sealed, by),
+                         Protocol::fromB64(o.value("s"))))
+        return false;
+    const QString k = vault + "/" + keyId;
+    if (m_keyInfo.contains(k)
+        && (m_keyInfo.value(k).generation != generation || m_keyInfo.value(k).created != created))
+        return false; // une même clé ne change pas de génération ni de date
+    const QString id = envelopeId(vault, keyId, to);
+    if (m_envelopes.contains(id)) {
+        // Remplacée seulement par celle qui va avec la clé actuelle du poste
+        const QByteArray current = m_devices.value(to).pub;
+        if (m_envelopes.value(id).pub == current || pub != current)
+            return false;
+    } else if (m_envelopes.size() >= MaxEnvelopes) {
+        return false;
+    }
+    m_keyInfo.insert(k, {generation, created});
+    m_envelopes.insert(id, {vault, keyId, to, by, generation, created, pub, sealed, o});
+    return true;
+}
+
+bool Store::newer(qint64 ts, const QByteArray &sealed, qint64 otherTs, const QByteArray &otherSealed)
+{
+    if (ts != otherTs)
+        return ts > otherTs;
+    return hash16(sealed) > hash16(otherSealed); // même date : tous les postes gardent le même
+}
+
+bool Store::acceptRecord(const QJsonObject &o)
+{
+    const QString vault = o.value("v").toString(), id = o.value("i").toString(), keyId = o.value("k").toString(),
+                  author = o.value("a").toString();
+    const qint64 ts = qint64(o.value("ts").toDouble());
+    const QByteArray sealed = Protocol::fromB64(o.value("d"));
+    if (!m_dir.vaults().contains(vault) || !isId(id) || !isId(keyId) || ts <= 0 || ts > now() + MaxAheadMs
+        || sealed.size() > MaxSealedBytes || !m_dir.allowed(vault, author))
+        return false;
+    const QString me = m_dir.ownDevice();
+    const QByteArray signer = author == me ? Ed25519::publicKey(m_dir.ownSigningSeed()) : m_dir.signingKey(author);
+    if (!Ed25519::verify(signer, recordSigned(vault, id, ts, keyId, sealed, author), Protocol::fromB64(o.value("s"))))
+        return false;
+    const QMap<QString, Record> &records = m_records[vault];
+    if (records.contains(id)) {
+        const Record &known = records.value(id);
+        if (!newer(ts, sealed, known.ts, known.sealed))
+            return false;
+    } else if (records.size() >= MaxEntries) {
+        return false;
+    }
+    m_records[vault].insert(id, {vault, id, keyId, author, ts, sealed, o});
+    return true;
+}
+
+// ---------------------------------------------------------------- Synchronisation
+
+QString Store::version(const Record &r)
+{
+    return QString::number(r.ts) + "." + hash16(r.sealed);
+}
+
+QList<QJsonObject> Store::inventory(const QStringList &vaults) const
+{
+    const QStringList scope = vaults.isEmpty() ? m_dir.vaults() : vaults;
+    QJsonObject dv, kv;
+    for (const Device &d : m_devices) {
+        bool relevant = false;
+        for (const QString &vault : scope)
+            relevant = relevant || m_dir.allowed(vault, d.onion);
+        if (relevant)
+            dv.insert(d.onion, double(d.ts));
+    }
+    for (auto it = m_envelopes.cbegin(); it != m_envelopes.cend(); ++it)
+        if (scope.contains(it.value().vault))
+            kv.insert(it.key(), hash16(it.value().pub));
+    QList<QJsonObject> out{{{"dv", dv}, {"kv", kv}}};
+    for (const QString &vault : scope) {
+        if (!m_dir.vaults().contains(vault))
+            continue;
+        QJsonObject en;
+        for (const Record &r : m_records.value(vault))
+            en.insert(r.id, version(r));
+        out << QJsonObject{{"v", vault}, {"en", en}};
+    }
+    return out;
+}
+
+bool Store::shareVault(const QString &device, const QString &peer, const QStringList &vaults) const
+{
+    for (const QString &vault : vaults.isEmpty() ? m_dir.vaults() : vaults)
+        if (m_dir.allowed(vault, device) && m_dir.allowed(vault, peer))
+            return true;
+    return false;
+}
+
+QJsonObject Store::visibleTo(const QJsonObject &batch, const QString &peer, const QStringList &vaults) const
+{
+    QJsonArray dv, kv, en;
+    for (const QJsonValue &v : batch.value("dv").toArray())
+        if (shareVault(v.toObject().value("d").toString(), peer, vaults))
+            dv.append(v);
+    for (const char *kind : {"kv", "en"})
+        for (const QJsonValue &v : batch.value(QLatin1String(kind)).toArray()) {
+            const QString vault = v.toObject().value("v").toString();
+            if ((vaults.isEmpty() || vaults.contains(vault)) && m_dir.allowed(vault, peer))
+                (kind[0] == 'k' ? kv : en).append(v);
+        }
+    QJsonObject out;
+    if (!dv.isEmpty())
+        out.insert("dv", dv);
+    if (!kv.isEmpty())
+        out.insert("kv", kv);
+    if (!en.isEmpty())
+        out.insert("en", en);
+    return out;
+}
+
+QList<QJsonObject> Store::answer(const QJsonObject &inventory, const QString &peer) const
+{
+    QJsonArray dv, kv, en;
+    if (inventory.contains("dv")) {
+        const QJsonObject theirs = inventory.value("dv").toObject();
+        for (const Device &d : m_devices)
+            if (qint64(theirs.value(d.onion).toDouble()) < d.ts && shareVault(d.onion, peer, {}))
+                dv.append(d.record);
+        const QJsonObject theirKeys = inventory.value("kv").toObject();
+        for (auto it = m_envelopes.cbegin(); it != m_envelopes.cend(); ++it) {
+            const Envelope &e = it.value();
+            if (!m_dir.allowed(e.vault, peer))
+                continue;
+            const QString known = theirKeys.value(it.key()).toString();
+            // Il n'en a pas, ou une autre, alors que la nôtre va avec la clé actuelle du poste
+            if (known.isEmpty() || (known != hash16(e.pub) && e.pub == m_devices.value(e.to).pub))
+                kv.append(e.record);
+        }
+    }
+    const QString vault = inventory.value("v").toString();
+    if (!vault.isEmpty() && m_dir.allowed(vault, peer)) {
+        const QJsonObject theirs = inventory.value("en").toObject();
+        for (const Record &r : m_records.value(vault)) {
+            const QString known = theirs.value(r.id).toString();
+            const int dot = known.indexOf('.');
+            const qint64 ts = dot > 0 ? known.left(dot).toLongLong() : 0;
+            const QString h = dot > 0 ? known.mid(dot + 1) : QString();
+            if (known.isEmpty() || r.ts > ts || (r.ts == ts && hash16(r.sealed) > h))
+                en.append(r.record);
+        }
+    }
+    return split(dv, kv, en);
+}
+
+bool Store::merge(const QJsonObject &batch, QJsonObject *fresh)
+{
+    QJsonArray dv, kv, en;
+    const QJsonArray devices = batch.value("dv").toArray(), envelopes = batch.value("kv").toArray(),
+                     records = batch.value("en").toArray();
+    for (int i = 0; i < devices.size() && i < MaxDevices; ++i)
+        if (acceptDevice(devices.at(i).toObject()))
+            dv.append(devices.at(i));
+    for (int i = 0; i < envelopes.size() && i < MaxEnvelopes; ++i)
+        if (acceptEnvelope(envelopes.at(i).toObject()))
+            kv.append(envelopes.at(i));
+    for (int i = 0; i < records.size() && i < MaxEntries; ++i)
+        if (acceptRecord(records.at(i).toObject()))
+            en.append(records.at(i));
+    if (fresh)
+        *fresh = QJsonObject{{"dv", dv}, {"kv", kv}, {"en", en}};
+    if (dv.isEmpty() && kv.isEmpty() && en.isEmpty())
+        return false;
+    save();
+    emit changed();
+    maintain(); // déverrouillé : clés reçues ouvertes, remises aux nouveaux postes, entrées rechiffrées
+    return true;
+}
+
+} // namespace Passwords
