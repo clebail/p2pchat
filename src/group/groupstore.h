@@ -76,6 +76,10 @@ public:
     // Membres partis d'eux-mêmes : plus réintroduits par les listes de membres des autres
     bool hasDeparted(const QString &onion) const;
     void setDeparted(const QString &onion, bool departed);
+    // Date (selon le membre) de sa dernière annonce de départ acceptée, 0 si aucune : gardée même s'il revient,
+    // pour qu'une annonce relayée ou rejouée ne compte qu'une fois
+    qint64 lastLeave(const QString &onion) const;
+    void setLastLeave(const QString &onion, qint64 ts);
 
     // Identité Ed25519 de ce poste (la graine de 32 octets est la clé privée), et celle de la personne, commune à
     // tous ses postes liés (cf. person.h). ensureIdentity crée celles qui manquent.

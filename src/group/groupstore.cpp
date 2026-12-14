@@ -135,7 +135,7 @@ bool GroupStore::isPrivateKey(const QString &key)
     static const QRegularExpression re(QStringLiteral(
         "^(identity/(seed|person|certificate)|contact/secret|nickname|avatar/image|keyring|keyringConfirmed|boundSince|verified|verifiedPersons|spelling/words|tor/key"
         "|self/conversations|(devices|avatars|unlinked)/[^/]+"
-        "|(conversations/[^/]+/)?(group/(secret|previousSecrets|members|records|nameRecord|avatarRecord|departed"
+        "|(conversations/[^/]+/)?(group/(secret|previousSecrets|members|records|nameRecord|avatarRecord|departed|leaves"
         "|promotedDevices|expectedId)|firstSeen|name|draft|read|unread|game/[A-Za-z]+))$"));
     return re.match(key).hasMatch();
 }
@@ -282,6 +282,18 @@ void GroupStore::setDeparted(const QString &onion, bool departed)
     else
         d.remove(onion);
     writeObject(m_settings, key("group/departed"), d);
+}
+
+qint64 GroupStore::lastLeave(const QString &onion) const
+{
+    return qint64(readObject(m_settings, key("group/leaves")).value(onion).toDouble());
+}
+
+void GroupStore::setLastLeave(const QString &onion, qint64 ts)
+{
+    QJsonObject d = readObject(m_settings, key("group/leaves"));
+    d.insert(onion, double(ts));
+    writeObject(m_settings, key("group/leaves"), d);
 }
 
 QString GroupStore::expectedGroupId() const

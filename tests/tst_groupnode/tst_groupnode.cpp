@@ -1029,6 +1029,53 @@ private slots:
         QVERIFY(!d.store->isMember(a.onion)); // sa clé sert à vérifier la chaîne, il ne redevient pas membre
     }
 
+    void leaveIsRelayed()
+    {
+        // A et C ne se joignent pas : C apprend le départ de A par B
+        m_cut.insert({peer('a').onion, peer('c').onion});
+        Peer &a = peer('a'), &b = peer('b'), &c = peer('c');
+        a.node->createGroup();
+        a.node->setOnline(a.onion);
+        QCOMPARE(b.node->join(invitation(a)), GroupNode::JoinResult::Joined);
+        b.node->setOnline(b.onion);
+        QTRY_VERIFY(linked(a, b));
+        QCOMPARE(c.node->join(invitation(b)), GroupNode::JoinResult::Joined);
+        c.node->setOnline(c.onion);
+        QTRY_VERIFY(linked(b, c));
+        QTRY_VERIFY(c.store->isMember(a.onion)); // connu par la liste des membres de B, jamais joint
+        QVERIFY(!a.node->isConnected(c.onion));
+        a.node->leaveGroup();
+        QTRY_VERIFY(c.system.contains("parti " + a.nick));
+        QVERIFY(!c.store->isMember(a.onion));
+    }
+
+    void leaveCountsOnce()
+    {
+        mesh();
+        Peer &a = peer('a'), &b = peer('b'), &c = peer('c');
+        const auto leaveOf = [](Peer &p, const QByteArray &seed, qint64 ts) {
+            const QByteArray proof =
+                Ed25519::sign(seed, Crypto::pack({"p2pchat-leave-v1", p.onion.toUtf8(), QByteArray::number(ts)}));
+            return QJsonObject{{"t", "gov-leave"}, {"a", p.onion}, {"ts", double(ts)}, {"s", Protocol::toB64(proof)}};
+        };
+        const qint64 ts = QDateTime::currentMSecsSinceEpoch();
+        // Signée par un autre que B : refusée, d'où qu'elle vienne
+        c.node->sendTo(a.onion, leaveOf(b, c.store->identitySeed(), ts));
+        QTest::qWait(200);
+        QVERIFY(!a.system.contains("parti " + b.nick));
+        // Signée par B, apportée par C : acceptée, et relayée (B l'ignore : c'est la sienne)
+        const QJsonObject leave = leaveOf(b, b.store->identitySeed(), ts);
+        c.node->sendTo(a.onion, leave);
+        QTRY_VERIFY(a.system.contains("parti " + b.nick));
+        // B revenu : la même annonce rejouée, ou une plus ancienne, ne le fait pas repartir
+        a.store->setDeparted(b.onion, false);
+        c.node->sendTo(a.onion, leave);
+        c.node->sendTo(a.onion, leaveOf(b, b.store->identitySeed(), ts - 1));
+        QTest::qWait(200);
+        QCOMPARE(a.system.count("parti " + b.nick), 1);
+        QVERIFY(!a.store->hasDeparted(b.onion));
+    }
+
     // ---------------------------------------------------------------- Plusieurs conversations
 
     void messagesAreEditedAndDeleted()

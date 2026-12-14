@@ -284,12 +284,17 @@ void GroupNode::onLeave(PeerConnection *c, const QJsonObject &o)
 {
     const QString onion = o.value("a").toString();
     const qint64 ts = qint64(o.value("ts").toDouble());
-    // Signé par le membre qui part : personne ne peut annoncer le départ d'un autre
-    if (onion != m_active.key(c)
+    // Signé par le membre qui part : personne ne peut annoncer le départ d'un autre. Il peut arriver par un autre
+    // que lui (relayé, ou par une connexion en double pas encore écartée) : la signature suffit. Plus récent que
+    // le dernier départ accepté : une annonce rejouée, après son retour, ne le fait pas repartir ; et le relais
+    // s'arrête là où elle est déjà connue.
+    if (onion.isEmpty() || onion == m_ownOnion || ts <= m_group.lastLeave(onion)
         || !Ed25519::verify(m_group.pinnedKey(onion),
                             Crypto::pack({"p2pchat-leave-v1", onion.toUtf8(), QByteArray::number(ts)}),
                             Protocol::fromB64(o.value("s"))))
         return;
+    m_group.setLastLeave(onion, ts);
+    broadcast(o, c, Governance::Version); // aux membres qu'il n'a pas pu prévenir lui-même
     const QString nick = m_group.nickOf(onion);
     m_group.setDeparted(onion, true);
     QList<Member> members = m_group.members();

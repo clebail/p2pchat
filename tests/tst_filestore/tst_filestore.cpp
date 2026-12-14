@@ -349,7 +349,10 @@ private slots:
         {
             QFile f(store.dir() + "/" + names.first());
             QVERIFY(f.open(QIODevice::ReadWrite) && f.seek(100));
-            f.write("x");
+            QByteArray byte = f.read(1); // un bit inversé : un octet fixe serait, une fois sur 256, déjà celui-là
+            QCOMPARE(byte.size(), 1);
+            byte[0] = char(byte[0] ^ 1);
+            QVERIFY(f.seek(100) && f.write(byte) == 1);
         }
         QVERIFY(store.readChunk(info.id(), 0).isEmpty()); // jamais servi aux autres
         QVERIFY(!store.readChunk(info.id(), 1).isEmpty());
