@@ -150,6 +150,34 @@ private:
                 {"a", dir.onion}, {"s", Protocol::toB64(sig)}};
     }
 
+    // Une enveloppe de clé fabriquée : la clé key scellée pour pub, signée par la graine seed (au nom de by)
+    static QJsonObject forgedEnvelope(const QString &vault, const QString &keyId, int generation, qint64 created,
+                                      const QString &to, const QByteArray &pub, const QByteArray &key,
+                                      const QString &by, const QByteArray &seed)
+    {
+        const QByteArray g = QByteArray::number(generation), c = QByteArray::number(created);
+        const QByteArray sealed = X25519::sealTo(
+            pub, key, Crypto::pack({"p2pchat-pw-key-v1", vault.toUtf8(), keyId.toLatin1(), g, c, to.toUtf8()}));
+        const QByteArray sig = Ed25519::sign(seed, Crypto::pack({"p2pchat-pw-grant-v1", vault.toUtf8(), keyId.toLatin1(),
+                                                                 g, c, to.toUtf8(), pub, sealed, by.toUtf8()}));
+        return {{"v", vault},   {"i", keyId},   {"g", generation},
+                {"c", double(created)}, {"to", to}, {"pk", Protocol::toB64(pub)},
+                {"e", Protocol::toB64(sealed)}, {"by", by}, {"s", Protocol::toB64(sig)}};
+    }
+
+    QJsonObject fileOf(const Device &d) const
+    {
+        QFile f(pathOf(d));
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject{};
+    }
+
+    void writeFile(const Device &d, const QJsonObject &root) const
+    {
+        QFile f(pathOf(d));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(root).toJson());
+    }
+
     // L'enregistrement d'une entrée, tel que le poste l'enverrait à un des nôtres qui n'a rien
     QJsonObject recordOf(const Store &s, const QString &id, const QString &vault = Passwords::personal())
     {
@@ -624,6 +652,125 @@ private slots:
         QCOMPARE(titles(*a.store, "g"), QStringList{"Netflix=film"});
         meet(a, b, {"g"});
         QCOMPARE(titles(*b.store, "g"), QStringList{"Netflix=film"});
+    }
+
+    void tamperedFileImposesNoKey()
+    {
+        // Quelqu'un peut écrire le fichier (sauvegarde restaurée, dossier synchronisé), sans le mot de passe maître :
+        // il y glisse une clé à lui scellée pour notre poste, et l'annonce d'un de nos postes avec sa clé à lui
+        Device &a = device('a'), &b = device('b');
+        QVERIFY(a.store->setMasterPassword("a"));
+        Entry bank = entry("Banque", "un");
+        QVERIFY(a.store->put(Passwords::personal(), bank));
+        meet(a, b);
+        QVERIFY(b.store->setMasterPassword("b"));
+        meet(a, b);
+        const QString before = recordOf(*a.store, bank.id).value("k").toString();
+        a.store.reset();
+
+        QJsonObject root = fileOf(a);
+        const QByteArray ourPub = Protocol::fromB64(root.value("device").toObject().value("pub"));
+        const QByteArray theirPrivate = X25519::generatePrivate(), theirPub = X25519::publicKey(theirPrivate);
+        const QByteArray theirKey = Crypto::randomBytes(32), fakeSeed = Ed25519::generateSeed();
+        const QString nobody = QString(56, QLatin1Char('z')) + ".onion", vault = Passwords::personal();
+        QJsonArray kv = root.value("kv").toArray(), dv = root.value("dv").toArray();
+        kv << forgedEnvelope(vault, "00000000000000aa", 98, m_now, a.dir.onion, ourPub, theirKey, nobody, fakeSeed)
+           << forgedEnvelope(vault, "00000000000000bb", 99, m_now, a.dir.onion, ourPub, theirKey, a.dir.onion,
+                             fakeSeed) // « signée par nous », avec une autre clé
+           << forgedEnvelope(vault, "00000000000000cc", 99, m_now, a.dir.onion, ourPub, theirKey, b.dir.onion,
+                             fakeSeed); // « signée par B », avec une autre clé
+        for (const QString &onion : {a.dir.onion, b.dir.onion})
+            dv << QJsonObject{{"d", onion}, {"k", Protocol::toB64(theirPub)}, {"ts", double(m_now + 1000)},
+                              {"s", Protocol::toB64(Ed25519::sign(fakeSeed, "x"))}};
+        root["kv"] = kv;
+        root["dv"] = dv;
+        writeFile(a, root);
+
+        open(a);
+        QVERIFY(a.store->unlock("a"));
+        a.store->maintain();
+        QCOMPARE(titles(*a.store), QStringList{"Banque=un"});
+        Entry mail = entry("Mail", "deux");
+        QVERIFY(a.store->put(Passwords::personal(), mail));
+        meet(a, b);
+        // Toujours la vraie clé, pour l'ancienne entrée comme pour la nouvelle ; rien n'est scellé pour sa clé à lui
+        QCOMPARE(recordOf(*a.store, bank.id).value("k").toString(), before);
+        QCOMPARE(recordOf(*a.store, mail.id).value("k").toString(), before);
+        QCOMPARE(titles(*b.store), (QStringList{"Banque=un", "Mail=deux"}));
+        for (const QJsonValue &v : fileOf(a).value("kv").toArray())
+            QVERIFY(Protocol::fromB64(v.toObject().value("pk")) != theirPub);
+    }
+
+    void keyOfAForgottenDeviceStaysReadable()
+    {
+        // La clé a été créée par B, délié depuis : sa clé de signature n'est plus connue. Ses entrées se lisent
+        // encore, mais la suite est écrite avec une nouvelle clé (rien ne prouve plus que l'enveloppe vient de B)
+        Device &a = device('a'), &b = device('b');
+        QVERIFY(b.store->setMasterPassword("b"));
+        Entry bank = entry("Banque", "un");
+        QVERIFY(b.store->put(Passwords::personal(), bank));
+        meet(a, b);
+        QVERIFY(a.store->setMasterPassword("a"));
+        meet(a, b);
+        QCOMPARE(titles(*a.store), QStringList{"Banque=un"});
+        const QString before = recordOf(*a.store, bank.id).value("k").toString();
+
+        m_world.personOf.remove(b.dir.onion);
+        m_world.signingKeys.remove(b.dir.onion);
+        open(a);
+        QVERIFY(a.store->unlock("a"));
+        QCOMPARE(titles(*a.store), QStringList{"Banque=un"});
+        Entry mail = entry("Mail", "deux");
+        QVERIFY(a.store->put(Passwords::personal(), mail));
+        QCOMPARE(titles(*a.store), (QStringList{"Banque=un", "Mail=deux"}));
+        QVERIFY(recordOf(*a.store, mail.id).value("k").toString() != before);
+        QVERIFY(recordOf(*a.store, bank.id).value("k").toString() != before); // rechiffrée avec la nouvelle
+    }
+
+    void hiddenKeyDoesNotBlockTheNextOne()
+    {
+        // Carole, avant de partir, annonce une génération de plus qu'elle seule détient : la clé doit quand même
+        // changer à son départ, et ses générations ne peuvent pas sauter (sinon elle les pousserait au plafond)
+        Device &a = device('a', "alice"), &b = device('b', "bob"), &c = device('c', "carole");
+        m_world.groups["g"] = {a.dir.onion, b.dir.onion, c.dir.onion};
+        for (Device *d : {&a, &b, &c})
+            QVERIFY(d->store->setMasterPassword("phrase"));
+        QVERIFY(a.store->createVault("g"));
+        Entry wifi = entry("Wifi", "ancien");
+        QVERIFY(a.store->put("g", wifi));
+        meet(a, b, {"g"});
+        meet(a, c, {"g"});
+        const QString before = recordOf(*a.store, wifi.id, "g").value("k").toString();
+
+        const QByteArray carolePub = Protocol::fromB64(fileOf(c).value("device").toObject().value("pub"));
+        const QJsonObject hidden = forgedEnvelope("g", "00000000000000dd", 2, m_now, c.dir.onion, carolePub,
+                                                  Crypto::randomBytes(32), c.dir.onion, c.dir.seed);
+        const QJsonObject jump = forgedEnvelope("g", "00000000000000ee", 1000000, m_now, c.dir.onion, carolePub,
+                                                Crypto::randomBytes(32), c.dir.onion, c.dir.seed);
+        QVERIFY(!a.store->merge({{"kv", QJsonArray{jump}}}));
+        QVERIFY(a.store->merge({{"kv", QJsonArray{hidden}}}));
+        QVERIFY(b.store->merge({{"kv", QJsonArray{hidden}}}));
+        // Les nouveaux venus reçoivent toujours une clé
+        Device &d = device('d', "denis");
+        m_world.groups["g"] << d.dir.onion;
+        QVERIFY(d.store->setMasterPassword("phrase"));
+        a.store->maintain();
+        meet(a, d, {"g"});
+        QCOMPARE(titles(*d.store, "g"), QStringList{"Wifi=ancien"});
+
+        // Carole part : la clé change quand même, et Bob lit la suite
+        Groups stale = m_world.groups;
+        c.dir.view = &stale;
+        m_world.groups["g"].remove(c.dir.onion);
+        a.store->maintain();
+        QVERIFY(recordOf(*a.store, wifi.id, "g").value("k").toString() != before);
+        Entry changed = wifi;
+        changed.password = "nouveau";
+        QVERIFY(a.store->put("g", changed));
+        meet(a, b, {"g"});
+        QCOMPARE(titles(*b.store, "g"), QStringList{"Wifi=nouveau"});
+        meet(a, c, {"g"});
+        QVERIFY(!titles(*c.store, "g").contains("Wifi=nouveau"));
     }
 
     void unlinkedDeviceLosesTheNextKey()

@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QObject>
 #include <QString>
 
@@ -146,8 +147,16 @@ private:
     bool acceptEnvelope(const QJsonObject &o);
     bool acceptRecord(const QJsonObject &o);
 
-    QString referenceKey(const QString &vault) const; // génération la plus haute, puis la plus ancienne
-    QString writingKey(const QString &vault) const;   // la référence si on l'a, sinon la meilleure qu'on ait
+    // Meilleure clé d'un coffre : génération la plus haute, puis la plus ancienne. referenceKey : parmi toutes celles
+    // qu'on connaît ; writingKey : parmi celles qu'on détient et dont l'enveloppe est bien signée par un poste connu.
+    // Une clé qu'on ne détient pas (annoncée par un membre qui la garde pour lui) ne bloque donc ni l'écriture, ni
+    // le changement de clé à son départ.
+    QString bestKey(const QString &vault, bool trustedOnly) const;
+    QString referenceKey(const QString &vault) const { return bestKey(vault, false); }
+    QString writingKey(const QString &vault) const { return bestKey(vault, true); }
+    int highestGeneration(const QString &vault) const; // 0 : aucune clé connue
+    QByteArray signerKey(const QString &device) const; // vide : inconnue (poste délié depuis)
+    bool trusted(const Device &d) const;               // annonce signée par le poste lui-même
     void openEnvelopes();
     bool grant(const QString &vault, const QString &keyId, const QString &device, QJsonArray &out);
     bool createKey(const QString &vault, int generation, QJsonArray &out);
@@ -172,6 +181,9 @@ private:
     int m_wrapLogN = DefaultLogN, m_wrapR = 8, m_wrapP = 1;
     QByteArray m_devicePrivate;                 // en mémoire, déverrouillé seulement
     QHash<QString, QByteArray> m_keys;          // clés de coffre ouvertes ("coffre/clé"), déverrouillé seulement
+    // Parmi elles, ouvertes d'une enveloppe dont le signataire n'est plus connu (poste délié depuis) : de quoi lire
+    // les entrées qu'elles chiffrent, jamais écrire ni les remettre à d'autres (le fichier aurait pu être modifié)
+    QSet<QString> m_readOnlyKeys;
 
     QMap<QString, Device> m_devices;
     QMap<QString, Envelope> m_envelopes;        // envelopeId
