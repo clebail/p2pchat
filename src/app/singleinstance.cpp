@@ -1,6 +1,7 @@
 #include "singleinstance.h"
 
-#include <QCryptographicHash>
+#include "localname.h"
+
 #include <QDir>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -13,10 +14,8 @@ const QByteArray ShowRequest("show\n");
 SingleInstance::SingleInstance(const QString &dataDir, QObject *parent)
     : QObject(parent), m_dataDir(QDir(dataDir).absolutePath())
 {
-    // Nom court et propre au dossier de données (donc à l'utilisateur) : un chemin de socket Unix est limité
-    m_serverName = QStringLiteral("p2pchat-")
-                   + QString::fromLatin1(
-                       QCryptographicHash::hash(m_dataDir.toUtf8(), QCryptographicHash::Sha256).toHex().left(16));
+    // Propre au dossier de données, dans un dossier à l'utilisateur seul (cf. localname.h)
+    m_serverName = LocalName::forDataDir(QStringLiteral("p2pchat-"), m_dataDir);
 }
 
 SingleInstance::~SingleInstance()

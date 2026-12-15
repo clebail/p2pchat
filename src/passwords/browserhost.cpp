@@ -1,7 +1,8 @@
 #include "browserhost.h"
 
+#include "localname.h"
+
 #include <QCoreApplication>
-#include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -52,12 +53,8 @@ bool isHostCall(int argc, char *argv[])
 
 QString serverName(const QString &dataDir)
 {
-    // Court (chemin de socket Unix limité) et propre au dossier de données, comme singleinstance.cpp
-    return QStringLiteral("p2pchat-pw-") +
-           QString::fromLatin1(QCryptographicHash::hash(QDir(dataDir).absolutePath().toUtf8(),
-                                                        QCryptographicHash::Sha256)
-                                   .toHex()
-                                   .left(16));
+    // Propre au dossier de données, dans un dossier à l'utilisateur seul, comme singleinstance.cpp
+    return LocalName::forDataDir(QStringLiteral("p2pchat-pw-"), dataDir);
 }
 
 QByteArray frame(const QJsonObject &message)

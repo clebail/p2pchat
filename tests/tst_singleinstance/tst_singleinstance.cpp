@@ -1,7 +1,11 @@
+#include "browserhost.h"
+#include "localname.h"
 #include "singleinstance.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QLocalServer>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -97,6 +101,30 @@ private slots:
         QVERIFY(!later.acquire());
         QVERIFY(activateFromOtherProcess(dir.path()));
         QTRY_COMPARE(shown.count(), 1);
+    }
+
+    // Sous Unix, un nom relatif mettait le socket dans /tmp, sous un nom qu'un autre utilisateur pouvait prendre
+    // avant nous : l'instance unique et le pont de l'extension écoutent dans un dossier à nous seuls
+    void socketsLiveInAPrivateDir()
+    {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_ANDROID)
+        QTemporaryDir dir;
+        const QString runtime = LocalName::privateDir();
+        QVERIFY2(!runtime.isEmpty(), "pas de dossier d'exécution privé");
+        const QFileInfo info(runtime);
+        QVERIFY(!(info.permissions() & (QFile::WriteGroup | QFile::WriteOther)));
+        for (const QString &name : {SingleInstance(dir.path()).serverName(),
+                                    Passwords::BrowserHost::serverName(dir.path())}) {
+            QVERIFY2(QDir::isAbsolutePath(name), qPrintable(name));
+            QCOMPARE(QFileInfo(name).absolutePath(), runtime);
+            QVERIFY(!name.startsWith(QDir::tempPath() + '/'));
+        }
+        SingleInstance first(dir.path());
+        QVERIFY(first.acquire());
+        QVERIFY(QFileInfo::exists(first.serverName())); // le socket est bien là
+#else
+        QSKIP("tube nommé (Windows) ou pas de /tmp (Android)");
+#endif
     }
 
     void nothingToActivate()

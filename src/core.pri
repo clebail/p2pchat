@@ -55,6 +55,7 @@ SOURCES += \
     $$PWD/messages/reactions.cpp \
     $$PWD/crypto/safetynumber.cpp \
     $$PWD/crypto/vault.cpp \
+    $$PWD/app/localname.cpp \
     $$PWD/app/singleinstance.cpp \
     $$PWD/text/spellchecker.cpp \
     $$PWD/network/switchboard.cpp
@@ -101,6 +102,7 @@ HEADERS += \
     $$PWD/crypto/safetynumber.h \
     $$PWD/crypto/keystore.h \
     $$PWD/crypto/vault.h \
+    $$PWD/app/localname.h \
     $$PWD/app/singleinstance.h \
     $$PWD/text/spellchecker.h \
     $$PWD/network/switchboard.h
