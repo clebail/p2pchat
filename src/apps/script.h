@@ -76,6 +76,8 @@ public:
     std::optional<QJsonValue> call(const QString &function, const QJsonArray &args = {},
                                    int budgetMs = DefaultBudgetMs);
     QString error() const { return m_error; }
+    // Mémoire de toute l'application, telle que la mesure la garde (octets ; -1 : inconnue)
+    static qint64 processMemory();
 
 private:
     std::optional<QJSValue> guarded(const QJSValue &function, const QJSValueList &args, int budgetMs);

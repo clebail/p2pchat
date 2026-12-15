@@ -55,11 +55,9 @@ public:
     }
 };
 
-namespace {
-
 // Mémoire du processus, en octets (-1 : inconnue) : pages résidentes (Linux, Android), empreinte physique (macOS),
 // mémoire privée réservée (Windows). Toute l'application, pas un moteur seul : Qt ne dit pas ce que consomme un QJSEngine.
-qint64 processMemory()
+qint64 Script::processMemory()
 {
 #if defined(Q_OS_WIN)
     PROCESS_MEMORY_COUNTERS_EX pmc{};
@@ -84,6 +82,8 @@ qint64 processMemory()
     return ok ? qint64(resident) * sysconf(_SC_PAGESIZE) : -1;
 #endif
 }
+
+namespace {
 
 enum class Cause { None, Time, Memory };
 
@@ -153,7 +153,7 @@ private:
             // Mémoire : chaque moteur dont la limite est dépassée (toute l'application est mesurée : plusieurs
             // calculs en même temps sont tous arrêtés, mieux vaut un calcul perdu que l'application)
             bool watchMemory = false;
-            const qint64 memory = processMemory();
+            const qint64 memory = Script::processMemory();
             for (auto it = m_armed.begin(); it != m_armed.end();) {
                 const qint64 base = it->second.memoryBase;
                 watchMemory = watchMemory || base >= 0;

@@ -332,11 +332,29 @@ private slots:
                        " const app = { keep() { for (var i = 0; i < 16; ++i) { var c = new Int32Array(block);"
                        " for (var j = 0; j < c.length; j += 1024) c[j] = kept.length; kept.push(c); }"
                        " return kept.length; } };"));
+        // Comparé à la mesure elle-même : ce que le système compte (macOS, par exemple, compte moins que les 16 Mo
+        // écrits par appel), pas un nombre d'appels
+        const qint64 start = Script::processMemory();
+        if (start < 0)
+            QSKIP("mémoire du processus inconnue ici");
         int calls = 0;
-        while (s.call("keep") && calls < 100)
+        qint64 lastOk = 0;
+        QStringList growth; // Mo, après chaque appel réussi
+        while (s.call("keep") && calls < 200) {
             ++calls;
-        QVERIFY2(s.error().contains("mémoire"), qPrintable(s.error()));
-        QVERIFY2(calls < 32, qPrintable(QString::number(calls))); // 16 Mo gardés par appel, 256 Mo en tout
+            lastOk = Script::processMemory() - start;
+            growth << QString::number(lastOk >> 20);
+        }
+        const QString details = QStringLiteral("%1 appels ; croissance mesurée (Mo) : %2 ; erreur : %3")
+                                    .arg(calls)
+                                    .arg(growth.join(' '), s.error());
+        QVERIFY2(s.error().contains("mémoire"), qPrintable(details));
+        QVERIFY2(calls > 0, qPrintable(details));
+        // Jamais au-delà de la limite sans être arrêté (marge : un appel, et le bruit de la mesure)
+        QVERIFY2(lastOk <= Script::MaxMemoryBytes + (32LL << 20), qPrintable(details));
+        // Ni arrêté bien avant : la croissance mesurée approchait de la limite
+        QVERIFY2(lastOk >= Script::MaxMemoryBytes / 2, qPrintable(details));
+        qInfo().noquote() << details;
     }
 
     // Une seule grosse allocation est refusée avant d'avoir lieu ; les usages ordinaires restent identiques
