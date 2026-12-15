@@ -114,7 +114,11 @@ A package is third-party code, inside an app that holds identity keys and can sh
   keeps from one call to the next counts). One allocation in a single step would come before the watchdog sees it:
   `repeat`, `padStart`, `padEnd`, `ArrayBuffer` and the typed arrays refuse more than 16 MB (wrappers with the same
   prototype: `instanceof`, `from`, `map`… unchanged). Other single-step allocations remain possible (`join` on a
-  sparse array…): only a separate process would bound them all.
+  sparse array…): only a separate process would bound them all. `SharedArrayBuffer` and `Atomics` are removed (no
+  use without threads, and outside the bound).
+- **Records** of one author for one game: at most 5000 over the sync window (`Apps::MaxRecentPerAuthor`), others'
+  beyond that refused (each one makes the game replay everything). Announcements of a signed package start with its
+  icon and name, on one line: they cannot pass for a line of P2P Chat.
 - **Publishing** only through the host, during a player action (see above).
 
 ---

@@ -210,7 +210,7 @@ void PackageApp::announcePending()
                 if (key.isEmpty() || text.isEmpty() || m_announced.contains(key))
                     continue;
                 m_announced.insert(key);
-                m_hooks.announce(text.left(1000),
+                m_hooks.announce(m_package.announcement(text),
                                  QDateTime::fromMSecsSinceEpoch(Protocol::jsonInteger(line.value("ts"))));
             }
         }

@@ -303,6 +303,13 @@ QString Package::versionTag() const
     return fingerprint.left(TagLength);
 }
 
+QString Package::announcement(const QString &text) const
+{
+    if (author.isEmpty())
+        return text.left(1000);
+    return displayText(icon + QLatin1Char(' ') + name, 64) + QStringLiteral(" · ") + displayText(text, 1000);
+}
+
 QString Package::recordPrefix() const
 {
     return fingerprint.isEmpty() ? QString() : versionTag() + QLatin1Char(':');

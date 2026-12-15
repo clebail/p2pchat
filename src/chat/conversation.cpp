@@ -801,7 +801,8 @@ QString Conversation::dailyAnnouncement(const QString &game, const Daily::Result
                             {"ms", double(r.score.ms)},          {"time", formatDuration(r.score.ms)},
                             {"me", r.player == dailyPlayer()},   {"name", memberNick(r.author)}};
     const std::optional<QJsonValue> text = rules->call(QStringLiteral("announce"), {score});
-    return text ? text->toString().left(1000) : QString();
+    const QString line = text ? text->toString() : QString();
+    return line.isEmpty() ? QString() : rules->package().announcement(line);
 }
 
 void Conversation::announceDaily(const QString &game)

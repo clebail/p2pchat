@@ -58,6 +58,10 @@ struct Package
     // espaces répétés réduits à une espace, coupé à max caractères sans couper un caractère en deux
     static QString displayText(const QString &text, int max);
     static bool isId(const QString &id); // 1 à 32 caractères a-z 0-9 -
+    // Une ligne d'annonce du jeu dans la conversation (announce). Celle d'un paquet signé (venu d'un membre) commence
+    // par son icône et son nom, sur une seule ligne : elle ne peut pas passer pour un message de P2P Chat (« Alice a
+    // quitté la conversation »). Celles des jeux intégrés restent telles quelles
+    QString announcement(const QString &text) const;
     static QStringList builtInIds(); // triés
     // Enregistrements de la plateforme elle-même (demandes et offres d'apps, cf. appsharing.h) : identifiant
     // qu'aucun paquet ne peut prendre

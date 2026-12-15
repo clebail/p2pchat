@@ -14,6 +14,10 @@ namespace Apps {
 constexpr int Version = 19;            // version du protocole qui comprend les jeux
 constexpr int MaxNameLength = 32;      // "gm", "rd", "k"
 constexpr int MaxPayloadLength = 4096; // "d"
+// Enregistrements d'un même auteur pour un même jeu, sur la fenêtre de synchronisation (30 jours) : au-delà, ceux
+// des autres sont refusés. Chaque nouvel enregistrement fait rejouer tout le jeu (cf. packageapp.h) : sans borne, un
+// membre pouvait figer la fenêtre des autres en en envoyant des milliers
+constexpr int MaxRecentPerAuthor = 5000;
 
 QJsonObject create(const QByteArray &identitySeed, const QString &authorOnion, const QString &game,
                    const QString &round, const QString &kind, const QString &payload, qint64 timestampMs);

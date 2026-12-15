@@ -374,6 +374,8 @@ private slots:
         QVERIFY(refused("new Float64Array(1 << 22)"));
         QVERIFY(refused("new Float64Array({length: (1 << 21) + 1})"));
         QVERIFY(refused("Uint8Array.from({length: 1 << 25})"));
+        // Le tampon partagé échapperait à la borne : absent
+        QCOMPARE(eval(s, "typeof SharedArrayBuffer + ',' + typeof Atomics").toString(), QString("undefined,undefined"));
 
         QCOMPARE(eval(s, "'ab'.repeat(3) + 'x'.padStart(3, '-') + 'y'.padEnd(2, '+')").toString(),
                  QString("ababab--xy+"));

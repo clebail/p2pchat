@@ -335,6 +335,7 @@ void GroupNode::clearHistory()
     m_edits.clear();
     m_games.clear();
     m_gamesByGame.clear();
+    m_gameRecent.clear();
     m_gameRevisions.clear();
     m_gamesClearedAt = ++m_gamesRevision;
     m_files->clear(); // fichiers reçus et envoyés : effacés avec la conversation
@@ -927,8 +928,8 @@ void GroupNode::onReceived(PeerConnection *c, const QJsonObject &o)
             || Protocol::Message::timestamp(o) < syncCutoff() || !Apps::verify(o, authorKey(o, false))
             || !boundHere(o))
             return;
-        acceptGameRecord(o, false, true);
-        broadcast(o, c, Apps::Version); // relais, comme les messages
+        if (acceptGameRecord(o, false, true))
+            broadcast(o, c, Apps::Version); // relais, comme les messages
     } else if (type == "gov") {
         onGovernance(c, o);
     } else if (type == "gov-secret") {
@@ -1146,6 +1147,20 @@ bool GroupNode::acceptGameRecord(const QJsonObject &r, bool mine, bool save)
     const QString id = Protocol::Message::id(r);
     if (id.isEmpty() || m_store.contains(id))
         return false;
+    // Pas plus de Apps::MaxRecentPerAuthor par auteur et par jeu sur la fenêtre de synchronisation (les nôtres : sans
+    // borne). Les dates sorties de la fenêtre ne sont retirées qu'à la borne atteinte
+    QList<qint64> &recent = m_gameRecent[Apps::game(r) + QLatin1Char('\n') + r.value("a").toString()];
+    const qint64 ts = Protocol::Message::timestamp(r);
+    if (!mine && recent.size() >= Apps::MaxRecentPerAuthor) {
+        const qint64 cutoff = syncCutoff();
+        recent.erase(std::remove_if(recent.begin(), recent.end(), [cutoff](qint64 t) { return t < cutoff; }),
+                     recent.end());
+        if (ts >= cutoff && recent.size() >= Apps::MaxRecentPerAuthor) {
+            qWarning().noquote() << "[jeux] enregistrement refusé, trop nombreux pour cet auteur :" << Apps::game(r);
+            return false;
+        }
+    }
+    recent << ts;
     m_store.insert(id, History::stored(r, mine)); // synchronisé comme les messages
     m_seenIds.insert(id);
     m_games << History::stored(r, mine);

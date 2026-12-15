@@ -2502,6 +2502,25 @@ private slots:
         QCOMPARE(Protocol::Message::id(a.node->gameRecords("haze").first()), fresh);
     }
 
+    // Chaque enregistrement fait rejouer tout le jeu : un membre n'en impose pas plus de Apps::MaxRecentPerAuthor par
+    // jeu sur la fenêtre de synchronisation (les siens restent sans borne chez lui, les autres jeux ne sont pas touchés)
+    void gameRecordsPerAuthorAreBounded()
+    {
+        mesh();
+        Peer &a = peer('a'), &b = peer('b');
+        QTRY_COMPARE(b.node->groupId(), a.node->groupId());
+        const int extra = 3;
+        for (int i = 0; i < Apps::MaxRecentPerAuthor + extra; ++i)
+            QVERIFY(!b.node->sendGameRecord("flood", "r", "move", QString::number(i)).isEmpty());
+        QCOMPARE(b.node->gameRecords("flood").size(), Apps::MaxRecentPerAuthor + extra);
+        QTRY_COMPARE_WITH_TIMEOUT(a.node->gameRecords("flood").size(), Apps::MaxRecentPerAuthor, 60000);
+        QVERIFY(!b.node->sendGameRecord("autre", "r", "move", "1").isEmpty());
+        QTRY_COMPARE(a.node->gameRecords("autre").size(), 1);
+        QVERIFY(!a.node->sendGameRecord("flood", "r", "move", "a").isEmpty());
+        QTRY_COMPARE(b.node->gameRecords("flood").size(), Apps::MaxRecentPerAuthor + extra + 1);
+        QCOMPARE(a.node->gameRecords("flood").size(), Apps::MaxRecentPerAuthor + 1);
+    }
+
     void cannotSendWithoutNetworkOrGroup()
     {
         Peer &a = peer('a');

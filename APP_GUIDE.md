@@ -68,7 +68,8 @@ Also keep in mind:
 - **Bounded**: each call is stopped after 1 second (`rebuild`: 10 seconds, `day`: 20 seconds), and its result must
   stay under 1 MB. Loading too: the top level of `app.js` gets 1 second. Memory: an app whose calls make the
   application grow by more than 256 MB (counting what it keeps between calls) is stopped for good, and `repeat`,
-  `padStart`, `padEnd`, `ArrayBuffer` and typed arrays refuse more than 16 MB at once. The members of `app` are read once, after
+  `padStart`, `padEnd`, `ArrayBuffer` and typed arrays refuse more than 16 MB at once (`SharedArrayBuffer` and
+  `Atomics` do not exist). A member's records for one app beyond 5000 over 30 days are refused by the others. The members of `app` are read once, after
   loading: a getter or a `Proxy` there runs then, not at each call. An app that fails shows its error in its window: under the page for what runs outside it (`rebuild`,
   `announce`, `menu`, `action`, until the same function succeeds again), instead of the game for a `daily` app whose
   `day` fails. It never blocks the conversation.
@@ -136,7 +137,7 @@ The functions of `const app`:
 |---|---|
 | `rebuild(events, ctx)` | the state: everything the records mean. Called once per new record |
 | `action(state, request, ctx)` | `{round, kind, payload}`, the record to publish for this request, or `null` to refuse it |
-| `announce(state, event, ctx)` | the conversation's lines for a new event: `[{key, text, ts}]`, each `key` shown once |
+| `announce(state, event, ctx)` | the conversation's lines for a new event: `[{key, text, ts}]`, each `key` shown once; for a signed package, shown after its icon and name, on one line |
 | `menu(state, ctx)` | optional: the 🧩 menu's entry (« Go : 2 parties vous attendent »), or `null` for name and description |
 | `start(state, ctx)` | the view: what this window shows (the round chosen…), never published |
 | `page(state, view, ctx)` | the page (below) |

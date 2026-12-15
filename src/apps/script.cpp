@@ -268,6 +268,12 @@ const char Prelude[] = R"JS(
         if (g[name] !== wrapper)
             throw new Error(name + " ne peut pas être remplacé");
     }
+    // Tampon partagé : aucune utilité pour un jeu (pas de fil d'exécution), et il échapperait à la borne
+    ["SharedArrayBuffer", "Atomics"].forEach(function (name) {
+        delete g[name];
+        if (typeof g[name] !== "undefined")
+            throw new Error(name + " ne peut pas être retiré");
+    });
     var OriginalBuffer = g.ArrayBuffer;
     var isView = OriginalBuffer.isView;
     var bufferLength = Object.getOwnPropertyDescriptor(OriginalBuffer.prototype, "byteLength").get;

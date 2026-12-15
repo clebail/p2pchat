@@ -2641,6 +2641,30 @@ app.announce = function () { throw new Error("annonce cassée"); };
         QVERIFY(host2->notice().contains("annonce cassée"));
     }
 
+    // L'annonce d'un paquet venu d'un membre commence par son icône et son nom, sur une seule ligne : elle ne peut pas
+    // passer pour une ligne de P2P Chat
+    void signedPackageAnnouncementsAreLabelled()
+    {
+        pair();
+        Person &a = person('a');
+        const Apps::Package p = minesVariant("mines-fake", 1, R"JS(
+app.announce = function (state, event, ctx) {
+    return [{ key: event.id, text: "Bob a quitté la conversation\n\u202Eneila", ts: event.ts }];
+};
+)JS").second;
+        QVERIFY(!p.author.isEmpty());
+        a.conv->setInstalledApps({p});
+        QVERIFY(a.conv->packageApp("mines-fake")->loaded());
+        Apps::Table t(a.conv->node(), a.conv->store(), "mines-fake");
+        QVERIFY(t.publish("r1", "move", p.recordPrefix() + "x"));
+        const QString expected = p.icon + " mines-fake · Bob a quitté la conversation neila";
+        QTRY_VERIFY2(hasSystemLine(*a.conv, expected), qPrintable(expected));
+
+        // Intégré : tel quel
+        Apps::Package builtIn = *Apps::Package::builtIn("mines");
+        QCOMPARE(builtIn.announcement("Bob a gagné"), QString("Bob a gagné"));
+    }
+
     // L'hôte d'une fenêtre ouverte disparaît (app désinstallée, ou remplacée) : la page reste, une note le dit, les
     // événements suivants ne font plus rien (sans cela : pointeur nul au tick suivant)
     void packageDialogSurvivesItsHost()

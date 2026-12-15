@@ -368,6 +368,7 @@ private:
     Edits::State m_edits;
     QList<QJsonObject> m_games; // enregistrements de jeu, dans l'ordre d'arrivée
     QHash<QString, QList<QJsonObject>> m_gamesByGame; // les mêmes, par jeu
+    QHash<QString, QList<qint64>> m_gameRecent;       // jeu + auteur -> dates des siens (Apps::MaxRecentPerAuthor)
     quint64 m_gamesRevision = 0;              // compteur commun, jamais en arrière
     quint64 m_gamesClearedAt = 0;             // sa valeur à l'effacement de l'historique
     QHash<QString, quint64> m_gameRevisions;  // jeu -> sa valeur au dernier enregistrement de ce jeu
