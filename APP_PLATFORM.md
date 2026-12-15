@@ -108,8 +108,13 @@ A package is third-party code, inside an app that holds identity keys and can sh
   package that fails shows a message instead of its window. Everything the app does in the engine runs under the
   watchdog, loading included: the members of `app` are copied once into a frozen object with no prototype, and the
   context and the arguments are built without going through a setter a package could have put on a prototype.
-  Native calls the watchdog cannot stop are bounded: `ctx.isWord` takes 64 characters at most. Memory is not: a
-  package can still allocate until the process runs out of it.
+  Native calls the watchdog cannot stop are bounded: `ctx.isWord` takes 64 characters at most. Memory is watched
+  too: Qt has no heap limit for a `QJSEngine`, so the watchdog reads the memory of the whole process every 10 ms
+  during a call, and stops the package for good once it has grown by more than 256 MB during its calls (what it
+  keeps from one call to the next counts). One allocation in a single step would come before the watchdog sees it:
+  `repeat`, `padStart`, `padEnd`, `ArrayBuffer` and the typed arrays refuse more than 16 MB (wrappers with the same
+  prototype: `instanceof`, `from`, `map`… unchanged). Other single-step allocations remain possible (`join` on a
+  sparse array…): only a separate process would bound them all.
 - **Publishing** only through the host, during a player action (see above).
 
 ---

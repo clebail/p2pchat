@@ -7,10 +7,22 @@
 #include <QJsonDocument>
 
 #include <condition_variable>
+#include <cstdio>
 #include <map>
 #include <mutex>
-#include <set>
 #include <thread>
+
+#if defined(Q_OS_WIN)
+#ifndef NOMINMAX
+#define NOMINMAX // std::min plus bas
+#endif
+#include <windows.h>
+#include <psapi.h>
+#elif defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+#include <mach/mach.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace Apps {
 
@@ -45,7 +57,36 @@ public:
 
 namespace {
 
-// Un seul fil de garde pour tous les moteurs : il interrompt ceux qui dépassent leur budget
+// Mémoire du processus, en octets (-1 : inconnue) : pages résidentes (Linux, Android, macOS), mémoire privée
+// réservée (Windows). Toute l'application, pas un moteur seul : Qt ne dit pas ce que consomme un QJSEngine.
+qint64 processMemory()
+{
+#if defined(Q_OS_WIN)
+    PROCESS_MEMORY_COUNTERS_EX pmc{};
+    if (!K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&pmc), sizeof pmc))
+        return -1;
+    return qint64(pmc.PrivateUsage);
+#elif defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+    mach_task_basic_info info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
+        return -1;
+    return qint64(info.resident_size);
+#else
+    FILE *f = std::fopen("/proc/self/statm", "r");
+    if (!f)
+        return -1;
+    long size = 0, resident = 0;
+    const bool ok = std::fscanf(f, "%ld %ld", &size, &resident) == 2;
+    std::fclose(f);
+    return ok ? qint64(resident) * sysconf(_SC_PAGESIZE) : -1;
+#endif
+}
+
+enum class Cause { None, Time, Memory };
+
+// Un seul fil de garde pour tous les moteurs : il interrompt ceux qui dépassent leur budget de temps, ou dont la
+// mémoire du processus a trop grandi (relevée toutes les PollMs tant qu'un appel est en cours)
 class Watchdog
 {
 public:
@@ -54,11 +95,12 @@ public:
         static Watchdog w;
         return w;
     }
-    quint64 arm(QJSEngine *engine, int budgetMs)
+    // memoryBase : au-delà de memoryBase + Script::MaxMemoryBytes, interrompu (-1 : mémoire non surveillée)
+    quint64 arm(QJSEngine *engine, int budgetMs, qint64 memoryBase)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         const quint64 id = ++m_next;
-        m_armed.emplace(id, Entry{engine, Clock::now() + std::chrono::milliseconds(budgetMs)});
+        m_armed.emplace(id, Entry{engine, Clock::now() + std::chrono::milliseconds(budgetMs), memoryBase});
         m_wake.notify_all();
         return id;
     }
@@ -67,18 +109,25 @@ public:
         std::lock_guard<std::mutex> lock(m_mutex);
         m_armed.erase(id);
     }
-    bool fired(quint64 id)
+    Cause fired(quint64 id)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        return m_fired.erase(id) > 0;
+        const auto it = m_fired.find(id);
+        if (it == m_fired.end())
+            return Cause::None;
+        const Cause cause = it->second;
+        m_fired.erase(it);
+        return cause;
     }
 
 private:
     using Clock = std::chrono::steady_clock;
+    static constexpr std::chrono::milliseconds PollMs{10};
     struct Entry
     {
         QJSEngine *engine;
         Clock::time_point deadline;
+        qint64 memoryBase;
     };
 
     Watchdog() : m_thread([this] { run(); }) {}
@@ -99,17 +148,35 @@ private:
                 m_wake.wait(lock);
                 continue;
             }
+            // Mémoire : chaque moteur dont la limite est dépassée (toute l'application est mesurée : plusieurs
+            // calculs en même temps sont tous arrêtés, mieux vaut un calcul perdu que l'application)
+            bool watchMemory = false;
+            const qint64 memory = processMemory();
+            for (auto it = m_armed.begin(); it != m_armed.end();) {
+                const qint64 base = it->second.memoryBase;
+                watchMemory = watchMemory || base >= 0;
+                if (base >= 0 && memory >= 0 && memory - base > Script::MaxMemoryBytes) {
+                    it->second.engine->setInterrupted(true); // prévu pour être appelé d'un autre fil
+                    m_fired.emplace(it->first, Cause::Memory);
+                    it = m_armed.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            if (m_armed.empty())
+                continue;
             auto first = m_armed.begin();
             for (auto it = m_armed.begin(); it != m_armed.end(); ++it)
                 if (it->second.deadline < first->second.deadline)
                     first = it;
             const Clock::time_point deadline = first->second.deadline; // copie : l'attente relâche le verrou, et
-            if (Clock::now() < deadline) {                            // l'entrée peut disparaître (disarm)
-                m_wake.wait_until(lock, deadline);
+            const Clock::time_point now = Clock::now();               // l'entrée peut disparaître (disarm)
+            if (now < deadline) {
+                m_wake.wait_until(lock, watchMemory ? std::min(deadline, now + PollMs) : deadline);
                 continue;
             }
-            first->second.engine->setInterrupted(true); // prévu pour être appelé d'un autre fil
-            m_fired.insert(first->first);
+            first->second.engine->setInterrupted(true);
+            m_fired.emplace(first->first, Cause::Time);
             m_armed.erase(first);
         }
     }
@@ -117,16 +184,17 @@ private:
     std::mutex m_mutex;
     std::condition_variable m_wake;
     std::map<quint64, Entry> m_armed;
-    std::set<quint64> m_fired;
+    std::map<quint64, Cause> m_fired;
     quint64 m_next = 0;
     bool m_stop = false;
     std::thread m_thread;
 };
 
-// Exécuté avant le jeu : retire ce qui n'est pas déterministe, rend le tri stable, et fournit les fonctions dont
-// l'application a besoin (appel protégé, fabrique du contexte). Fonction non stricte : « this » est l'objet global.
+// Exécuté avant le jeu : retire ce qui n'est pas déterministe, rend le tri stable, borne les grosses allocations
+// d'un coup (maxBytes : Script::MaxAllocationBytes), et fournit les fonctions dont l'application a besoin (appel
+// protégé, fabrique du contexte). Fonction non stricte : « this » est l'objet global.
 const char Prelude[] = R"JS(
-(function () {
+(function (maxBytes) {
     var g = this;
     var min = Math.min, slice = Array.prototype.slice, freeze = Object.freeze;
     // Pris avant le jeu, qui pourrait les remplacer : ce que l'application appelle n'en dépend jamais
@@ -159,6 +227,88 @@ const char Prelude[] = R"JS(
     delete String.prototype.toLocaleLowerCase;
     delete Number.prototype.toLocaleString;
     delete Array.prototype.toLocaleString;
+
+    // Grosses allocations d'un coup : refusées (le fil de garde ne verrait la mémoire grandir qu'une fois tout
+    // alloué). Chaînes en UTF-16 : deux octets par caractère
+    var maxChars = maxBytes / 2;
+    function tooBig(what) {
+        throw new RangeError(what + " : trop grand (plus de " + (maxBytes / 1048576) + " Mo d'un coup)");
+    }
+    var repeat = String.prototype.repeat, padStart = String.prototype.padStart, padEnd = String.prototype.padEnd;
+    function patchString(name, impl) {
+        defineProperty(String.prototype, name, { writable: true, configurable: true, value: impl });
+    }
+    patchString("repeat", function (count) {
+        var s = String(this), n = Number(count);
+        if (s.length > 0 && n > 0 && s.length * n > maxChars) // Infinity : l'original lève RangeError lui-même
+            tooBig("repeat");
+        return repeat.call(s, count);
+    });
+    patchString("padStart", function (length, fill) {
+        if (Number(length) > maxChars)
+            tooBig("padStart");
+        return padStart.call(this, length, fill);
+    });
+    patchString("padEnd", function (length, fill) {
+        if (Number(length) > maxChars)
+            tooBig("padEnd");
+        return padEnd.call(this, length, fill);
+    });
+    // ArrayBuffer et tableaux typés : enveloppes de même prototype (instanceof, méthodes, from et of inchangés) ;
+    // le constructeur des prototypes devient l'enveloppe, pour que map, slice… créent aussi par elle
+    var arrayFrom = Array.from, setPrototypeOf = Object.setPrototypeOf, getPrototypeOf = Object.getPrototypeOf;
+    function replaceConstructor(name, wrapper, original) {
+        wrapper.prototype = original.prototype;
+        defineProperty(original.prototype, "constructor",
+                       { writable: true, configurable: true, enumerable: false, value: wrapper });
+        delete g[name];
+        g[name] = wrapper;
+        if (g[name] !== wrapper)
+            throw new Error(name + " ne peut pas être remplacé");
+    }
+    var OriginalBuffer = g.ArrayBuffer;
+    var isView = OriginalBuffer.isView;
+    var bufferLength = Object.getOwnPropertyDescriptor(OriginalBuffer.prototype, "byteLength").get;
+    function isBuffer(v) { // un vrai ArrayBuffer (pas un objet qui s'en donne l'air)
+        try {
+            bufferLength.call(v);
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+    var ArrayBufferWrapper = function ArrayBuffer(length) {
+        if (Number(length) > maxBytes)
+            tooBig("ArrayBuffer");
+        return new OriginalBuffer(length);
+    };
+    defineProperty(ArrayBufferWrapper, "isView", { writable: true, configurable: true, value: isView });
+    replaceConstructor("ArrayBuffer", ArrayBufferWrapper, OriginalBuffer);
+    ["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array",
+     "Float32Array", "Float64Array"].forEach(function (name) {
+        var Original = g[name];
+        if (typeof Original !== "function")
+            return;
+        var size = Original.BYTES_PER_ELEMENT;
+        var wrapper = function (a, b, c) {
+            // Vue d'un tampon, ou copie d'un tableau typé : rien de plus que ce qui existe déjà
+            if (isBuffer(a) || isView(a))
+                return new Original(a, b, c);
+            if (typeof a !== "object" || a === null) {
+                if (Number(a) * size > maxBytes)
+                    tooBig(name);
+                return new Original(a);
+            }
+            // Tableau, ou objet qui en a l'air : recopié d'abord (élément par élément, sous la garde), puis mesuré
+            var items = arrayFrom(a);
+            if (items.length * size > maxBytes)
+                tooBig(name);
+            return new Original(items);
+        };
+        setPrototypeOf(wrapper, getPrototypeOf(Original)); // from, of
+        defineProperty(wrapper, "BYTES_PER_ELEMENT", { value: size });
+        replaceConstructor(name, wrapper, Original);
+    });
 
     // Tri : fusion stable, le même en Qt 5 et Qt 6 (l'ordre des égaux ne dépend pas du moteur)
     function defaultCompare(a, b) {
@@ -237,7 +387,7 @@ Script::Script() : m_engine(std::make_unique<QJSEngine>()), m_host(new ScriptHos
 {
     // Avant tout code du jeu : il ne peut ni les remplacer ni les voir
     const QJSValue tools = m_engine->evaluate(QString::fromLatin1(Prelude), QStringLiteral("prelude.js"))
-                               .callWithInstance(m_engine->globalObject());
+                               .callWithInstance(m_engine->globalObject(), {MaxAllocationBytes});
     m_invoke = tools.property(QStringLiteral("invoke"));
     m_snapshot = tools.property(QStringLiteral("snapshot"));
     m_makeContext = tools.property(QStringLiteral("makeContext"));
@@ -282,22 +432,49 @@ void Script::setStop(Stop *stop)
     m_stop = stop;
 }
 
+static QString memoryError()
+{
+    return QStringLiteral("trop gourmand en mémoire (plus de %1 Mo)").arg(Script::MaxMemoryBytes >> 20);
+}
+
 bool Script::watched(int budgetMs, const std::function<void()> &run)
 {
+    if (m_memoryExceeded) {
+        m_error = memoryError();
+        return false;
+    }
     if (m_stop && !m_stop->attach(m_engine.get())) {
         m_error = QStringLiteral("arrêté");
         return false;
     }
+    // La croissance gardée des appels précédents compte : un jeu qui garde un peu plus à chaque appel est arrêté
+    // lui aussi
+    const qint64 before = processMemory();
+    const qint64 base = before < 0 ? -1 : before - m_retained;
     Watchdog &watchdog = Watchdog::instance();
-    const quint64 id = watchdog.arm(m_engine.get(), budgetMs);
+    const quint64 id = watchdog.arm(m_engine.get(), budgetMs, base);
     run();
     watchdog.disarm(id);
     if (m_stop)
         m_stop->detach();
-    const bool fired = watchdog.fired(id);
-    if (fired || (m_stop && m_stop->requested())) {
+    Cause cause = watchdog.fired(id);
+    const qint64 after = processMemory();
+    if (before >= 0 && after >= 0) {
+        m_retained = qMax<qint64>(0, m_retained + after - before);
+        if (cause == Cause::None && after - base > MaxMemoryBytes) // trop vite pour le fil de garde
+            cause = Cause::Memory;
+    }
+    if (cause == Cause::Memory) {
+        m_memoryExceeded = true; // plus rien : ce qu'il garde peut encore grandir
         m_engine->setInterrupted(false);
-        m_error = fired ? QStringLiteral("trop long (plus de %1 ms)").arg(budgetMs) : QStringLiteral("arrêté");
+        m_engine->collectGarbage();
+        m_error = memoryError();
+        return false;
+    }
+    if (cause == Cause::Time || (m_stop && m_stop->requested())) {
+        m_engine->setInterrupted(false);
+        m_error = cause == Cause::Time ? QStringLiteral("trop long (plus de %1 ms)").arg(budgetMs)
+                                       : QStringLiteral("arrêté");
         return false;
     }
     return true;

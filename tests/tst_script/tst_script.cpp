@@ -291,6 +291,86 @@ private slots:
         QVERIFY(t.error().contains("trop long"));
     }
 
+    // Mémoire : une boucle qui alloue est arrêtée sur la mémoire (bien avant son budget de temps), et le jeu ne
+    // calcule plus rien ensuite (il pourrait garder ce qu'il a pris)
+    void memoryRunawayIsInterrupted_data()
+    {
+        QTest::addColumn<QString>("body");
+        QTest::newRow("objets") << "var a = []; for (;;) a.push({x: [1, 2, 3]});";
+        QTest::newRow("chaîne doublée") << "var s = 'x'; for (;;) s += s;";
+        QTest::newRow("morceaux de chaîne") << "var a = []; for (;;) a.push('y'.repeat(1 << 20));";
+        QTest::newRow("tampons") << "var a = []; for (;;) a.push(new ArrayBuffer(1 << 20));";
+        QTest::newRow("tableaux typés") << "var a = []; for (;;) a.push(new Float64Array(1 << 17));";
+    }
+
+    void memoryRunawayIsInterrupted()
+    {
+        QFETCH(QString, body);
+        Script s;
+        QVERIFY2(s.load("const app = { grow() { " + body + " }, ok() { return 1; } };"), qPrintable(s.error()));
+        QCOMPARE(s.call("ok")->toInt(), 1);
+        QElapsedTimer timer;
+        timer.start();
+        QVERIFY(!s.call("grow", {}, 60000));
+        QVERIFY2(s.error().contains("mémoire"), qPrintable(s.error()));
+        QVERIFY2(timer.elapsed() < 30000, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY(!s.call("ok")); // plus rien
+        QVERIFY(s.error().contains("mémoire"));
+        Script other; // les autres moteurs ne sont pas touchés
+        QCOMPARE(eval(other, "1 + 1").toInt(), 2);
+    }
+
+    // Ce qu'un jeu garde d'un appel à l'autre compte : un peu plus à chaque fois finit par l'arrêter
+    void retainedMemoryAccumulates()
+    {
+        Script s;
+        QVERIFY(s.load("var kept = []; const app = { keep() {"
+                       " for (var i = 0; i < 16; ++i) kept.push(new Uint8Array(1 << 20).fill(1)); return kept.length; } };"));
+        int calls = 0;
+        while (s.call("keep") && calls < 100)
+            ++calls;
+        QVERIFY2(s.error().contains("mémoire"), qPrintable(s.error()));
+        QVERIFY2(calls < 32, qPrintable(QString::number(calls))); // 16 Mo gardés par appel, 256 Mo en tout
+    }
+
+    // Une seule grosse allocation est refusée avant d'avoir lieu ; les usages ordinaires restent identiques
+    void bigAllocationsAreRefused()
+    {
+        Script s;
+        const auto refused = [&](const QString &expression) {
+            const QString r = eval(s, expression).toString();
+            return r.startsWith("error: ") && r.contains("trop grand");
+        };
+        QVERIFY(refused("'x'.repeat(1 << 24)"));
+        QVERIFY(refused("'ab'.repeat(1 << 22)"));
+        QVERIFY(refused("''.padStart(1 << 24)"));
+        QVERIFY(refused("''.padEnd(1 << 24, 'z')"));
+        QVERIFY(refused("new ArrayBuffer(1 << 25)"));
+        QVERIFY(refused("new Uint8Array(1 << 25)"));
+        QVERIFY(refused("new Float64Array(1 << 22)"));
+        QVERIFY(refused("new Float64Array({length: (1 << 21) + 1})"));
+        QVERIFY(refused("Uint8Array.from({length: 1 << 25})"));
+
+        QCOMPARE(eval(s, "'ab'.repeat(3) + 'x'.padStart(3, '-') + 'y'.padEnd(2, '+')").toString(),
+                 QString("ababab--xy+"));
+        QCOMPARE(eval(s, "'x'.repeat(1 << 20).length").toInt(), 1 << 20);
+        QCOMPARE(eval(s, "new Int32Array([1, 2, 3])[2]").toInt(), 3);
+        QCOMPARE(eval(s, "new Uint8Array(new ArrayBuffer(8), 2, 4).length").toInt(), 4);
+        QCOMPARE(eval(s, "new Uint8Array(new Uint8Array([5, 6]))[1]").toInt(), 6);
+        QCOMPARE(eval(s, "new Uint8Array(new Set([7, 8, 9])).length").toInt(), 3);
+        QCOMPARE(eval(s, "Array.from(Uint8Array.from([1, 2]).map(function (x) { return x * 3; })).join()").toString(),
+                 QString("3,6"));
+        QCOMPARE(eval(s, "[new Uint8Array(1) instanceof Uint8Array, new Uint8Array(1).constructor === Uint8Array,"
+                         " new Uint8Array(4).subarray(1) instanceof Uint8Array, ArrayBuffer.isView(new Int8Array(1)),"
+                         " new ArrayBuffer(4) instanceof ArrayBuffer, new Uint8Array(2).buffer.constructor === ArrayBuffer,"
+                         " Uint8Array.BYTES_PER_ELEMENT === 1, Float64Array.BYTES_PER_ELEMENT === 8].join()")
+                     .toString(),
+                 QString("true,true,true,true,true,true,true,true"));
+        QCOMPARE(eval(s, "Array.from(new Uint8Array(3).fill(4)).join()").toString(), QString("4,4,4"));
+        // Un objet qui se fait passer pour un tampon est traité comme un tableau (sa longueur, pas son byteLength)
+        QCOMPARE(eval(s, "new Uint8Array({byteLength: 1 << 30, length: 2}).length").toInt(), 2);
+    }
+
     // Rien du jeu ne s'exécute hors budget : un source qui referme son enveloppe, un accesseur ou un Proxy dans
     // « app », des setters posés sur les prototypes (le contexte et les arguments n'y passent pas)
     void nothingRunsOutsideTheBudget()

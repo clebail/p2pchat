@@ -39,7 +39,12 @@ private:
 //   - déterministe : ni heure (Date), ni hasard (Math.random), ni fonctions de Math dont le résultat peut varier
 //     d'une plateforme à l'autre (sin, exp…), ni fonctions qui dépendent de la langue (localeCompare…) ; un tri
 //     stable, identique en Qt 5 et Qt 6 ;
-//   - borné : chaque appel est interrompu au-delà de son budget de temps ; résultat de MaxResultBytes au plus.
+//   - borné : chaque appel est interrompu au-delà de son budget de temps ; résultat de MaxResultBytes au plus ;
+//     interrompu aussi, et le jeu arrêté pour de bon, si la mémoire de l'application grandit de plus de
+//     MaxMemoryBytes pendant ses appels (croissance gardée d'un appel à l'autre comprise) ; une seule allocation
+//     (repeat, padStart, padEnd, ArrayBuffer, tableaux typés) de MaxAllocationBytes au plus, sans quoi elle
+//     arriverait avant que le fil de garde ne la voie. D'autres allocations d'un coup restent possibles
+//     (join d'un tableau creux…) : seul un processus à part les bornerait toutes.
 //     Tout ce que l'application fait dans le moteur est surveillé, chargement compris : les fonctions de « app » sont
 //     relues une fois dans un objet figé, et le contexte comme les arguments ne passent jamais par un setter que le
 //     jeu aurait posé sur un prototype.
@@ -53,6 +58,8 @@ class Script
 public:
     static constexpr int DefaultBudgetMs = 1000;
     static constexpr int MaxResultBytes = 1 << 20;
+    static constexpr qint64 MaxMemoryBytes = 256LL << 20;
+    static constexpr int MaxAllocationBytes = 16 << 20;
     static constexpr int MaxWordLength = 64; // ctx.isWord : au-delà, faux sans demander au correcteur
 
     Script();
@@ -80,6 +87,8 @@ private:
     QJSValue m_game, m_ctx;
     QString m_error;
     Stop *m_stop = nullptr;
+    qint64 m_retained = 0;         // croissance de la mémoire de l'application pendant nos appels, gardée depuis
+    bool m_memoryExceeded = false; // limite dépassée : plus aucun appel
 };
 
 } // namespace Apps

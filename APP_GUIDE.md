@@ -66,7 +66,9 @@ Also keep in mind:
   independent of their order. Never trust a record: check its kind, its round, its author and its content.
 - **Numbers**: parse what a record says strictly (`/^[0-9]{1,9}$/`, then `Number`); `parseInt("12abc")` is 12.
 - **Bounded**: each call is stopped after 1 second (`rebuild`: 10 seconds, `day`: 20 seconds), and its result must
-  stay under 1 MB. Loading too: the top level of `app.js` gets 1 second. The members of `app` are read once, after
+  stay under 1 MB. Loading too: the top level of `app.js` gets 1 second. Memory: an app whose calls make the
+  application grow by more than 256 MB (counting what it keeps between calls) is stopped for good, and `repeat`,
+  `padStart`, `padEnd`, `ArrayBuffer` and typed arrays refuse more than 16 MB at once. The members of `app` are read once, after
   loading: a getter or a `Proxy` there runs then, not at each call. An app that fails shows its error in its window: under the page for what runs outside it (`rebuild`,
   `announce`, `menu`, `action`, until the same function succeeds again), instead of the game for a `daily` app whose
   `day` fails. It never blocks the conversation.
