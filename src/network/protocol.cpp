@@ -10,6 +10,8 @@
 #include <QJsonValue>
 #include <QRegularExpression>
 
+#include <cmath>
+
 namespace {
 constexpr auto B64Options = QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals;
 const QByteArray MessageContext("p2pchat-msg-v1");
@@ -161,7 +163,9 @@ bool Protocol::Message::verify(const QJsonObject &m, const QByteArray &authorKey
 bool Protocol::Message::wellFormed(const QJsonObject &m, qint64 nowMs)
 {
     const QString i = id(m);
-    return !i.isEmpty() && i.size() <= MaxIdLength && timestamp(m) <= nowMs + MaxClockSkewMs
+    const QJsonValue ts = m.value("ts");
+    return !i.isEmpty() && i.size() <= MaxIdLength && ts.isDouble() && validTimestamp(ts.toDouble())
+           && timestamp(m) <= nowMs + MaxClockSkewMs
            && QJsonDocument(m).toJson(QJsonDocument::Compact).size() <= MaxRecordBytes;
 }
 
@@ -191,9 +195,16 @@ QString Protocol::Message::id(const QJsonObject &m)
     return m.value("id").toString();
 }
 
+bool Protocol::Message::validTimestamp(double ms)
+{
+    return std::isfinite(ms) && ms >= 0 && ms <= double(MaxTimestampMs);
+}
+
 qint64 Protocol::Message::timestamp(const QJsonObject &m)
 {
-    return qint64(m.value("ts").toDouble());
+    // Hors plage, la conversion en entier serait un comportement indéfini : 0 (date absente ou douteuse)
+    const double ms = m.value("ts").toDouble();
+    return validTimestamp(ms) ? qint64(ms) : 0;
 }
 
 QString Protocol::Message::verifiedReplyTo(const QJsonObject &m, const QByteArray &authorKey)

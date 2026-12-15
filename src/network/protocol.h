@@ -67,9 +67,13 @@ namespace Message {
 constexpr int MaxIdLength = 64;
 constexpr int MaxRecordBytes = 240 * 1024;              // message, réaction ou modification (JSON compact)
 constexpr qint64 MaxClockSkewMs = 24LL * 3600 * 1000;   // date dans le futur tolérée (horloges décalées)
+constexpr qint64 MaxTimestampMs = (1LL << 53) - 1;       // plus grand entier exact en double (JSON)
+// Date utilisable : nombre fini, positif, entier représentable sans perte
+bool validTimestamp(double ms);
 // Forme acceptable de tout enregistrement reçu (message, réaction, modification), avant toute vérification :
-// identifiant présent et court, date pas trop dans le futur, taille bornée. Sans cela, un membre pourrait faire
-// déborder les trames de synchronisation (inventaire, lots) et couper durablement le groupe.
+// identifiant présent et court, date numérique valide (cf. validTimestamp) et pas trop dans le futur, taille
+// bornée. Sans cela, un membre pourrait faire déborder les trames de synchronisation (inventaire, lots) et couper
+// durablement le groupe.
 bool wellFormed(const QJsonObject &m, qint64 nowMs);
 // Lien à la conversation (version 18) : "sg", signature par l'auteur de (identifiant, identifiant du groupe), à
 // côté de "s" (que les versions précédentes vérifient sans la connaître). Sans lui, un membre de deux
@@ -100,7 +104,7 @@ QJsonObject create(const QByteArray &identitySeed, const QString &authorOnion, c
                    const QString &text, qint64 timestampMs, const Extras &extras = {});
 bool verify(const QJsonObject &m, const QByteArray &authorKey);
 QString id(const QJsonObject &m);
-qint64 timestamp(const QJsonObject &m);
+qint64 timestamp(const QJsonObject &m); // 0 si "ts" est absent, pas un nombre, ou hors plage
 // Message cité, seulement si sa signature "sr" est valide ; vide sinon (pas une réponse, ou citation douteuse)
 QString verifiedReplyTo(const QJsonObject &m, const QByteArray &authorKey);
 // Image jointe, seulement si sa signature "si" est valide ; vide sinon

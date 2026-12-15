@@ -2,7 +2,10 @@
 #include "protocol.h"
 
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QtTest>
+
+#include <limits>
 
 using namespace Protocol;
 
@@ -106,6 +109,51 @@ private slots:
 
         // Les identifiants sont aléatoires
         QVERIFY(Message::id(Message::create(seed, onion, "Bob", "Bonjour", 1)) != Message::id(m));
+    }
+
+    void timestampIsValidated_data()
+    {
+        QTest::addColumn<QJsonValue>("ts");
+        QTest::addColumn<bool>("accepted");
+        QTest::addColumn<qint64>("read");
+        const qint64 now = 1700000000000;
+        QTest::newRow("normale") << QJsonValue(double(now)) << true << now;
+        QTest::newRow("zéro") << QJsonValue(0.0) << true << qint64(0);
+        QTest::newRow("un jour d'avance") << QJsonValue(double(now + Message::MaxClockSkewMs)) << true
+                                          << now + Message::MaxClockSkewMs;
+        QTest::newRow("trop d'avance") << QJsonValue(double(now + Message::MaxClockSkewMs + 1)) << false
+                                       << now + Message::MaxClockSkewMs + 1;
+        QTest::newRow("absente") << QJsonValue(QJsonValue::Undefined) << false << qint64(0);
+        QTest::newRow("null") << QJsonValue(QJsonValue::Null) << false << qint64(0);
+        QTest::newRow("chaîne") << QJsonValue(QString::number(now)) << false << qint64(0);
+        QTest::newRow("booléen") << QJsonValue(true) << false << qint64(0);
+        QTest::newRow("négative") << QJsonValue(-1.0) << false << qint64(0);
+        QTest::newRow("énorme") << QJsonValue(1e300) << false << qint64(0);
+        QTest::newRow("au-delà de 2^53") << QJsonValue(double(Message::MaxTimestampMs) * 2) << false << qint64(0);
+        QTest::newRow("infinie") << QJsonValue(std::numeric_limits<double>::infinity()) << false << qint64(0);
+    }
+
+    void timestampIsValidated()
+    {
+        QFETCH(QJsonValue, ts);
+        QFETCH(bool, accepted);
+        QFETCH(qint64, read);
+        QJsonObject m{{"id", "i"}, {"a", "a"}, {"n", "n"}, {"x", "x"}};
+        if (!ts.isUndefined())
+            m.insert("ts", ts);
+        QCOMPARE(Message::wellFormed(m, 1700000000000), accepted);
+        QCOMPARE(Message::timestamp(m), read); // jamais de conversion hors plage (UBSan la signalerait)
+    }
+
+    void timestampSurvivesJson()
+    {
+        // Ce qu'un correspondant peut réellement envoyer : du texte JSON, parfois hors plage
+        for (const QByteArray &text : {QByteArray(R"({"id":"i","ts":1e400})"), QByteArray(R"({"id":"i","ts":-1e400})"),
+                                       QByteArray(R"({"id":"i","ts":"1700000000000"})")}) {
+            const QJsonObject m = QJsonDocument::fromJson(text).object();
+            QVERIFY(!Message::wellFormed(m, 1700000000000));
+            QCOMPARE(Message::timestamp(m), qint64(0));
+        }
     }
 
     void tamperingIsDetected_data()
