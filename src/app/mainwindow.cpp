@@ -944,8 +944,9 @@ void MainWindow::onMessagesArrived(Conversation *c, const QStringList &ids, cons
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (!c->notificationsAllowed(forMe, m_settings.value("notify/pausedUntil").toLongLong(), now))
         return;
-    // Plusieurs conversations : on précise laquelle
-    m_notifier->notify(m_convs.size() > 1 ? tr("%1 · %2").arg(title, c->displayName()) : title, text);
+    // Plusieurs conversations : on précise laquelle ; texte masqué au besoin (écran vu par d'autres)
+    m_notifier->notify(m_convs.size() > 1 ? tr("%1 · %2").arg(title, c->displayName()) : title,
+                       m_selfStore && m_selfStore->hideNotificationText() ? tr("Nouveau message") : text);
     if (isVisible())
         QApplication::alert(this);
 }
@@ -974,6 +975,18 @@ void MainWindow::buildNotificationMenu(QMenu *menu)
         a->setChecked(mode == m.first);
         group->addAction(a);
     }
+    menu->addSeparator();
+    // Commun à toutes les conversations et à nos postes
+    QAction *hide = menu->addAction(tr("Masquer le texte des messages"), this, [this](bool on) {
+        if (!m_selfStore)
+            return;
+        m_selfStore->setHideNotificationText(on);
+        if (m_syncPublish && hasOtherDevices())
+            m_syncPublish->start();
+    });
+    hide->setCheckable(true);
+    hide->setChecked(m_selfStore && m_selfStore->hideNotificationText());
+    hide->setToolTip(tr("Les notifications indiquent seulement qui a écrit, pas ce qui est écrit."));
     menu->addSeparator();
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const qint64 paused = m_settings.value("notify/pausedUntil").toLongLong();

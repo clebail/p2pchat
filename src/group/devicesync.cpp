@@ -111,6 +111,8 @@ QJsonObject Engine::stateFor(const QString &onion)
             {"nt", double(m_identity.nicknameTime())},
             {"a", Protocol::toB64(avatar)},
             {"at", double(m_identity.ownAvatarTime())},
+            {"hn", m_identity.hideNotificationText()},
+            {"hnt", double(m_identity.hideNotificationTextTime())},
             {"w", words},
             {"c", convs}};
 }
@@ -137,6 +139,13 @@ void Engine::apply(const QString &from, const QJsonObject &state)
     if (validAvatar && avatarTime > m_identity.ownAvatarTime()) {
         avatarChanged = avatar != m_identity.ownAvatar();
         m_identity.setOwnAvatar(avatar, avatarTime);
+        changed = true;
+    }
+    // Texte des messages masqué dans les notifications : le choix le plus récent l'emporte
+    const QJsonValue hide = state.value("hn");
+    const qint64 hideTime = qint64(state.value("hnt").toDouble());
+    if (hide.isBool() && hideTime > m_identity.hideNotificationTextTime()) {
+        m_identity.setHideNotificationText(hide.toBool(), hideTime);
         changed = true;
     }
     const QStringList known = m_hooks.words();

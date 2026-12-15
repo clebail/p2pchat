@@ -579,6 +579,22 @@ qint64 GroupStore::ownAvatarTime() const
     return m_settings.value("avatar/ts").toLongLong();
 }
 
+bool GroupStore::hideNotificationText() const
+{
+    return m_settings.value("notify/hideText").toBool();
+}
+
+qint64 GroupStore::hideNotificationTextTime() const
+{
+    return m_settings.value("notify/hideTextTime").toLongLong();
+}
+
+void GroupStore::setHideNotificationText(bool hide, qint64 timestampMs)
+{
+    m_settings.setValue("notify/hideText", hide);
+    m_settings.setValue("notify/hideTextTime", timestampMs > 0 ? timestampMs : QDateTime::currentMSecsSinceEpoch());
+}
+
 void GroupStore::setOwnAvatar(const QByteArray &jpeg, qint64 timestampMs)
 {
     if (jpeg.isEmpty())

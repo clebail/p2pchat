@@ -16,6 +16,7 @@ class GroupStore;
 // sans message affiché. Chaque fois qu'un de nos postes s'y connecte, et à chaque changement, on lui envoie notre
 // état (le plus récent l'emporte, élément par élément) :
 //   {"t":"self-state", "n"/"nt" (pseudo et date), "a"/"at" (avatar et date), "w" (dictionnaire personnel : réuni),
+//    "hn"/"hnt" (notifications sans le texte des messages, et date du choix ; ignoré avant),
 //    "c":[{"g" (identifiant du groupe), "in" (membre ou parti), "ts", "n" (nom donné ici), "c" (code pour nous
 //    rejoindre, préparé pour ce poste : historique partagé), "r" (identifiants des messages lus récemment, cf.
 //    GroupStore::readMessages ; ajouté en version 17, ignoré avant), "nm"/"nmt" (mode de notification de la

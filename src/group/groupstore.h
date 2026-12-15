@@ -151,6 +151,11 @@ public:
     QByteArray ownAvatar() const;
     qint64 ownAvatarTime() const;
     void setOwnAvatar(const QByteArray &jpeg, qint64 timestampMs);
+    // Notifications sans le texte des messages (l'auteur reste affiché), communes à toutes les conversations et
+    // synchronisées entre nos postes : date du choix (0 : jamais choisi), le plus récent l'emporte
+    bool hideNotificationText() const;
+    qint64 hideNotificationTextTime() const;
+    void setHideNotificationText(bool hide, qint64 timestampMs = 0); // 0 : maintenant
     QJsonObject avatarRecord(const QString &onion) const;
     void setAvatarRecord(const QString &onion, const QJsonObject &record);
 

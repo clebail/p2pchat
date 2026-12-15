@@ -2040,6 +2040,20 @@ private slots:
         QTest::qWait(200);
         QCOMPARE(e.store->nickname(), QString("Nouveau pseudo"));
 
+        // Texte masqué dans les notifications : le choix le plus récent l'emporte, dans les deux sens
+        QVERIFY(!a.store->hideNotificationText());
+        e.store->setHideNotificationText(true, later);
+        ee.publish();
+        QTRY_VERIFY(a.store->hideNotificationText());
+        QCOMPARE(a.store->hideNotificationTextTime(), later);
+        a.store->setHideNotificationText(false, later - 5000); // plus ancien : sans effet chez e
+        ea.publish();
+        QTest::qWait(200);
+        QVERIFY(e.store->hideNotificationText());
+        a.store->setHideNotificationText(false, later + 1000);
+        ea.publish();
+        QTRY_VERIFY(!e.store->hideNotificationText());
+
         // Quittée sur e : quittée sur a ; rejointe de nouveau sur a : rejointe sur e
         QTest::qWait(5); // la décision suivante est strictement plus récente
         he.groups.removeAll(g1);
@@ -2058,9 +2072,12 @@ private slots:
         b.node->sendTo(a.onion, {{"t", "self-state"},
                                  {"n", "Intrus"},
                                  {"nt", double(later + 100000)},
+                                 {"hn", true},
+                                 {"hnt", double(later + 100000)},
                                  {"c", QJsonArray{QJsonObject{{"g", g2}, {"in", false}, {"ts", double(later + 100000)}}}}});
         QTest::qWait(300);
         QCOMPARE(a.store->nickname(), QString("Nouveau pseudo"));
+        QVERIFY(!a.store->hideNotificationText());
         QVERIFY(!ha.left.contains(g2));
     }
 

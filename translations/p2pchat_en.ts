@@ -2098,6 +2098,18 @@ Only accept it if you just clicked “Pair” in your browser.</translation>
         <source>Les extensions associées devront l&apos;être de nouveau.</source>
         <translation>Paired extensions will have to be paired again.</translation>
     </message>
+    <message>
+        <source>Nouveau message</source>
+        <translation>New message</translation>
+    </message>
+    <message>
+        <source>Masquer le texte des messages</source>
+        <translation>Hide message text</translation>
+    </message>
+    <message>
+        <source>Les notifications indiquent seulement qui a écrit, pas ce qui est écrit.</source>
+        <translation>Notifications only show who wrote, not what was written.</translation>
+    </message>
 </context>
 <context>
     <name>Notifier</name>

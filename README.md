@@ -305,7 +305,8 @@ when it's your move or a challenge is waiting for your answer).
 
 - **Notifications** (⋮ → *Notifications*, per conversation): all messages, mentions and replies only, or none;
   “do not disturb” (for all conversations) for 1 hour or until 8 a.m. tomorrow. The unread count stays up to
-  date.
+  date. *Hide message text* (for all conversations, and followed by your other devices) keeps the author in
+  notifications but replaces the text with “New message”.
 - **Native notifications** with the application icon when a message arrives and the window is not in front.
   Clicking the notification reopens the window. On Android, see [Android](#android) for messages received while the
   application is in the background.
@@ -532,7 +533,7 @@ conversation and in the members' status).
 > - the invitation code lets people into the group: send it over a trusted channel;
 > - an excluded member keeps the history already received; members on a version before 11 do not follow a secret
 >   renewal and must be invited again;
-> - notifications show the text of messages;
+> - notifications show the text of messages, unless *Hide message text* is checked (⋮ → *Notifications*);
 > - the encryption key lives in the system keychain: if it is deleted from there, or the configuration is copied
 >   to another computer, the identity and the conversations of that configuration cannot be read any more. A
 >   program running under your account can also ask the keychain for it;
