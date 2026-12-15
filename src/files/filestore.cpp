@@ -144,7 +144,7 @@ std::optional<FileInfo> FileInfo::fromJson(const QJsonObject &o)
     if (z < 1 || z > double(MaxFileBytes) || z != double(qint64(z)))
         return std::nullopt;
     f.size = qint64(z);
-    static const QRegularExpression mimeRe(QStringLiteral("^[a-zA-Z0-9.+-]{1,60}/[a-zA-Z0-9.+-]{1,60}$"));
+    static const QRegularExpression mimeRe(QStringLiteral("^[a-zA-Z0-9.+-]{1,60}/[a-zA-Z0-9.+-]{1,60}\\z"));
     f.mime = o.value("m").toString();
     if (!mimeRe.match(f.mime).hasMatch())
         f.mime = QStringLiteral("application/octet-stream");
@@ -176,7 +176,7 @@ bool isLegacyName(const QString &name)
 
 bool isSealedName(const QString &name)
 {
-    static const QRegularExpression re(QStringLiteral("^[0-9a-f]{32}$"));
+    static const QRegularExpression re(QStringLiteral("^[0-9a-f]{32}\\z"));
     return re.match(name).hasMatch();
 }
 

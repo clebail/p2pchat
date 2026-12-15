@@ -29,6 +29,8 @@ private slots:
         QTest::newRow("sans suffixe") << QString(56, 'a') << false;
         QTest::newRow("suffixe en trop") << QString(56, 'a') + ".onion.com" << false;
         QTest::newRow("vide") << QString() << false;
+        // « $ » accepte un retour à la ligne final : les validations s'ancrent à la fin du texte (« \z »)
+        QTest::newRow("retour à la ligne final") << QString(56, 'a') + ".onion\n" << false;
     }
 
     void onionValidation()
@@ -36,6 +38,15 @@ private slots:
         QFETCH(QString, onion);
         QFETCH(bool, valid);
         QCOMPARE(isValidOnion(onion), valid);
+    }
+
+    void hexDigestValidation()
+    {
+        const QString digest(64, 'a');
+        QVERIFY(Protocol::isHexDigest(digest));
+        QVERIFY(!Protocol::isHexDigest(digest + "\n"));
+        QVERIFY(!Protocol::isHexDigest(digest.left(63)));
+        QVERIFY(!Protocol::isHexDigest(QString(64, 'A')));
     }
 
     void missingFeatures()

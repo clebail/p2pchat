@@ -23,7 +23,7 @@ const QString Request = QStringLiteral("request"), Offer = QStringLiteral("offer
 
 bool isFileId(const QString &text)
 {
-    static const QRegularExpression form(QStringLiteral("^[0-9a-f]{64}$"));
+    static const QRegularExpression form(QStringLiteral("^[0-9a-f]{64}\\z"));
     return form.match(text).hasMatch();
 }
 

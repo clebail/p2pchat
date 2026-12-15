@@ -274,7 +274,7 @@ void TorService::onControlReply(const QList<QByteArray> &lines)
         else if (l.startsWith("250-PrivateKey="))
             created = l.mid(15).trimmed();
     }
-    static const QRegularExpression v3(QStringLiteral("^[a-z2-7]{56}$"));
+    static const QRegularExpression v3(QStringLiteral("^[a-z2-7]{56}\\z"));
     if (!v3.match(serviceId).hasMatch()) {
         fail(tr("adresse onion introuvable"));
         return;

@@ -14,7 +14,7 @@ namespace {
 
 bool isValidId(const QString &id)
 {
-    static const QRegularExpression re(QStringLiteral("^[0-9a-f]{16}$"));
+    static const QRegularExpression re(QStringLiteral("^[0-9a-f]{16}\\z"));
     return re.match(id).hasMatch();
 }
 

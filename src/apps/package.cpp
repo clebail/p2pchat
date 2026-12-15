@@ -31,7 +31,7 @@ bool readFile(const QString &path, QByteArray *out)
 // Chemins permis dans un paquet : manifest.json, app.js, assets/<nom> (sans sous-dossier)
 bool allowedPath(const QString &path)
 {
-    static const QRegularExpression asset(QStringLiteral("^assets/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"));
+    static const QRegularExpression asset(QStringLiteral("^assets/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\z"));
     return path == QLatin1String("manifest.json") || path == QLatin1String("app.js") || asset.match(path).hasMatch();
 }
 
@@ -75,7 +75,7 @@ std::optional<Package> Package::fromFiles(const QMap<QString, QByteArray> &files
     p.description = displayText(localized(m.value(QStringLiteral("description")), ui), 300);
     p.version = m.value(QStringLiteral("version")).toInt();
     p.api = m.value(QStringLiteral("api")).toInt();
-    static const QRegularExpression language(QStringLiteral("^[a-z]{2,3}$"));
+    static const QRegularExpression language(QStringLiteral("^[a-z]{2,3}\\z"));
     const QString dictionary = m.value(QStringLiteral("dictionary")).toString();
     if (language.match(dictionary).hasMatch())
         p.dictionary = dictionary;
@@ -99,7 +99,7 @@ QString Package::localized(const QJsonValue &value, const QString &language)
 {
     if (!value.isObject())
         return value.toString();
-    static const QRegularExpression code(QStringLiteral("^[a-z]{2,3}$"));
+    static const QRegularExpression code(QStringLiteral("^[a-z]{2,3}\\z"));
     const QJsonObject texts = value.toObject();
     auto usable = [&texts](const QString &key) {
         return code.match(key).hasMatch() && !texts.value(key).toString().trimmed().isEmpty();
@@ -116,7 +116,7 @@ QString Package::localized(const QJsonValue &value, const QString &language)
 
 bool Package::isId(const QString &id)
 {
-    static const QRegularExpression form(QStringLiteral("^[a-z0-9-]{1,32}$"));
+    static const QRegularExpression form(QStringLiteral("^[a-z0-9-]{1,32}\\z"));
     return form.match(id).hasMatch();
 }
 

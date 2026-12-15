@@ -121,6 +121,8 @@ They cover:
 - the single instance, the message list model, what a conversation shows (`tst_conversation`: name, preview,
   notifications, status line; off-screen rendering) and the main window (`tst_mainwindow`: unavailable actions
   greyed out, submenus, search, column collapsed when the window is narrow);
+- the games' building blocks (`tst_apps`: signed game records, package ids and version tags, what `check` may return,
+  the daily ranking and streak);
 - the games: the JavaScript engine and the built-in packages (`tst_script`: sandbox, stable sort, watchdog; Haze and
   Lettro pinned to what their former C++ rules gave: word list, words and grids of hundreds of days, verdicts on
   hundreds of published results; the go pinned likewise on 300 logs written by its former C++ generator

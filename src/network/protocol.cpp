@@ -57,7 +57,7 @@ QString Protocol::cleanNick(const QString &nick)
 
 bool Protocol::isValidOnion(const QString &s)
 {
-    static const QRegularExpression re(QStringLiteral("^[a-z2-7]{56}\\.onion$"));
+    static const QRegularExpression re(QStringLiteral("^[a-z2-7]{56}\\.onion\\z"));
     return re.match(s).hasMatch();
 }
 
@@ -68,7 +68,7 @@ qint64 Protocol::jsonInteger(const QJsonValue &v)
 
 bool Protocol::isHexDigest(const QString &s)
 {
-    static const QRegularExpression re(QStringLiteral("^[0-9a-f]{64}$"));
+    static const QRegularExpression re(QStringLiteral("^[0-9a-f]{64}\\z"));
     return re.match(s).hasMatch();
 }
 
