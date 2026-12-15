@@ -57,8 +57,8 @@ public:
 
 namespace {
 
-// Mémoire du processus, en octets (-1 : inconnue) : pages résidentes (Linux, Android, macOS), mémoire privée
-// réservée (Windows). Toute l'application, pas un moteur seul : Qt ne dit pas ce que consomme un QJSEngine.
+// Mémoire du processus, en octets (-1 : inconnue) : pages résidentes (Linux, Android), empreinte physique (macOS),
+// mémoire privée réservée (Windows). Toute l'application, pas un moteur seul : Qt ne dit pas ce que consomme un QJSEngine.
 qint64 processMemory()
 {
 #if defined(Q_OS_WIN)
@@ -67,11 +67,13 @@ qint64 processMemory()
         return -1;
     return qint64(pmc.PrivateUsage);
 #elif defined(Q_OS_MACOS) || defined(Q_OS_IOS)
-    mach_task_basic_info info{};
-    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
-    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
+    // Empreinte physique (celle du Moniteur d'activité) : compte aussi la mémoire compressée, que la taille
+    // résidente ignore (des tampons remplis d'une même valeur n'y paraissaient presque pas)
+    task_vm_info_data_t info{};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
         return -1;
-    return qint64(info.resident_size);
+    return qint64(info.phys_footprint);
 #else
     FILE *f = std::fopen("/proc/self/statm", "r");
     if (!f)

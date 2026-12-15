@@ -324,8 +324,12 @@ private slots:
     void retainedMemoryAccumulates()
     {
         Script s;
-        QVERIFY(s.load("var kept = []; const app = { keep() {"
-                       " for (var i = 0; i < 16; ++i) kept.push(new Uint8Array(1 << 20).fill(1)); return kept.length; } };"));
+        // Données incompressibles (macOS compresse la mémoire : des tampons remplis d'une même valeur n'y pèsent rien)
+        // (un bloc de 1 Mo pseudo-aléatoire au chargement, puis des copies natives : la compression est page par page)
+        QVERIFY(s.load("var kept = [], x = 2463534242, block = new Int32Array(1 << 18);"
+                       " for (var i = 0; i < block.length; ++i) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; block[i] = x; }"
+                       " const app = { keep() { for (var i = 0; i < 16; ++i) kept.push(new Int32Array(block));"
+                       " return kept.length; } };"));
         int calls = 0;
         while (s.call("keep") && calls < 100)
             ++calls;
