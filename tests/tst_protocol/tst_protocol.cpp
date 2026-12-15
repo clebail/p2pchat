@@ -40,6 +40,26 @@ private slots:
         QCOMPARE(isValidOnion(onion), valid);
     }
 
+    // Code collé (invitation, liaison) : retrouvé dans le texte autour, malgré les coupures des messageries
+    void pastedCodesAreDecoded()
+    {
+        const QJsonObject o{{"v", 3}, {"k", "secret"}, {"o", QString(56, 'a') + ".onion"}};
+        const QString code = Protocol::encodeCode("ESSAI-", o);
+        QVERIFY(code.startsWith("ESSAI-"));
+        QVERIFY(!code.contains('='));
+        QCOMPARE(Protocol::decodeCode("ESSAI-", code), o);
+        QString cut = code;
+        for (int i = 20; i < cut.size(); i += 21)
+            cut.insert(i, i % 2 ? "\r\n" : " ");
+        QCOMPARE(Protocol::decodeCode("ESSAI-", "Voici le code : " + cut + ". À bientôt !"), o);
+        QCOMPARE(Protocol::decodeCode("ESSAI-", "(" + code + ")"), o);
+        QVERIFY(Protocol::decodeCode("AUTRE-", code).isEmpty());
+        QVERIFY(Protocol::decodeCode("ESSAI-", "ESSAI-").isEmpty());
+        QVERIFY(Protocol::decodeCode("ESSAI-", "ESSAI-!!!").isEmpty());
+        QVERIFY(Protocol::decodeCode("ESSAI-", "ESSAI-" + code.mid(6, 10)).isEmpty()); // tronqué
+        QVERIFY(Protocol::decodeCode("ESSAI-", QString()).isEmpty());
+    }
+
     void hexDigestValidation()
     {
         const QString digest(64, 'a');

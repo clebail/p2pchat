@@ -1,6 +1,7 @@
 #include "devicesync.h"
 
 #include "avatar.h"
+#include "governance.h"
 #include "groupnode.h"
 #include "groupnode_p.h"
 #include "groupstore.h"
@@ -158,7 +159,8 @@ void Engine::apply(const QString &from, const QJsonObject &state)
     QStringList newWords;
     for (const QJsonValue &v : state.value("w").toArray()) {
         const QString w = v.toString();
-        if (!w.isEmpty() && w.size() <= 100 && !known.contains(w) && !newWords.contains(w) && newWords.size() < 5000)
+        if (!w.isEmpty() && w.size() <= DeviceLink::MaxWordLength && !known.contains(w) && !newWords.contains(w)
+            && newWords.size() < DeviceLink::MaxWords)
             newWords << w;
     }
     if (nickChanged || avatarChanged || !newWords.isEmpty()) {
@@ -226,12 +228,11 @@ void Engine::apply(const QString &from, const QJsonObject &state)
             // Le poste qui nous l'annonce ne peut nous y faire entrer que s'il en est membre : sinon, on attend
             const auto inv = Invitation::fromCode(c.value("c").toString());
             if (!inv || inv->onion != from || inv->groupId != g
-                || !m_hooks.joinConversation(*inv, c.value("n").toString().trimmed().left(100)))
+                || !m_hooks.joinConversation(*inv, c.value("n").toString().trimmed().left(Governance::MaxNameLength)))
                 continue;
             emit conversationJoined(g);
         } else if (!in && member) {
             m_hooks.leaveConversation(g);
-            emit conversationLeft(g);
         }
         records.insert(g, QJsonObject{{"in", in}, {"ts", double(ts)}});
         changed = true;

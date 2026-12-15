@@ -55,6 +55,37 @@ QString Protocol::cleanNick(const QString &nick)
     return out.left(MaxNickLength);
 }
 
+namespace {
+constexpr auto CodeB64 = QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals;
+}
+
+QString Protocol::encodeCode(const QString &prefix, const QJsonObject &o)
+{
+    return prefix + QString::fromLatin1(QJsonDocument(o).toJson(QJsonDocument::Compact).toBase64(CodeB64));
+}
+
+QJsonObject Protocol::decodeCode(const QString &prefix, const QString &text)
+{
+    QString c = text;
+    c.remove(QRegularExpression(QStringLiteral("\\s")));
+    const int start = c.indexOf(prefix);
+    if (start < 0)
+        return {};
+    c = c.mid(start + prefix.size());
+    // Jusqu'au premier caractère qui n'est pas du base64url (ponctuation qui suit le code)
+    int end = 0;
+    while (end < c.size()) {
+        const QChar ch = c.at(end);
+        if (!((ch >= QLatin1Char('A') && ch <= QLatin1Char('Z')) || (ch >= QLatin1Char('a') && ch <= QLatin1Char('z'))
+              || (ch >= QLatin1Char('0') && ch <= QLatin1Char('9')) || ch == QLatin1Char('_') || ch == QLatin1Char('-')))
+            break;
+        ++end;
+    }
+    const auto decoded =
+        QByteArray::fromBase64Encoding(c.left(end).toLatin1(), CodeB64 | QByteArray::AbortOnBase64DecodingErrors);
+    return decoded ? QJsonDocument::fromJson(*decoded).object() : QJsonObject();
+}
+
 bool Protocol::isValidOnion(const QString &s)
 {
     static const QRegularExpression re(QStringLiteral("^[a-z2-7]{56}\\.onion\\z"));

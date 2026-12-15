@@ -20,7 +20,7 @@ function opponent(s) {
     return s === Black ? White : s === White ? Black : Empty;
 }
 
-// Comme Apps::parseNumber / parseInt : un « - » facultatif puis des chiffres ASCII, rien d'autre
+// Un « - » facultatif puis des chiffres ASCII, rien d'autre (jamais parseInt, qui lit « 12abc »)
 function parseInt32(text) {
     if (!/^-?\d{1,18}$/.test(text))
         return null;

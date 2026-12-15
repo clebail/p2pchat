@@ -1,6 +1,7 @@
 #include "groupstore.h"
 
 #include "crypto.h"
+#include "governance.h"
 #include "person.h"
 #include "protocol.h"
 #include "vault.h"
@@ -794,7 +795,7 @@ void GroupStore::setName(const QString &name)
     if (name.trimmed().isEmpty())
         m_settings.remove(key("name"));
     else
-        writePrivate(m_settings, key("name"), name.trimmed().left(60).toUtf8());
+        writePrivate(m_settings, key("name"), name.trimmed().left(Governance::MaxNameLength).toUtf8());
 }
 
 QString GroupStore::notifyMode() const

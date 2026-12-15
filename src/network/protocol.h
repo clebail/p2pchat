@@ -12,6 +12,8 @@
 namespace Protocol {
 
 constexpr int MaxNickLength = 40;
+// Texte d'un message (zone de saisie), d'une modification, d'un brouillon synchronisé
+constexpr int MaxTextLength = 4000;
 // Pseudo reçu ou saisi : sans caractères de contrôle (affiché aussi dans un terminal : séquences d'échappement),
 // au plus MaxNickLength caractères
 QString cleanNick(const QString &nick);
@@ -55,6 +57,10 @@ qint64 jsonInteger(const QJsonValue &v);
 QString toB64(const QByteArray &b);
 QByteArray fromB64(const QString &s);
 QByteArray fromB64(const QJsonValue &v);
+// Code à copier-coller (invitation, liaison de postes) : prefix puis l'objet en JSON, base64url sans « = »
+QString encodeCode(const QString &prefix, const QJsonObject &o);
+// L'objet d'un code collé : texte autour, espaces et retours à la ligne des messageries tolérés ; vide si illisible
+QJsonObject decodeCode(const QString &prefix, const QString &text);
 
 // Message de discussion signé par son auteur, tel qu'échangé et enregistré :
 //   {"t":"msg", "id", "a" (onion de l'auteur), "n" (pseudo), "x" (texte), "ts" (ms), "s" (signature)}

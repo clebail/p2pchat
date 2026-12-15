@@ -427,7 +427,7 @@ QWidget *MainWindow::buildComposerBar(QWidget *parent)
     row->setSpacing(8);
     m_input = new Composer(composerBar);
     m_input->setObjectName("composer");
-    m_input->setMaxLength(4000);
+    m_input->setMaxLength(Protocol::MaxTextLength);
     m_input->setMinimumHeight(48);
     m_input->setPlaceholderText(tr("Message"));
     m_input->setToolTip(tr("Entrée : envoyer · Maj+Entrée : aller à la ligne · `code`, ```bloc```"));

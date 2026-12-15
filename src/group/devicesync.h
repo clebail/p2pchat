@@ -1,5 +1,7 @@
 #pragma once
+#include "devicelink.h"
 #include "invitation.h"
+#include "protocol.h"
 
 #include <QJsonObject>
 #include <QObject>
@@ -27,8 +29,8 @@ class GroupStore;
 // conversations avec gouvernance (identifiant de groupe) sont synchronisées.
 namespace DeviceSync {
 
-constexpr int MaxConversations = 256;
-constexpr int MaxDraftLength = 4000; // comme la zone de saisie
+constexpr int MaxConversations = DeviceLink::MaxConversations; // les mêmes que celles d'une liaison
+constexpr int MaxDraftLength = Protocol::MaxTextLength;
 
 // Ce que la synchronisation demande à l'application (la fenêtre, ou un test)
 class Hooks
@@ -72,7 +74,6 @@ public:
 
 signals:
     void conversationJoined(const QString &groupId); // rejointe à la demande d'un autre de nos postes
-    void conversationLeft(const QString &groupId);   // quittée sur un autre de nos postes
 
 private:
     bool refresh(); // conversations rejointes ici depuis la dernière fois : notées (true : il y en a)

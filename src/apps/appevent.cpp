@@ -3,7 +3,6 @@
 #include <QCryptographicHash>
 #include <QRandomGenerator>
 
-#include <limits>
 
 namespace Apps {
 
@@ -24,31 +23,6 @@ QString newRoundId(const QString &creatorOnion)
 bool createdBy(const QString &round, const QString &creatorOnion)
 {
     return round.size() == RoundIdLength && !creatorOnion.isEmpty() && roundId(creatorOnion, round.left(8)) == round;
-}
-
-qint64 parseNumber(QStringView text, bool *ok)
-{
-    *ok = false;
-    const bool negative = text.startsWith(QLatin1Char('-'));
-    const QStringView digits = negative ? text.mid(1) : text;
-    if (digits.isEmpty() || digits.size() > 18)
-        return 0;
-    qint64 value = 0;
-    for (const QChar c : digits) {
-        if (c < QLatin1Char('0') || c > QLatin1Char('9'))
-            return 0;
-        value = value * 10 + (c.unicode() - '0');
-    }
-    *ok = true;
-    return negative ? -value : value;
-}
-
-int parseInt(QStringView text, bool *ok)
-{
-    const qint64 value = parseNumber(text, ok);
-    if (*ok && (value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max()))
-        *ok = false;
-    return *ok ? int(value) : 0;
 }
 
 } // namespace Apps

@@ -1,4 +1,6 @@
 #pragma once
+#include "protocol.h"
+
 #include <QHash>
 #include <QJsonObject>
 #include <QString>
@@ -17,7 +19,7 @@
 namespace Edits {
 
 constexpr int Version = 13;
-constexpr int MaxTextLength = 4000;
+constexpr int MaxTextLength = Protocol::MaxTextLength;
 
 QJsonObject create(const QByteArray &identitySeed, const QString &authorOnion, const QString &target,
                    const QString &text, bool deleted, qint64 timestampMs);

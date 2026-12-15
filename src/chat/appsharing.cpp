@@ -21,12 +21,6 @@ namespace {
 
 const QString Request = QStringLiteral("request"), Offer = QStringLiteral("offer");
 
-bool isFileId(const QString &text)
-{
-    static const QRegularExpression form(QStringLiteral("^[0-9a-f]{64}\\z"));
-    return form.match(text).hasMatch();
-}
-
 QString keyOf(const QString &app, const QString &version)
 {
     return app + QLatin1Char(':') + version;
@@ -110,7 +104,7 @@ QStringList AppSharing::offers(const QString &app, const QString &version) const
         if (e.kind != Offer || e.round != app)
             continue;
         const QStringList parts = e.payload.split(QLatin1Char(';'));
-        if (parts.size() == 2 && parts[0] == version && isFileId(parts[1]) && !out.contains(parts[1]))
+        if (parts.size() == 2 && parts[0] == version && Protocol::isHexDigest(parts[1]) && !out.contains(parts[1]))
             out << parts[1];
     }
     return out;
@@ -273,7 +267,7 @@ bool AppSharing::request(const QString &app, const QString &version)
 
 bool AppSharing::offer(const QString &app, const QString &version, const QString &fileId)
 {
-    if (!Apps::Package::isVersionTag(version) || !isFileId(fileId))
+    if (!Apps::Package::isVersionTag(version) || !Protocol::isHexDigest(fileId))
         return false;
     m_scheduled.remove(keyOf(app, version));
     return m_table->publish(app, Offer, version + QLatin1Char(';') + fileId);

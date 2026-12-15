@@ -2,6 +2,7 @@
 
 #include "avatar.h"
 #include "crypto.h"
+#include "governance.h"
 #include "groupnode_p.h"
 #include "groupstore.h"
 #include "peerconnection.h"
@@ -9,15 +10,12 @@
 #include "protocol.h"
 
 #include <QJsonArray>
-#include <QJsonDocument>
-#include <QRegularExpression>
 #include <QTcpSocket>
 
 namespace DeviceLink {
 
 namespace {
 const QString Prefix = QStringLiteral("P2PLIEN-");
-constexpr auto B64 = QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals;
 } // namespace
 
 // ---------------------------------------------------------------- Code
@@ -25,7 +23,7 @@ constexpr auto B64 = QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEqu
 QString Code::toCode() const
 {
     const QJsonObject o{{"v", 1}, {"k", Protocol::toB64(secret)}, {"o", onion}, {"i", Protocol::toB64(identityKey)}};
-    return Prefix + QString::fromLatin1(QJsonDocument(o).toJson(QJsonDocument::Compact).toBase64(B64));
+    return Protocol::encodeCode(Prefix, o);
 }
 
 bool Code::looksLikeCode(const QString &text)
@@ -35,17 +33,7 @@ bool Code::looksLikeCode(const QString &text)
 
 std::optional<Code> Code::fromCode(const QString &code)
 {
-    QString c = code;
-    c.remove(QRegularExpression(QStringLiteral("\\s"))); // retours à la ligne des logiciels de messagerie
-    const int start = c.indexOf(Prefix);
-    if (start < 0)
-        return std::nullopt;
-    c = c.mid(start + Prefix.size());
-    c.remove(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-].*$")));
-    const auto decoded = QByteArray::fromBase64Encoding(c.toLatin1(), B64 | QByteArray::AbortOnBase64DecodingErrors);
-    if (!decoded)
-        return std::nullopt;
-    const QJsonObject o = QJsonDocument::fromJson(*decoded).object();
+    const QJsonObject o = Protocol::decodeCode(Prefix, code);
     if (o.value("v").toInt() != 1)
         return std::nullopt;
     Code out;
@@ -259,7 +247,7 @@ void Guest::onReceived(const QJsonObject &o)
             const auto inv = Invitation::fromCode(c.value("c").toString());
             if (!inv || inv->onion != m_code.onion || offer.conversations.size() >= MaxConversations)
                 continue;
-            offer.conversations.append({*inv, c.value("n").toString().trimmed().left(100)});
+            offer.conversations.append({*inv, c.value("n").toString().trimmed().left(Governance::MaxNameLength)});
         }
         if (const auto self = Invitation::fromCode(o.value("s").toString()); self && self->onion == m_code.onion)
             offer.self = *self;

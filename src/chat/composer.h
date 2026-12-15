@@ -1,4 +1,6 @@
 #pragma once
+#include "protocol.h"
+
 #include <QPlainTextEdit>
 
 #include <functional>
@@ -67,7 +69,7 @@ private:
     int heightForLines(int lines) const;
     int totalLines() const;
 
-    int m_maxLength = 4000;
+    int m_maxLength = Protocol::MaxTextLength;
     int m_minHeight = 0;
     QWidget *m_popup = nullptr;
     bool m_programmatic = false;
