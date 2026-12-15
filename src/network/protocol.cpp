@@ -61,6 +61,11 @@ bool Protocol::isValidOnion(const QString &s)
     return re.match(s).hasMatch();
 }
 
+qint64 Protocol::jsonInteger(const QJsonValue &v)
+{
+    return v.isDouble() && Message::validTimestamp(v.toDouble()) ? qint64(v.toDouble()) : 0;
+}
+
 bool Protocol::isHexDigest(const QString &s)
 {
     static const QRegularExpression re(QStringLiteral("^[0-9a-f]{64}$"));
@@ -113,7 +118,7 @@ QByteArray Protocol::Message::fileSigningBytes(const QJsonObject &m)
     for (const QJsonValue &v : f.value("c").toArray())
         chunks += v.toString().toLatin1() + ',';
     return Crypto::pack({FileContext, m.value("id").toString().toUtf8(), m.value("a").toString().toUtf8(),
-                         f.value("n").toString().toUtf8(), QByteArray::number(qint64(f.value("z").toDouble())),
+                         f.value("n").toString().toUtf8(), QByteArray::number(Protocol::jsonInteger(f.value("z"))),
                          f.value("m").toString().toUtf8(), f.value("h").toString().toLatin1(), chunks});
 }
 
@@ -121,7 +126,7 @@ QString Protocol::Message::filePlaceholder(const QJsonObject &fileInfo)
 {
     return QStringLiteral("📎 %1, %2")
                .arg(Files::sanitizeName(fileInfo.value("n").toString()),
-                    Files::formatSize(qint64(fileInfo.value("z").toDouble())))
+                    Files::formatSize(Protocol::jsonInteger(fileInfo.value("z"))))
            + FilePlaceholderSuffix;
 }
 
@@ -202,9 +207,7 @@ bool Protocol::Message::validTimestamp(double ms)
 
 qint64 Protocol::Message::timestamp(const QJsonObject &m)
 {
-    // Hors plage, la conversion en entier serait un comportement indéfini : 0 (date absente ou douteuse)
-    const double ms = m.value("ts").toDouble();
-    return validTimestamp(ms) ? qint64(ms) : 0;
+    return jsonInteger(m.value("ts")); // 0 : date absente ou douteuse
 }
 
 QString Protocol::Message::verifiedReplyTo(const QJsonObject &m, const QByteArray &authorKey)

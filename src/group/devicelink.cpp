@@ -236,7 +236,7 @@ void Guest::onReceived(const QJsonObject &o)
             return fail(tr("réponse invalide du poste hôte"));
         m_profile.nickname = Protocol::cleanNick(o.value("n").toString()).trimmed();
         m_profile.avatar = Protocol::fromB64(o.value("a"));
-        m_profile.avatarTime = qint64(o.value("at").toDouble());
+        m_profile.avatarTime = Protocol::jsonInteger(o.value("at"));
         if (m_profile.avatar.size() > Avatar::MaxBytes || Avatar::decode(m_profile.avatar).isNull()
             || m_profile.avatarTime <= 0)
             m_profile.avatar.clear();

@@ -1,4 +1,5 @@
 #include "groupnode.h"
+#include "protocol.h"
 #include "groupnode_p.h"
 
 #include "avatar.h"
@@ -283,7 +284,7 @@ void GroupNode::onSecret(PeerConnection *c, const QJsonObject &o)
 void GroupNode::onLeave(PeerConnection *c, const QJsonObject &o)
 {
     const QString onion = o.value("a").toString();
-    const qint64 ts = qint64(o.value("ts").toDouble());
+    const qint64 ts = Protocol::jsonInteger(o.value("ts"));
     // Signé par le membre qui part : personne ne peut annoncer le départ d'un autre. Il peut arriver par un autre
     // que lui (relayé, ou par une connexion en double pas encore écartée) : la signature suffit. Plus récent que
     // le dernier départ accepté : une annonce rejouée, après son retour, ne le fait pas repartir ; et le relais
@@ -331,7 +332,7 @@ bool GroupNode::setSharedName(const QString &name, QString *error)
         return false;
     }
     // Strictement plus récent que le nom en vigueur (horloges décalées : on avance d'une milliseconde)
-    const qint64 ts = std::max(now(), qint64(m_group.nameRecord().value("ts").toDouble()) + 1);
+    const qint64 ts = std::max(now(), Protocol::jsonInteger(m_group.nameRecord().value("ts")) + 1);
     const QJsonObject r = Governance::createName(m_group.identitySeed(), m_ownOnion, groupId(), name, ts);
     m_group.setNameRecord(r);
     for (PeerConnection *p : m_active.values())
@@ -446,7 +447,7 @@ void GroupNode::onAvatarInventory(PeerConnection *c, const QJsonObject &o)
             onions << m.onion;
     for (const QString &onion : std::as_const(onions)) {
         const QJsonObject r = avatarRecordOf(onion);
-        if (!r.isEmpty() && Avatar::timestamp(r) > qint64(theirs.value(onion).toDouble()))
+        if (!r.isEmpty() && Avatar::timestamp(r) > Protocol::jsonInteger(theirs.value(onion)))
             c->send(r);
     }
 }

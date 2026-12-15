@@ -250,7 +250,7 @@ void TerminalSession::handlePeerMessage(const QJsonObject &o)
             writePty(data);
     } else if (type == "term-resume" && m_role == Host) {
         // L'invité indique jusqu'où il a reçu : on reprend de là (dans la limite de l'historique)
-        qint64 from = qint64(o.value("o").toDouble());
+        qint64 from = Protocol::jsonInteger(o.value("o"));
         const qint64 end = m_historyStart + m_history.size();
         from = qBound(qint64(0), from, end);
         if (from < m_historyStart) {

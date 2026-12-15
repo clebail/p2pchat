@@ -46,6 +46,11 @@ bool isValidOnion(const QString &s);
 // Empreinte SHA-256 en hexadécimal minuscule (fichiers, identifiants de groupe, chaîne de gouvernance)
 bool isHexDigest(const QString &s);
 
+// Entier (date en ms, taille, position) lu dans du JSON reçu ou stocké : 0 s'il n'est pas un nombre entre 0 et
+// Message::MaxTimestampMs. La conversion directe d'un double hors plage en entier est un comportement indéfini :
+// deux postes pourraient lire différemment une même donnée signée.
+qint64 jsonInteger(const QJsonValue &v);
+
 // Base64 « URL » sans « = » final, utilisée partout dans les échanges
 QString toB64(const QByteArray &b);
 QByteArray fromB64(const QString &s);

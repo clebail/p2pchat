@@ -8,13 +8,13 @@ namespace {
 QByteArray signingBytes(const QJsonObject &c)
 {
     return Crypto::pack({"p2pchat-device-v1", Protocol::fromB64(c.value("p")), c.value("o").toString().toUtf8(),
-                         Protocol::fromB64(c.value("k")), QByteArray::number(qint64(c.value("ts").toDouble()))});
+                         Protocol::fromB64(c.value("k")), QByteArray::number(Protocol::jsonInteger(c.value("ts")))});
 }
 
 QByteArray revocationBytes(const QJsonObject &r)
 {
     return Crypto::pack({"p2pchat-unlink-v1", Protocol::fromB64(r.value("p")), r.value("o").toString().toUtf8(),
-                         QByteArray::number(qint64(r.value("ts").toDouble()))});
+                         QByteArray::number(Protocol::jsonInteger(r.value("ts")))});
 }
 
 } // namespace
@@ -73,7 +73,7 @@ QString Person::deviceOnion(const QJsonObject &c)
 
 qint64 Person::timestamp(const QJsonObject &c)
 {
-    return qint64(c.value("ts").toDouble());
+    return Protocol::jsonInteger(c.value("ts"));
 }
 
 QJsonObject Person::createRevocation(const QByteArray &personSeed, const QString &deviceOnion, qint64 timestampMs)

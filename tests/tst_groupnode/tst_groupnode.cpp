@@ -2168,6 +2168,16 @@ private slots:
         ea.checkJoined();
         QTRY_COMPARE(he.joined.size(), 2);
 
+        // Un de nos postes à l'horloge déréglée (date à deux jours) n'impose pas son choix pour toujours
+        e.node->sendTo(a.onion, {{"t", "self-state"},
+                                 {"n", "Du futur"},
+                                 {"nt", double(QDateTime::currentMSecsSinceEpoch() + 2 * 24 * 3600 * 1000LL)},
+                                 {"hn", true},
+                                 {"hnt", 1e300}});
+        QTest::qWait(300);
+        QCOMPARE(a.store->nickname(), QString("Nouveau pseudo"));
+        QVERIFY(!a.store->hideNotificationText());
+
         // Quelqu'un d'autre (b, admis dans le groupe de nos postes) ne peut rien nous imposer
         b.node->join(invitation(a));
         b.node->setOnline(b.onion);

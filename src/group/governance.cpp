@@ -58,7 +58,7 @@ QByteArray Governance::signingBytes(const QJsonObject &r)
     return Crypto::pack({GovernanceContext, QByteArray::number(r.value("seq").toInt(-1)),
                          r.value("prev").toString().toLatin1(), joined(r.value("adm")), joined(r.value("exc")),
                          r.value("sh").toString().toLatin1(), r.value("a").toString().toUtf8(),
-                         QByteArray::number(qint64(r.value("ts").toDouble()))});
+                         QByteArray::number(Protocol::jsonInteger(r.value("ts")))});
 }
 
 QJsonObject Governance::create(const QByteArray &identitySeed, const QString &authorOnion, const Record *previous,
@@ -83,11 +83,11 @@ std::optional<Governance::Record> Governance::parse(const QJsonObject &o)
     r.seq = o.value("seq").toInt(-1);
     r.prev = o.value("prev").toString();
     r.author = o.value("a").toString();
-    r.ts = qint64(o.value("ts").toDouble());
+    r.ts = Protocol::jsonInteger(o.value("ts"));
     r.secretHash = Protocol::fromB64(o.value("sh"));
     const auto admins = onions(o.value("adm"), MaxAdmins);
     const auto excluded = onions(o.value("exc"), MaxExcluded);
-    if (r.seq < 0 || !admins || admins->isEmpty() || !excluded || r.secretHash.size() != 32
+    if (r.seq < 0 || r.ts <= 0 || !admins || admins->isEmpty() || !excluded || r.secretHash.size() != 32
         || !Protocol::isValidOnion(r.author) || (r.seq == 0) != r.prev.isEmpty()
         || (r.seq > 0 && !Protocol::isHexDigest(r.prev)))
         return std::nullopt;
@@ -127,7 +127,7 @@ namespace {
 QByteArray nameSigningBytes(const QJsonObject &r, const QString &groupId)
 {
     return Crypto::pack({"p2pchat-name-v1", groupId.toLatin1(), r.value("n").toString().toUtf8(),
-                         r.value("a").toString().toUtf8(), QByteArray::number(qint64(r.value("ts").toDouble()))});
+                         r.value("a").toString().toUtf8(), QByteArray::number(Protocol::jsonInteger(r.value("ts")))});
 }
 } // namespace
 

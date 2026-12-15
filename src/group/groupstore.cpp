@@ -238,7 +238,7 @@ QList<QByteArray> GroupStore::acceptedSecrets(qint64 nowMs) const
     for (const QJsonValue &v : previous) {
         const QJsonObject o = v.toObject();
         const QByteArray k = Protocol::fromB64(o.value("k"));
-        if (!k.isEmpty() && qint64(o.value("until").toDouble()) > nowMs && !out.contains(k))
+        if (!k.isEmpty() && Protocol::jsonInteger(o.value("until")) > nowMs && !out.contains(k))
             out << k;
     }
     return out;
@@ -286,7 +286,7 @@ void GroupStore::setDeparted(const QString &onion, bool departed)
 
 qint64 GroupStore::lastLeave(const QString &onion) const
 {
-    return qint64(readObject(m_settings, key("group/leaves")).value(onion).toDouble());
+    return Protocol::jsonInteger(readObject(m_settings, key("group/leaves")).value(onion));
 }
 
 void GroupStore::setLastLeave(const QString &onion, qint64 ts)
@@ -644,7 +644,7 @@ void GroupStore::setVerified(const QString &onion, bool verified)
 
 qint64 GroupStore::boundSince(const QString &onion) const
 {
-    return qint64(readObject(m_settings, "boundSince").value(onion).toDouble());
+    return Protocol::jsonInteger(readObject(m_settings, "boundSince").value(onion));
 }
 
 void GroupStore::noteBound(const QString &onion, qint64 nowMs)
@@ -658,7 +658,7 @@ void GroupStore::noteBound(const QString &onion, qint64 nowMs)
 
 qint64 GroupStore::firstSeen(const QString &onion) const
 {
-    return qint64(readObject(m_settings, key("firstSeen")).value(onion).toDouble());
+    return Protocol::jsonInteger(readObject(m_settings, key("firstSeen")).value(onion));
 }
 
 void GroupStore::shareHistoryWith(const QString &onion)
@@ -721,7 +721,7 @@ QStringList recentRead(const QJsonObject &read, qint64 nowMs)
     QList<QPair<qint64, QString>> recent;
     const qint64 oldest = nowMs - qint64(GroupStore::ReadMessagesDays) * 24 * 3600 * 1000;
     for (auto it = read.constBegin(); it != read.constEnd(); ++it) {
-        const qint64 ts = qint64(it.value().toDouble());
+        const qint64 ts = Protocol::jsonInteger(it.value());
         if (ts >= oldest)
             recent.append({ts, it.key()});
     }

@@ -123,18 +123,24 @@ void Engine::apply(const QString &from, const QJsonObject &state)
         return;
     refresh();
     bool changed = false; // à faire suivre à nos autres postes
+    // Date d'un choix : pas trop dans le futur, sans quoi il l'emporterait pour toujours (horloge déréglée)
+    const qint64 latest = GroupNodePrivate::now() + Protocol::Message::MaxClockSkewMs;
+    const auto time = [latest](const QJsonValue &v) {
+        const qint64 ts = Protocol::jsonInteger(v);
+        return ts <= latest ? ts : 0;
+    };
 
     // Profil : le plus récent l'emporte ; le dictionnaire est réuni
     bool nickChanged = false, avatarChanged = false;
     const QString nick = Protocol::cleanNick(state.value("n").toString()).trimmed();
-    const qint64 nickTime = qint64(state.value("nt").toDouble());
+    const qint64 nickTime = time(state.value("nt"));
     if (!nick.isEmpty() && nickTime > m_identity.nicknameTime()) {
         nickChanged = nick != m_identity.nickname();
         m_identity.setNickname(nick, nickTime);
         changed = true;
     }
     const QByteArray avatar = Protocol::fromB64(state.value("a"));
-    const qint64 avatarTime = qint64(state.value("at").toDouble());
+    const qint64 avatarTime = time(state.value("at"));
     const bool validAvatar = avatar.isEmpty() || (avatar.size() <= Avatar::MaxBytes && !Avatar::decode(avatar).isNull());
     if (validAvatar && avatarTime > m_identity.ownAvatarTime()) {
         avatarChanged = avatar != m_identity.ownAvatar();
@@ -143,7 +149,7 @@ void Engine::apply(const QString &from, const QJsonObject &state)
     }
     // Texte des messages masqué dans les notifications : le choix le plus récent l'emporte
     const QJsonValue hide = state.value("hn");
-    const qint64 hideTime = qint64(state.value("hnt").toDouble());
+    const qint64 hideTime = time(state.value("hnt"));
     if (hide.isBool() && hideTime > m_identity.hideNotificationTextTime()) {
         m_identity.setHideNotificationText(hide.toBool(), hideTime);
         changed = true;
@@ -179,7 +185,7 @@ void Engine::apply(const QString &from, const QJsonObject &state)
         const QJsonObject c = convs.at(i).toObject();
         const QString g = c.value("g").toString();
         const QString mode = c.value("nm").toString();
-        const qint64 ts = qint64(c.value("nmt").toDouble());
+        const qint64 ts = time(c.value("nmt"));
         qint64 known = 0;
         if (ts <= 0 || !Protocol::isHexDigest(g) || !m_hooks.joinedGroups().contains(g))
             continue;
@@ -195,7 +201,7 @@ void Engine::apply(const QString &from, const QJsonObject &state)
     for (int i = 0; i < convs.size() && i < MaxConversations; ++i) {
         const QJsonObject c = convs.at(i).toObject();
         const QString g = c.value("g").toString();
-        const qint64 ts = qint64(c.value("dt").toDouble());
+        const qint64 ts = time(c.value("dt"));
         qint64 known = 0;
         if (ts <= 0 || !Protocol::isHexDigest(g) || !m_hooks.joinedGroups().contains(g))
             continue;
@@ -211,8 +217,8 @@ void Engine::apply(const QString &from, const QJsonObject &state)
     for (int i = 0; i < convs.size() && i < MaxConversations; ++i) {
         const QJsonObject c = convs.at(i).toObject();
         const QString g = c.value("g").toString();
-        const qint64 ts = qint64(c.value("ts").toDouble());
-        if (!Protocol::isHexDigest(g) || ts <= qint64(records.value(g).toObject().value("ts").toDouble()))
+        const qint64 ts = time(c.value("ts"));
+        if (!Protocol::isHexDigest(g) || ts <= Protocol::jsonInteger(records.value(g).toObject().value("ts")))
             continue; // pas plus récent que ce qu'on sait
         const bool in = c.value("in").toBool();
         const bool member = m_hooks.joinedGroups().contains(g);

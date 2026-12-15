@@ -5,6 +5,8 @@
 #include <QJsonDocument>
 #include <QtTest>
 
+#include <cmath>
+
 #include <limits>
 
 using namespace Protocol;
@@ -154,6 +156,21 @@ private slots:
             QVERIFY(!Message::wellFormed(m, 1700000000000));
             QCOMPARE(Message::timestamp(m), qint64(0));
         }
+    }
+
+    void jsonIntegerStaysInRange()
+    {
+        QCOMPARE(Protocol::jsonInteger(QJsonValue(1700000000123.0)), qint64(1700000000123));
+        QCOMPARE(Protocol::jsonInteger(QJsonValue(0.0)), qint64(0));
+        QCOMPARE(Protocol::jsonInteger(QJsonValue(double(Message::MaxTimestampMs))), Message::MaxTimestampMs);
+        // Hors plage ou d'un autre type : 0, jamais une conversion indéfinie
+        for (const QJsonValue &v : {QJsonValue(1e300), QJsonValue(-1.0), QJsonValue(9.3e18), QJsonValue(std::nan("")),
+                                    QJsonValue(double(Message::MaxTimestampMs) + 2), QJsonValue("1700000000000"),
+                                    QJsonValue(true), QJsonValue(QJsonArray{1}), QJsonValue()})
+            QCOMPARE(Protocol::jsonInteger(v), qint64(0));
+        const QJsonObject parsed = QJsonDocument::fromJson(R"({"a":1e400,"b":-1e400})").object();
+        QCOMPARE(Protocol::jsonInteger(parsed.value("a")), qint64(0));
+        QCOMPARE(Protocol::jsonInteger(parsed.value("b")), qint64(0));
     }
 
     void tamperingIsDetected_data()

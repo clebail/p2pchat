@@ -163,14 +163,14 @@ void Store::load()
     // Notre propre fichier : relu sans vérifier les signatures (un poste délié depuis n'a plus de clé connue)
     for (const QJsonValue &v : root.value("dv").toArray()) {
         const QJsonObject o = v.toObject();
-        Device d{o.value("d").toString(), Protocol::fromB64(o.value("k")), qint64(o.value("ts").toDouble()), o};
+        Device d{o.value("d").toString(), Protocol::fromB64(o.value("k")), Protocol::jsonInteger(o.value("ts")), o};
         if (!d.onion.isEmpty() && d.pub.size() == 32)
             m_devices.insert(d.onion, d);
     }
     for (const QJsonValue &v : root.value("kv").toArray()) {
         const QJsonObject o = v.toObject();
         Envelope e{o.value("v").toString(), o.value("i").toString(), o.value("to").toString(),
-                   o.value("by").toString(), o.value("g").toInt(), qint64(o.value("c").toDouble()),
+                   o.value("by").toString(), o.value("g").toInt(), Protocol::jsonInteger(o.value("c")),
                    Protocol::fromB64(o.value("pk")), Protocol::fromB64(o.value("e")), o};
         if (e.vault.isEmpty() || !isId(e.keyId) || e.to.isEmpty())
             continue;
@@ -182,7 +182,7 @@ void Store::load()
     for (const QJsonValue &v : root.value("en").toArray()) {
         const QJsonObject o = v.toObject();
         Record r{o.value("v").toString(), o.value("i").toString(), o.value("k").toString(), o.value("a").toString(),
-                 qint64(o.value("ts").toDouble()), Protocol::fromB64(o.value("d")), o};
+                 Protocol::jsonInteger(o.value("ts")), Protocol::fromB64(o.value("d")), o};
         if (!r.vault.isEmpty() && isId(r.id))
             m_records[r.vault].insert(r.id, r);
     }
@@ -329,7 +329,7 @@ bool Store::decrypt(const Record &r, Entry &e) const
     e.password = o.value("p").toString();
     e.notes = o.value("n").toString();
     e.editedBy = o.value("by").toString();
-    e.editedAt = qint64(o.value("at").toDouble());
+    e.editedAt = Protocol::jsonInteger(o.value("at"));
     return true;
 }
 
@@ -691,7 +691,7 @@ bool Store::acceptDevice(const QJsonObject &o)
 {
     const QString onion = o.value("d").toString();
     const QByteArray pub = Protocol::fromB64(o.value("k"));
-    const qint64 ts = qint64(o.value("ts").toDouble());
+    const qint64 ts = Protocol::jsonInteger(o.value("ts"));
     if (onion.isEmpty() || onion.size() > MaxIdLength || pub.size() != 32 || ts <= 0 || ts > now() + MaxAheadMs)
         return false;
     const QString me = m_dir.ownDevice();
@@ -714,7 +714,7 @@ bool Store::acceptEnvelope(const QJsonObject &o)
     const QString vault = o.value("v").toString(), keyId = o.value("i").toString(), to = o.value("to").toString(),
                   by = o.value("by").toString();
     const int generation = o.value("g").toInt();
-    const qint64 created = qint64(o.value("c").toDouble());
+    const qint64 created = Protocol::jsonInteger(o.value("c"));
     const QByteArray pub = Protocol::fromB64(o.value("pk")), sealed = Protocol::fromB64(o.value("e"));
     if (!m_dir.vaults().contains(vault) || !isId(keyId) || generation < 1 || generation > 1000000 || created <= 0
         || created > now() + MaxAheadMs || pub.size() != 32 || sealed.isEmpty() || sealed.size() > MaxEnvelopeBytes
@@ -754,7 +754,7 @@ bool Store::acceptRecord(const QJsonObject &o)
 {
     const QString vault = o.value("v").toString(), id = o.value("i").toString(), keyId = o.value("k").toString(),
                   author = o.value("a").toString();
-    const qint64 ts = qint64(o.value("ts").toDouble());
+    const qint64 ts = Protocol::jsonInteger(o.value("ts"));
     const QByteArray sealed = Protocol::fromB64(o.value("d"));
     if (!m_dir.vaults().contains(vault) || !isId(id) || !isId(keyId) || ts <= 0 || ts > now() + MaxAheadMs
         || sealed.size() > MaxSealedBytes || !m_dir.allowed(vault, author))
@@ -844,7 +844,7 @@ QList<QJsonObject> Store::answer(const QJsonObject &inventory, const QString &pe
     if (inventory.contains("dv")) {
         const QJsonObject theirs = inventory.value("dv").toObject();
         for (const Device &d : m_devices)
-            if (qint64(theirs.value(d.onion).toDouble()) < d.ts && shareVault(d.onion, peer, {}))
+            if (Protocol::jsonInteger(theirs.value(d.onion)) < d.ts && shareVault(d.onion, peer, {}))
                 dv.append(d.record);
         const QJsonObject theirKeys = inventory.value("kv").toObject();
         for (auto it = m_envelopes.cbegin(); it != m_envelopes.cend(); ++it) {

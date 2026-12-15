@@ -1,4 +1,5 @@
 #include "packageapp.h"
+#include "protocol.h"
 
 #include "apptable.h"
 #include "script.h"
@@ -210,7 +211,7 @@ void PackageApp::announcePending()
                     continue;
                 m_announced.insert(key);
                 m_hooks.announce(text.left(1000),
-                                 QDateTime::fromMSecsSinceEpoch(qint64(line.value("ts").toDouble())));
+                                 QDateTime::fromMSecsSinceEpoch(Protocol::jsonInteger(line.value("ts"))));
             }
         }
     }

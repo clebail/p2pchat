@@ -966,7 +966,7 @@ void Conversation::appendMessage(const QJsonObject &msg, bool mine, GroupNode::T
     const ChatEntry::Trust trust = nodeTrust == GroupNode::Trust::Verified   ? ChatEntry::Verified
                                    : nodeTrust == GroupNode::Trust::Unsigned ? ChatEntry::Unsigned
                                                                              : ChatEntry::Invalid;
-    const qint64 ms = qint64(msg.value("ts").toDouble());
+    const qint64 ms = Protocol::jsonInteger(msg.value("ts"));
     const QDateTime ts = ms > 0 ? QDateTime::fromMSecsSinceEpoch(ms) : QDateTime::currentDateTime();
     if (m_loaded && !Protocol::Message::id(msg).isEmpty())
         m_loaded->insert(Protocol::Message::id(msg), ts.toMSecsSinceEpoch());

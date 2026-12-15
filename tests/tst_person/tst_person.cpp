@@ -64,6 +64,13 @@ private slots:
                 changed[field] = Protocol::toB64(other);
             QVERIFY2(!Person::verifyCertificate(changed, f == "k" ? other : m_deviceKey), field);
         }
+        // Date hors plage, couverte par la signature (lue 0 partout) : refusée
+        for (const QJsonValue &ts : {QJsonValue(1e300), QJsonValue(9.3e18), QJsonValue(-5.0)}) {
+            QJsonObject outOfRange = Person::createCertificate(m_person, m_device, onion('a'), 0);
+            outOfRange["ts"] = ts;
+            QCOMPARE(Person::timestamp(outOfRange), qint64(0));
+            QVERIFY(!Person::verifyCertificate(outOfRange, m_deviceKey));
+        }
         // Clé de poste connue différente de celle du certificat
         QVERIFY(!Person::verifyCertificate(c, other));
         QVERIFY(!Person::verifyCertificate(c, {}));

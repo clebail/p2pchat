@@ -121,6 +121,14 @@ private slots:
         t = g.json;
         t["adm"] = QJsonArray{};
         QVERIFY(!parse(t)); // il faut au moins un administrateur
+        // Date absente, hors plage ou d'un autre type : refusée, même couverte par la signature (lue 0 partout)
+        const QJsonObject undated = create(m_alice, onion('a'), nullptr, {onion('a')}, {}, "s", 0);
+        QVERIFY(!parse(undated));
+        for (const QJsonValue &ts : {QJsonValue(1e300), QJsonValue(-1.0), QJsonValue(9.3e18), QJsonValue("1000")}) {
+            t = undated;
+            t["ts"] = ts;
+            QVERIFY(!parse(t));
+        }
         // Un administrateur ne peut pas être exclu en même temps
         const QJsonObject contradictory = create(m_alice, onion('a'), &g, {onion('a')}, {onion('a')}, "s", 1);
         QCOMPARE(checkNext(g, contradictory, key(m_alice)), Check::Malformed);

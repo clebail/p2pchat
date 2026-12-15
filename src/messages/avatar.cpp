@@ -16,7 +16,7 @@ QByteArray signingBytes(const QJsonObject &r, const QString &groupId = {})
     QList<QByteArray> parts{groupId.isEmpty() ? "p2pchat-avatar-v1" : "p2pchat-conv-avatar-v1"};
     if (!groupId.isEmpty())
         parts << groupId.toLatin1();
-    parts << r.value("a").toString().toUtf8() << QByteArray::number(qint64(r.value("ts").toDouble()))
+    parts << r.value("a").toString().toUtf8() << QByteArray::number(Protocol::jsonInteger(r.value("ts")))
           << Protocol::fromB64(r.value("img"));
     return Crypto::pack(parts);
 }
@@ -111,7 +111,7 @@ QString Avatar::author(const QJsonObject &r)
 
 qint64 Avatar::timestamp(const QJsonObject &r)
 {
-    return qint64(r.value("ts").toDouble());
+    return Protocol::jsonInteger(r.value("ts"));
 }
 
 QByteArray Avatar::image(const QJsonObject &r)
