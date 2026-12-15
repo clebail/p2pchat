@@ -36,7 +36,7 @@ QWidget#sidebar { border-right: none; }
         {"outlineVariant", c.outlineVariant}, {"outline", c.outline}, {"hover", c.hover}, {"pressed", c.pressed},
         {"primaryContainerHover", c.primaryContainerHover}, {"primaryContainer", c.primaryContainer},
         {"onPrimaryContainer", c.onPrimaryContainer}, {"primaryHover", c.primaryHover}, {"primary", c.primary},
-        {"onPrimary", c.onPrimary},
+        {"onPrimary", c.onPrimary}, {"error", c.error},
     };
     // Les noms les plus longs d'abord : « @surfaceContainer » avant « @surface »
     for (const auto &[name, color] : tokens)
@@ -85,10 +85,10 @@ QMenu::item:disabled { color: @disabled; }
 QMenu::item:disabled:selected { background: transparent; }
 QMenu::separator { height: 1px; background: @outlineVariant; margin: 4px 0; }
 QPushButton#primary { background: @primary; color: @onPrimary; border: none; border-radius: 20px;
-                      padding: 10px 28px; font-weight: 600; }
+                      min-height: 40px; padding: 0 28px; font-weight: 600; }
 QPushButton#primary:hover { background: @primaryHover; }
 QPushButton#tonal { background: @primaryContainer; color: @onPrimaryContainer; border: none; border-radius: 20px;
-                    padding: 10px 28px; font-weight: 600; }
+                    min-height: 40px; padding: 0 28px; font-weight: 600; }
 QPushButton#tonal:hover { background: @primaryContainerHover; }
 QLabel#homeTitle { color: @onSurface; font-size: 22px; }
 QLabel#homeText { color: @muted; font-size: 14px; }
@@ -101,6 +101,75 @@ QListWidget#convList::item:hover:!selected { background: @pressed; }
 QScrollBar:vertical { background: transparent; width: 8px; margin: 2px; }
 QScrollBar::handle:vertical { background: @outline; border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar:horizontal { background: transparent; height: 8px; margin: 2px; }
+QScrollBar::handle:horizontal { background: @outline; border-radius: 4px; min-width: 30px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QToolTip { background: @surfaceContainer; color: @onSurface; border: 1px solid @outlineVariant; border-radius: 6px;
+           padding: 2px 6px; }
+/* Pas d'icônes dans les boutons standard (KDE en met : croix rouge sur « Fermer ») */
+QDialogButtonBox { dialogbuttonbox-buttons-have-icons: 0; }
+
+/* Dialogues (y compris messages et saisies) : mêmes surfaces, champs et boutons que la fenêtre. Limité à QDialog :
+   la fenêtre principale garde ses règles nommées, qui l'emportent de toute façon (sélecteurs par nom). Un arrondi
+   ne doit pas dépasser la demi-hauteur : Qt l'ignorerait (coins carrés) */
+QDialog { background: @surface; }
+QDialog QLabel { color: @onSurface; }
+QDialog QLineEdit, QDialog QPlainTextEdit, QDialog QTextEdit, QDialog QSpinBox {
+    background: @surfaceContainer; color: @onSurface; border: 1px solid @outlineVariant; border-radius: 8px;
+    padding: 6px 10px; selection-background-color: @primaryContainer; selection-color: @onPrimaryContainer; }
+QDialog QLineEdit { min-height: 22px; }
+QDialog QLineEdit:focus, QDialog QPlainTextEdit:focus, QDialog QTextEdit:focus, QDialog QSpinBox:focus {
+    border-color: @primary; }
+QDialog QLineEdit:disabled, QDialog QPlainTextEdit:disabled, QDialog QTextEdit:disabled { color: @disabled; }
+QDialog QTextBrowser { background: transparent; border: none; padding: 0; }
+QDialog QComboBox { background: @surfaceContainer; color: @onSurface; border: 1px solid @outlineVariant;
+                    border-radius: 8px; padding: 6px 10px; min-height: 22px; }
+QDialog QComboBox:focus { border-color: @primary; }
+QDialog QComboBox::drop-down { border: none; width: 24px; }
+QDialog QComboBox QAbstractItemView { background: @surfaceContainer; color: @onSurface; border: 1px solid @outlineVariant;
+                                      selection-background-color: @pressed; selection-color: @onSurface; outline: none; }
+QDialog QPushButton { background: transparent; color: @primary; border: 1px solid @outline; border-radius: 18px;
+                      min-height: 34px; padding: 0 18px; font-weight: 600; }
+QDialog QPushButton:hover { background: @hover; }
+QDialog QPushButton:pressed { background: @pressed; }
+QDialog QPushButton:default { background: @primary; color: @onPrimary; border-color: @primary; }
+QDialog QPushButton:default:hover { background: @primaryHover; border-color: @primaryHover; }
+QDialog QPushButton:disabled { color: @disabled; border-color: @outlineVariant; background: transparent; }
+QDialog QPushButton:default:disabled { background: @disabledContainer; border-color: @disabledContainer; color: @surface; }
+QDialog QToolButton { border: none; border-radius: 14px; padding: 4px 10px; color: @primary; background: transparent;
+                      font-weight: 600; }
+QDialog QToolButton:hover { background: @hover; }
+QDialog QToolButton:checked { background: @primaryContainer; color: @onPrimaryContainer; }
+QDialog QToolButton:disabled { color: @disabled; }
+QDialog QPushButton#remove { color: @error; }
+QDialog QCheckBox, QDialog QRadioButton { color: @onSurface; spacing: 8px; }
+QDialog QCheckBox:disabled, QDialog QRadioButton:disabled { color: @disabled; }
+QDialog QListWidget, QDialog QTreeWidget, QDialog QTableWidget, QDialog QListView {
+    background: @surface; color: @onSurface; border: 1px solid @outlineVariant; border-radius: 12px; padding: 4px;
+    outline: none; }
+QDialog QListWidget::item, QDialog QTreeWidget::item { padding: 6px 8px; border-radius: 8px; }
+QDialog QListWidget::item:hover:!selected, QDialog QTreeWidget::item:hover:!selected { background: @hover; }
+QDialog QListWidget::item:selected, QDialog QTreeWidget::item:selected, QDialog QTableWidget::item:selected {
+    background: @primaryContainer; color: @onPrimaryContainer; }
+QDialog QHeaderView::section { background: @surface; color: @muted; border: none;
+                               border-bottom: 1px solid @outlineVariant; padding: 6px 8px; font-weight: 600; }
+QDialog QTableWidget { gridline-color: @outlineVariant; }
+QDialog QTableCornerButton::section { background: @surface; border: none; }
+QDialog QTabWidget::pane { border: none; border-top: 1px solid @outlineVariant; }
+QDialog QTabBar::tab { background: transparent; color: @muted; padding: 8px 16px; border: none;
+                       border-bottom: 2px solid transparent; }
+QDialog QTabBar::tab:selected { color: @primary; border-bottom-color: @primary; }
+QDialog QTabBar::tab:hover:!selected { color: @onSurface; }
+QDialog QGroupBox { color: @onSurface; font-weight: 600; border: none; margin-top: 12px; }
+QDialog QGroupBox::title { subcontrol-origin: margin; left: 0; padding: 0; }
+QDialog QProgressBar { background: @outlineVariant; border: none; border-radius: 3px; max-height: 6px;
+                       color: transparent; }
+QDialog QProgressBar::chunk { background: @primary; border-radius: 3px; }
+QDialog QSplitter::handle { background: @outlineVariant; }
+QDialog QSplitter::handle:horizontal { width: 1px; }
+QDialog QSplitter::handle:vertical { height: 1px; }
+QDialog QScrollArea { background: transparent; border: none; }
 )");
 }
 } // namespace

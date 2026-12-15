@@ -3,6 +3,7 @@
 #include "passwordstore.h"
 #include "passwordtools.h"
 #include "plainbox.h"
+#include "theme.h"
 #include "touchmode.h"
 
 #include <QApplication>
@@ -87,39 +88,47 @@ public:
 
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const override
     {
-        const QFontMetrics fm(option.font);
-        return {0, 2 * fm.height() + 2 * Pad + 2};
+        // Mesuré pour le widget (sa résolution) : sans lui, des mesures plus petites que le texte dessiné
+        QFont bold = option.font;
+        bold.setBold(true);
+        const QFontMetrics fmBold(bold, option.widget), fm(option.font, option.widget);
+        return {0, fmBold.height() + fm.height() + 2 * Pad + 2};
     }
 
+    // Fond et texte dessinés ici, aux couleurs du thème : confié au style, le fond d'une feuille de style rognait les
+    // deux lignes, et le texte choisi (couleur de la palette) disparaissait sur le fond du thème
     void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
         QStyleOptionViewItem opt(option);
         initStyleOption(&opt, index);
-        const QStringList lines = opt.text.split(QLatin1Char('\n'));
-        opt.text.clear();
-        QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
-        style->drawControl(QStyle::CE_ItemViewItem, &opt, p, opt.widget);
+        // Le texte du modèle : celui de l'option a ses retours à la ligne changés en QChar::LineSeparator
+        // (QStyledItemDelegate::displayText), et se dessinait alors sur une seule ligne de haut, rogné
+        const QStringList lines = index.data(Qt::DisplayRole).toString().split(QLatin1Char('\n'));
+        const Theme::Colors &c = Theme::colors();
+        const bool selected = opt.state & QStyle::State_Selected;
+        const bool hovered = opt.state & QStyle::State_MouseOver;
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        const QRectF back = QRectF(opt.rect).adjusted(2, 1, -2, -1);
+        if (selected || hovered) {
+            p->setPen(Qt::NoPen);
+            p->setBrush(selected ? c.primaryContainer : c.hover);
+            p->drawRoundedRect(back, 10, 10);
+        }
 
         const QRect r = opt.rect.adjusted(2 * Pad, Pad, -2 * Pad, -Pad);
-        const bool selected = opt.state & QStyle::State_Selected;
-        const QPalette::ColorGroup group = !(opt.state & QStyle::State_Enabled) ? QPalette::Disabled
-                                           : (opt.state & QStyle::State_Active) ? QPalette::Active
-                                                                                : QPalette::Inactive;
         QFont bold = opt.font;
         bold.setBold(true);
-        const QFontMetrics fmBold(bold), fm(opt.font);
+        const QFontMetrics fmBold(bold, opt.widget), fm(opt.font, opt.widget);
         const int h = lines.size() > 1 ? fmBold.height() + fm.height() : fmBold.height();
         const int top = r.top() + (r.height() - h) / 2;
-        p->save();
         p->setFont(bold);
-        p->setPen(opt.palette.color(group, selected ? QPalette::HighlightedText : QPalette::Text));
+        p->setPen(selected ? c.onPrimaryContainer : c.onSurface);
         p->drawText(QRect(r.left(), top, r.width(), fmBold.height()), Qt::AlignLeft | Qt::AlignVCenter,
                     fmBold.elidedText(lines.value(0), Qt::ElideRight, r.width()));
         if (lines.size() > 1) {
             p->setFont(opt.font);
-            QColor second = opt.palette.color(group, selected ? QPalette::HighlightedText : QPalette::Text);
-            second.setAlphaF(0.6);
-            p->setPen(second);
+            p->setPen(selected ? c.onPrimaryContainer : c.muted);
             p->drawText(QRect(r.left(), top + fmBold.height(), r.width(), fm.height()), Qt::AlignLeft | Qt::AlignVCenter,
                         fm.elidedText(lines.value(1), Qt::ElideRight, r.width()));
         }
@@ -347,7 +356,7 @@ QWidget *PasswordDialog::buildVaultPage()
     m_editButton = new QPushButton(tr("Modifier…"), m_detail);
     m_editButton->setObjectName("edit");
     m_removeButton = new QPushButton(tr("Supprimer…"), m_detail);
-    m_removeButton->setObjectName("remove");
+    m_removeButton->setObjectName("remove"); // en couleur d'erreur (cf. AppStyle)
     m_moveButton = new QPushButton(tr("Déplacer vers…"), m_detail);
     m_moveButton->setObjectName("move");
     actions->addWidget(m_removeButton); // à l'écart des autres
