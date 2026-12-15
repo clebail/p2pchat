@@ -288,12 +288,23 @@ void GroupNode::onLeave(PeerConnection *c, const QJsonObject &o)
     // que lui (relayé, ou par une connexion en double pas encore écartée) : la signature suffit. Plus récent que
     // le dernier départ accepté : une annonce rejouée, après son retour, ne le fait pas repartir ; et le relais
     // s'arrête là où elle est déjà connue.
-    if (onion.isEmpty() || onion == m_ownOnion || ts <= m_group.lastLeave(onion)
-        || !Ed25519::verify(m_group.pinnedKey(onion),
-                            Crypto::pack({"p2pchat-leave-v1", onion.toUtf8(), QByteArray::number(ts)}),
-                            Protocol::fromB64(o.value("s"))))
+    if (onion.isEmpty() || onion == m_ownOnion)
         return;
+    const QString trace = QStringLiteral("[groupe] %1 départ de %2 reçu de %3").arg(m_ownOnion.left(8), onion.left(8),
+                                                                                  c->peerOnion().left(8));
+    if (ts <= m_group.lastLeave(onion)) {
+        qInfo().noquote() << trace + QStringLiteral(" : déjà connu");
+        return;
+    }
+    if (!Ed25519::verify(m_group.pinnedKey(onion),
+                         Crypto::pack({"p2pchat-leave-v1", onion.toUtf8(), QByteArray::number(ts)}),
+                         Protocol::fromB64(o.value("s")))) {
+        qInfo().noquote() << trace + (m_group.pinnedKey(onion).isEmpty() ? QStringLiteral(" : clé inconnue")
+                                                                           : QStringLiteral(" : signature invalide"));
+        return;
+    }
     m_group.setLastLeave(onion, ts);
+    qInfo().noquote() << trace + QStringLiteral(", relayé à %1 membre(s)").arg(activePeers(Governance::Version, c).size());
     broadcast(o, c, Governance::Version); // aux membres qu'il n'a pas pu prévenir lui-même
     const QString nick = m_group.nickOf(onion);
     m_group.setDeparted(onion, true);

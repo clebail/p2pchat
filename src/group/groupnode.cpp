@@ -251,6 +251,8 @@ void GroupNode::leaveGroup()
         const QByteArray proof = Ed25519::sign(
             m_group.identitySeed(), Crypto::pack({"p2pchat-leave-v1", m_ownOnion.toUtf8(), QByteArray::number(ts)}));
         const QJsonObject leave{{"t", "gov-leave"}, {"a", m_ownOnion}, {"ts", double(ts)}, {"s", Protocol::toB64(proof)}};
+        const QList<PeerConnection *> told = activePeers(Governance::Version, nullptr);
+        qInfo().noquote() << "[groupe]" << m_ownOnion.left(8) << "départ annoncé à" << told.size() << "membre(s)";
         broadcast(leave, nullptr, Governance::Version);
     }
     closeAll();

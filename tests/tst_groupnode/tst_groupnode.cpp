@@ -20,6 +20,7 @@
 #include <QFile>
 #include <QImage>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QSettings>
 #include <QSignalSpy>
@@ -27,6 +28,27 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QtTest>
+
+#include <cstdio>
+#include <deque>
+
+// Traces des nœuds (qInfo, qDebug) : gardées, et montrées seulement quand un test échoue. Sinon, très nombreuses,
+// elles atteignent la limite de messages de QtTest, et les traces d'un échec ne sont plus affichées (Windows)
+namespace {
+std::deque<QString> g_traces;
+QElapsedTimer g_clock;
+QtMessageHandler g_previousHandler = nullptr;
+void keepTraces(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    if (type != QtInfoMsg && type != QtDebugMsg) {
+        g_previousHandler(type, context, message);
+        return;
+    }
+    g_traces.push_back(QStringLiteral("%1 ms  %2").arg(g_clock.elapsed(), 6).arg(message));
+    if (g_traces.size() > 3000)
+        g_traces.pop_front();
+}
+} // namespace
 
 #include <memory>
 
@@ -207,6 +229,14 @@ private:
     }
 
 private slots:
+    void initTestCase()
+    {
+        g_clock.start();
+        g_previousHandler = qInstallMessageHandler(keepTraces);
+    }
+
+    void cleanupTestCase() { qInstallMessageHandler(g_previousHandler); }
+
     void initTestCase_data()
     {
         QTest::addColumn<bool>("sealed");
@@ -227,6 +257,15 @@ private slots:
 
     void cleanup()
     {
+        if (QTest::currentTestFailed()) {
+            std::fprintf(stdout, "---- traces de %s (les %d dernières)\n", QTest::currentTestFunction(),
+                         int(g_traces.size()));
+            for (const QString &line : g_traces)
+                std::fprintf(stdout, "%s\n", line.toLocal8Bit().constData());
+            std::fprintf(stdout, "----\n");
+            std::fflush(stdout);
+        }
+        g_traces.clear();
         for (auto &p : m_peers)
             if (p.second->node)
                 p.second->node->closeAll();
