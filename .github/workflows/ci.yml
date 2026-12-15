@@ -122,11 +122,22 @@ jobs:
           version: '5.15.2'
           arch: win64_msvc2019_64
           cache: true
-      # OpenSSL compilé une fois par vcpkg, puis repris du cache (sinon : plusieurs minutes à chaque fois)
-      - uses: actions/cache@v5
+      # OpenSSL et Hunspell compilés une fois par vcpkg (15 min), puis repris du cache. La clé suit la version de vcpkg
+      # de l'image : quand l'image la change, les paquets changent d'empreinte et sont recompilés une fois. Gardé dès
+      # la compilation finie (cache/save), même si les tests échouent ensuite : actions/cache ne garde rien d'un job
+      # en échec, et chaque run suivant recompilait tout
+      - name: Version de vcpkg (clé du cache)
+        id: vcpkg
+        shell: pwsh
+        run: |
+          $commit = git -C "$env:VCPKG_INSTALLATION_ROOT" rev-parse --short HEAD
+          if (-not $commit) { $commit = "inconnu" }
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+      - uses: actions/cache/restore@v5
+        id: vcpkg-cache
         with:
           path: ${{ github.workspace }}\vcpkg-cache
-          key: vcpkg-openssl-${{ runner.os }}-${{ github.run_id }}
+          key: vcpkg-openssl-${{ runner.os }}-${{ steps.vcpkg.outputs.commit }}
           restore-keys: vcpkg-openssl-${{ runner.os }}-
       - name: OpenSSL et Hunspell (vcpkg)
         shell: pwsh
@@ -139,6 +150,11 @@ jobs:
           "OPENSSL_DIR=$dir" >> $env:GITHUB_ENV
           "HUNSPELL_DIR=$dir" >> $env:GITHUB_ENV
           "$dir\bin" >> $env:GITHUB_PATH
+      - uses: actions/cache/save@v5
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ github.workspace }}\vcpkg-cache
+          key: vcpkg-openssl-${{ runner.os }}-${{ steps.vcpkg.outputs.commit }}
       - name: Application
         shell: cmd
         run: |
