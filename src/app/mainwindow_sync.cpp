@@ -202,7 +202,7 @@ void MainWindow::showPasswords()
     // Pseudo du membre (le même dans toutes nos conversations) ; nos autres postes, d'après le groupe caché
     hooks.deviceName = [this](const QString &onion) {
         if (m_selfStore->isMyDevice(onion))
-            return tr("votre autre poste %1…").arg(onion.left(8));
+            return tr("votre autre poste");
         for (const auto &c : m_convs)
             if (c->store().isMember(onion))
                 return c->memberNick(onion);

@@ -23,10 +23,12 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMimeData>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
@@ -53,6 +55,77 @@ QLabel *plainLabel(QWidget *parent, const QString &objectName = {})
     label->setWordWrap(true);
     return label;
 }
+
+// Une ligne de texte, coupée par « … » quand la place manque (une longue adresse) : text() reste entier
+class ElidedLabel : public QLabel
+{
+public:
+    explicit ElidedLabel(QWidget *parent) : QLabel(parent)
+    {
+        setTextFormat(Qt::PlainText);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    }
+    QSize minimumSizeHint() const override { return {fontMetrics().averageCharWidth() * 6, QLabel::minimumSizeHint().height()}; }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        const QRect r = contentsRect();
+        style()->drawItemText(&p, r, int(alignment()) | Qt::TextSingleLine, palette(), isEnabled(),
+                              fontMetrics().elidedText(text(), Qt::ElideRight, r.width()), foregroundRole());
+    }
+};
+
+// Une entrée de la liste : le titre en gras, l'identifiant en dessous, plus discret (le texte de l'élément reste
+// « titre\nidentifiant »)
+class EntryDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    static constexpr int Pad = 6;
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const override
+    {
+        const QFontMetrics fm(option.font);
+        return {0, 2 * fm.height() + 2 * Pad + 2};
+    }
+
+    void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem opt(option);
+        initStyleOption(&opt, index);
+        const QStringList lines = opt.text.split(QLatin1Char('\n'));
+        opt.text.clear();
+        QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, p, opt.widget);
+
+        const QRect r = opt.rect.adjusted(2 * Pad, Pad, -2 * Pad, -Pad);
+        const bool selected = opt.state & QStyle::State_Selected;
+        const QPalette::ColorGroup group = !(opt.state & QStyle::State_Enabled) ? QPalette::Disabled
+                                           : (opt.state & QStyle::State_Active) ? QPalette::Active
+                                                                                : QPalette::Inactive;
+        QFont bold = opt.font;
+        bold.setBold(true);
+        const QFontMetrics fmBold(bold), fm(opt.font);
+        const int h = lines.size() > 1 ? fmBold.height() + fm.height() : fmBold.height();
+        const int top = r.top() + (r.height() - h) / 2;
+        p->save();
+        p->setFont(bold);
+        p->setPen(opt.palette.color(group, selected ? QPalette::HighlightedText : QPalette::Text));
+        p->drawText(QRect(r.left(), top, r.width(), fmBold.height()), Qt::AlignLeft | Qt::AlignVCenter,
+                    fmBold.elidedText(lines.value(0), Qt::ElideRight, r.width()));
+        if (lines.size() > 1) {
+            p->setFont(opt.font);
+            QColor second = opt.palette.color(group, selected ? QPalette::HighlightedText : QPalette::Text);
+            second.setAlphaF(0.6);
+            p->setPen(second);
+            p->drawText(QRect(r.left(), top + fmBold.height(), r.width(), fm.height()), Qt::AlignLeft | Qt::AlignVCenter,
+                        fm.elidedText(lines.value(1), Qt::ElideRight, r.width()));
+        }
+        p->restore();
+    }
+};
 
 } // namespace
 
@@ -188,6 +261,7 @@ QWidget *PasswordDialog::buildVaultPage()
     more->setObjectName("more");
     more->setText(QStringLiteral("⋯"));
     more->setPopupMode(QToolButton::InstantPopup);
+    more->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
     auto *menu = new QMenu(more);
     menu->addAction(tr("Créer un coffre partagé…"), this, &PasswordDialog::createShared);
     menu->addAction(tr("Importer un fichier CSV (RoboForm…)…"), this, &PasswordDialog::importCsv);
@@ -210,22 +284,31 @@ QWidget *PasswordDialog::buildVaultPage()
     auto *splitter = new QSplitter(TouchMode::enabled() ? Qt::Vertical : Qt::Horizontal, page);
     m_list = new QListWidget(splitter);
     m_list->setObjectName("entries");
+    m_list->setItemDelegate(new EntryDelegate(m_list));
+    m_list->setUniformItemSizes(true);
     m_detail = new QWidget(splitter);
     auto *detail = new QVBoxLayout(m_detail);
+    detail->setContentsMargins(12, 0, 0, 0);
     m_title = plainLabel(m_detail, "title");
     QFont big = m_title->font();
     big.setBold(true);
     big.setPointSizeF(big.pointSizeF() * 1.2);
     m_title->setFont(big);
     detail->addWidget(m_title);
+    detail->addSpacing(4);
+    // Les valeurs prennent toute la largeur, les boutons « Copier » alignés à droite (macOS centrerait le formulaire)
     auto *form = new QFormLayout;
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
+    form->setRowWrapPolicy(QFormLayout::DontWrapRows);
     auto copyButton = [this](const QString &name) {
         auto *b = new QToolButton(m_detail);
         b->setObjectName(name);
         b->setText(tr("Copier"));
         return b;
     };
-    m_login = plainLabel(m_detail, "login");
+    m_login = new ElidedLabel(m_detail);
+    m_login->setObjectName("login");
     auto *loginRow = new QHBoxLayout;
     loginRow->addWidget(m_login, 1);
     QToolButton *copyLogin = copyButton("copyLogin");
@@ -243,7 +326,8 @@ QWidget *PasswordDialog::buildVaultPage()
     QToolButton *copyPassword = copyButton("copyPassword");
     passwordRow->addWidget(copyPassword);
     form->addRow(tr("Mot de passe :"), passwordRow);
-    m_url = plainLabel(m_detail, "url");
+    m_url = new ElidedLabel(m_detail);
+    m_url->setObjectName("url");
     auto *urlRow = new QHBoxLayout;
     urlRow->addWidget(m_url, 1);
     QToolButton *copyUrl = copyButton("copyUrl");
@@ -253,22 +337,23 @@ QWidget *PasswordDialog::buildVaultPage()
     m_notes = new QPlainTextEdit(m_detail);
     m_notes->setObjectName("notes");
     m_notes->setReadOnly(true);
-    m_notes->setPlaceholderText(tr("Pas de notes"));
-    detail->addWidget(m_notes, 1);
+    detail->addSpacing(4);
+    detail->addWidget(m_notes, 1); // caché sans notes : la place va à l'espace ci-dessous
+    detail->addStretch(0);
     m_edited = plainLabel(m_detail, "edited");
     m_edited->setForegroundRole(QPalette::PlaceholderText);
     detail->addWidget(m_edited);
     auto *actions = new QHBoxLayout;
-    actions->addStretch();
     m_editButton = new QPushButton(tr("Modifier…"), m_detail);
     m_editButton->setObjectName("edit");
     m_removeButton = new QPushButton(tr("Supprimer…"), m_detail);
     m_removeButton->setObjectName("remove");
     m_moveButton = new QPushButton(tr("Déplacer vers…"), m_detail);
     m_moveButton->setObjectName("move");
+    actions->addWidget(m_removeButton); // à l'écart des autres
+    actions->addStretch();
     actions->addWidget(m_moveButton);
     actions->addWidget(m_editButton);
-    actions->addWidget(m_removeButton);
     detail->addLayout(actions);
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 2);
@@ -506,8 +591,11 @@ void PasswordDialog::showDetail()
     m_password->setText(!any || entry.password.isEmpty() ? QString()
                         : m_showPassword->isChecked() ? entry.password
                                                       : QString(10, QChar(0x2022)));
+    m_login->setToolTip(entry.login);
     m_url->setText(entry.url);
+    m_url->setToolTip(entry.url);
     m_notes->setPlainText(entry.notes);
+    m_notes->setVisible(!entry.notes.isEmpty());
     m_edited->setText(any && entry.editedAt > 0
                           ? tr("Modifié le %1 sur %2")
                                 .arg(QLocale().toString(QDateTime::fromMSecsSinceEpoch(entry.editedAt),
