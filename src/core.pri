@@ -139,6 +139,7 @@ macx {
 } else: win32 {
     SOURCES += $$PWD/crypto/keystore_win.cpp
     LIBS += -lcrypt32 -ladvapi32 # advapi32 : propriétaire d'un tube nommé (cf. app/localname.h)
+    LIBS += -lws2_32 # shutdown : fin d'écriture d'une connexion (cf. network/peerconnection.cpp)
 } else: android {
     SOURCES += $$PWD/crypto/keystore_unix.cpp # pas encore de Keystore Android : configuration en clair
 } else {

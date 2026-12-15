@@ -360,6 +360,33 @@ private slots:
         QTRY_COMPARE(m_inClosed->count(), 1);
     }
 
+    // Le correspondant nous écrivait encore quand nous fermons (octets reçus, pas lus) : un socket refermé ainsi coupe
+    // la connexion brutalement (RST), et nos derniers mots (une annonce de départ) étaient perdus — sous Windows
+    // surtout, sous Linux aussi. Ce qui arrive est lu et jeté, et seule l'écriture est close
+    void lastWordsSurviveUnreadIncomingData()
+    {
+        PeerConnection *out = dial(side('a'));
+        QSignalSpy outReady(out, &PeerConnection::ready);
+        QTRY_COMPARE(outReady.count(), 1);
+        QTRY_COMPARE(m_inReady->count(), 1);
+        QSignalSpy received(m_incoming, &PeerConnection::received);
+        // L'entrant écrit sans que « out » le lise (pas de tour de boucle) : tout est dans le système, côté « out »
+        for (int i = 0; i < 5; ++i)
+            m_incoming->send({{"t", "msg"}, {"i", i}, {"x", QString(1000, 'y')}});
+        QTcpSocket *inSocket = m_incoming->findChild<QTcpSocket *>();
+        QVERIFY(inSocket);
+        QVERIFY(inSocket->waitForBytesWritten(2000));
+        while (inSocket->bytesToWrite() > 0 && inSocket->waitForBytesWritten(2000)) {
+        }
+        QTest::qSleep(50); // arrivé chez « out », dans le système
+        out->send({{"t", "bye"}});
+        out->close();
+        delete out;
+        QTRY_COMPARE_WITH_TIMEOUT(received.count(), 1, 5000);
+        QCOMPARE(received.last().at(0).toJsonObject().value("t").toString(), QString("bye"));
+        QTRY_COMPARE(m_inClosed->count(), 1);
+    }
+
     void rejectsOversizedFrame()
     {
         QTcpSocket *raw = rawSocket();

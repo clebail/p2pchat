@@ -8,6 +8,12 @@
 #include <QTcpSocket>
 #include <QtEndian>
 
+#ifdef Q_OS_WIN
+#  include <winsock2.h>
+#else
+#  include <sys/socket.h>
+#endif
+
 static const QByteArray Magic("P2PCHAT1");
 static constexpr quint32 MaxFrame = 256 * 1024;
 
@@ -16,6 +22,23 @@ static const QByteArray TagContext("p2pchat-secret-tag-v1");
 static constexpr int TagBytes = 8;
 static constexpr int MaxSecrets = 4; // le secret actuel et quelques précédents
 static constexpr int LingerMs = 10000; // fermeture : temps laissé au socket pour envoyer ce qui reste
+
+namespace {
+
+// Fin de l'écriture (FIN), la lecture restant ouverte : le correspondant lit nos derniers octets, puis ferme
+void shutdownWrite(QTcpSocket *socket)
+{
+    const qintptr fd = socket->socketDescriptor();
+    if (fd == -1 || socket->state() != QAbstractSocket::ConnectedState)
+        return;
+#ifdef Q_OS_WIN
+    ::shutdown(SOCKET(fd), SD_SEND);
+#else
+    ::shutdown(int(fd), SHUT_WR);
+#endif
+}
+
+} // namespace
 
 PeerConnection::PeerConnection(QTcpSocket *socket, bool outgoing, const QByteArray &psk, const QString &nickname,
                                const QString &ownOnion, const QByteArray &identitySeed, QObject *parent)
@@ -336,18 +359,32 @@ void PeerConnection::fail(const QString &reason)
     m_handshakeTimer.stop();
     m_pingTimer.stop();
     m_idleTimer.stop();
-    // Le socket nous survit jusqu'à ce que ses derniers octets (une annonce de départ…) soient partis : détruit avec
-    // nous (supprimés juste après la fermeture), il les abandonnerait, l'écriture n'étant pas finie (Windows
-    // surtout). Rattaché à notre parent pour ne pas fuir s'il ne se déconnecte jamais.
+    // Le socket nous survit jusqu'à ce que ses derniers octets (une annonce de départ…) soient partis et lus : détruit
+    // avec nous (supprimés juste après la fermeture), il les abandonnerait. Fermé tant que le correspondant nous
+    // écrit encore (octets reçus et pas lus), il couperait la connexion brutalement (RST : Windows toujours, Linux
+    // aussi), et le correspondant pourrait perdre nos derniers octets. Donc : tout ce qui arrive est lu et jeté, la
+    // fin de l'écriture annoncée une fois tout parti, et le socket détruit quand le correspondant ferme à son tour.
+    // Rattaché à notre parent pour ne pas fuir s'il ne se déconnecte jamais.
     QTcpSocket *socket = m_socket;
     m_socket = nullptr;
     socket->disconnect(this);
     socket->setParent(parent());
     connect(socket, &QAbstractSocket::disconnected, socket, &QObject::deleteLater);
+    connect(socket, &QAbstractSocket::errorOccurred, socket, &QObject::deleteLater);
     QTimer::singleShot(LingerMs, socket, &QObject::deleteLater); // correspondant muet : on n'attend pas plus
-    socket->flush();
-    socket->disconnectFromHost();
-    if (socket->state() == QAbstractSocket::UnconnectedState)
-        socket->deleteLater(); // déjà fermé (ou jamais connecté) : rien à attendre
+    if (socket->state() != QAbstractSocket::ConnectedState) {
+        socket->abort();
+        socket->deleteLater(); // pas (ou plus) connecté : rien à envoyer ni à attendre
+    } else {
+        connect(socket, &QIODevice::readyRead, socket, [socket] { socket->readAll(); });
+        connect(socket, &QIODevice::bytesWritten, socket, [socket] {
+            if (socket->bytesToWrite() == 0)
+                shutdownWrite(socket);
+        });
+        socket->readAll();
+        socket->flush();
+        if (socket->bytesToWrite() == 0)
+            shutdownWrite(socket);
+    }
     emit closed(reason);
 }
