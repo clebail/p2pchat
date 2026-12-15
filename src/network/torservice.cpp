@@ -1,5 +1,7 @@
 #include "torservice.h"
 
+#include "filestore.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -28,12 +30,6 @@ QString torPath(const QString &p)
     QString s = QDir::fromNativeSeparators(QDir(p).absolutePath());
     s.replace('\\', "\\\\").replace('"', "\\\"");
     return '"' + s + '"';
-}
-
-void makePrivateDir(const QString &path)
-{
-    QDir().mkpath(path);
-    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 }
 
 } // namespace
@@ -141,7 +137,7 @@ void TorService::start()
         fail(tr("tor est introuvable sur cet ordinateur"));
         return;
     }
-    makePrivateDir(m_dataDir);
+    Files::makePrivateDir(m_dataDir); // tor refuse lui-même un dossier que d'autres peuvent lire
     m_socksPort = freeLocalPort();
 
     const QString torrcPath = m_dataDir + "/torrc";

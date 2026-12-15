@@ -19,6 +19,18 @@
 #include <QTemporaryFile>
 #include <QtEndian>
 
+#if defined(Q_OS_WIN)
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#elif defined(Q_OS_MACOS)
+#  include <sys/xattr.h>
+#endif
+#ifdef Q_OS_UNIX
+#  include <unistd.h>
+#endif
+
 namespace Files {
 
 namespace {
@@ -670,6 +682,47 @@ void FileStore::clear()
         if (isLegacyName(base) || isSealedName(base) || isTemporaryName(name))
             QFile::remove(e.absoluteFilePath());
     }
+}
+
+// ---------------------------------------------------------------- Dossiers et marques
+
+bool makePrivateDir(const QString &path)
+{
+    QDir().mkpath(path);
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    const QFileInfo info(path);
+    if (!info.isDir() || info.isSymLink())
+        return false;
+#ifdef Q_OS_UNIX
+    constexpr auto Others = QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup | QFile::ReadOther
+                            | QFile::WriteOther | QFile::ExeOther;
+    return info.ownerId() == ::getuid() && !(info.permissions() & Others);
+#else
+    return true;
+#endif
+}
+
+void markFromInternet(const QString &path)
+{
+#if defined(Q_OS_WIN)
+    const std::wstring stream = QDir::toNativeSeparators(path).toStdWString() + L":Zone.Identifier";
+    const HANDLE h = ::CreateFileW(stream.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+                                   nullptr);
+    if (h != INVALID_HANDLE_VALUE) {
+        const char zone[] = "[ZoneTransfer]\r\nZoneId=3\r\n";
+        DWORD written = 0;
+        ::WriteFile(h, zone, DWORD(sizeof(zone) - 1), &written, nullptr);
+        ::CloseHandle(h);
+    }
+#elif defined(Q_OS_MACOS)
+    const QByteArray value = QStringLiteral("0081;%1;P2P Chat;")
+                                 .arg(QDateTime::currentSecsSinceEpoch(), 8, 16, QLatin1Char('0'))
+                                 .toLatin1();
+    ::setxattr(QFile::encodeName(path).constData(), "com.apple.quarantine", value.constData(), size_t(value.size()), 0,
+               0);
+#else
+    Q_UNUSED(path) // pas d'équivalent répandu sous Linux
+#endif
 }
 
 } // namespace Files

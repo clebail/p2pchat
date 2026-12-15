@@ -1,5 +1,7 @@
 #include "terminalclient.h"
 
+#include "terminalframe.h"
+
 #include <cerrno>
 #include <csignal>
 #include <cstdint>
@@ -56,15 +58,7 @@ void writeOut(const std::string &s)
 
 bool sendFrame(int fd, char type, const std::string &payload)
 {
-    const uint32_t len = uint32_t(payload.size());
-    std::string f;
-    f.reserve(5 + payload.size());
-    f += type;
-    f += char(len >> 24);
-    f += char(len >> 16);
-    f += char(len >> 8);
-    f += char(len);
-    f += payload;
+    const std::string f = TerminalFrame::encode(type, payload);
     return writeAll(fd, f.data(), f.size());
 }
 
@@ -149,14 +143,10 @@ int runTerminalClient(const char *socketPath, const char *title, const char *lan
             if (n <= 0)
                 break;
             in.append(buf, size_t(n));
-            while (in.size() >= 5) {
-                const uint32_t len = (uint32_t(uint8_t(in[1])) << 24) | (uint32_t(uint8_t(in[2])) << 16)
-                                     | (uint32_t(uint8_t(in[3])) << 8) | uint32_t(uint8_t(in[4]));
-                if (in.size() < 5 + size_t(len))
-                    break;
-                const char type = in[0];
-                const std::string payload = in.substr(5, len);
-                in.erase(0, 5 + size_t(len));
+            char type = 0;
+            std::string payload;
+            bool bad = false;
+            while (TerminalFrame::next(in, type, payload, bad)) {
                 if (type == 'D')
                     writeOut(payload);
                 else if (type == 'T')
@@ -168,7 +158,7 @@ int runTerminalClient(const char *socketPath, const char *title, const char *lan
                     ended = true;
                 }
             }
-            if (ended)
+            if (ended || bad)
                 break;
         }
     }

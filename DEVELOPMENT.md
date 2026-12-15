@@ -200,6 +200,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `mainwindow_ui.cpp` | Building the window: column, top bar and ⋮ menu, search, home screen, banners, input field |
 | `mainwindow_dialogs.cpp` | Window dialogs: invitation, members and governance, safety code, shared console |
 | `mainwindow_files.cpp` | Images and attached files: picked, pasted or dropped; opening, saving |
+| `mainwindow_apps.cpp` | Apps: installing (from a file or a conversation), sharing, the bar of apps other members use |
 | `mainwindow_link.cpp` | Linked devices: link another device, link this device to an account, unlink |
 | `mainwindow_sync.cpp` | Sync between our devices: hidden group, what the sync asks of the window |
 | `appstyle.*` | Window style sheet and drawn icons, in the colours of the current theme (`MainWindow::applyTheme`) |
@@ -287,7 +288,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 
 | File | Role |
 |---|---|
-| `filestore.*` | Attached files: splitting into pieces, hashes, storage (sealed piece by piece when the vault is open; older plain files sealed in the background), resuming, 30-day cleanup |
+| `filestore.*` | Attached files: splitting into pieces, hashes, storage (sealed piece by piece when the vault is open; older plain files sealed in the background), resuming, 30-day cleanup; private directories (`makePrivateDir`) and the « downloaded from the Internet » mark (`markFromInternet`) |
 
 **`src/apps/`**: the app platform (cf. `APP_PLATFORM.md`); not to be confused with `src/app/`, the
 application itself (start-up, main window)
@@ -340,6 +341,7 @@ application itself (start-up, main window)
 | `terminalsharing.*` | Shared console: offer, answer, cancellation, one session at a time |
 | `terminalclient.h`, `terminalclient_unix.cpp` | `p2pchat --terminal` mode run inside the terminal window (raw mode, relay to P2P Chat over a Unix socket) |
 | `terminalclient_win.cpp` | The same on Windows: opens its own console window (VT sequences), relay over a named pipe |
+| `terminalframe.h` | Frames of that local socket (type, length, content; 1 MB at most), plain C++ for both sides |
 
 **Around it**
 

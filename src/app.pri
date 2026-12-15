@@ -8,6 +8,7 @@ RESOURCES += $$PWD/../resources/resources.qrc # icône de l'application (fenêtr
 
 SOURCES += $$PWD/app/mainwindow.cpp $$PWD/app/mainwindow_ui.cpp $$PWD/app/mainwindow_dialogs.cpp \
            $$PWD/app/mainwindow_link.cpp $$PWD/app/mainwindow_sync.cpp $$PWD/app/mainwindow_files.cpp \
+           $$PWD/app/mainwindow_apps.cpp \
            $$PWD/app/appstyle.cpp $$PWD/app/phone.cpp $$PWD/network/torservice.cpp
 HEADERS += $$PWD/app/mainwindow.h $$PWD/app/appstyle.h $$PWD/app/phone.h $$PWD/notifications/notifier.h $$PWD/network/torservice.h
 
@@ -24,7 +25,8 @@ macx {
 # Console partagée : pseudo-terminal + fenêtre de terminal (Linux, macOS), ConPTY + console Windows
 INCLUDEPATH += $$PWD/terminal
 SOURCES += $$PWD/terminal/terminalsession.cpp $$PWD/terminal/terminalsharing.cpp
-HEADERS += $$PWD/terminal/terminalsession.h $$PWD/terminal/terminalsharing.h $$PWD/terminal/terminalclient.h
+HEADERS += $$PWD/terminal/terminalsession.h $$PWD/terminal/terminalsharing.h $$PWD/terminal/terminalclient.h \
+           $$PWD/terminal/terminalframe.h
 unix {
     SOURCES += $$PWD/terminal/terminalsession_unix.cpp $$PWD/terminal/terminalclient_unix.cpp
     linux:!android: LIBS += -lutil   # forkpty (glibc < 2.34) ; macOS : dans la libc

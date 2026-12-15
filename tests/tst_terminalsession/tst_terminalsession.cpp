@@ -1,4 +1,5 @@
 #include "terminalclient.h"
+#include "terminalframe.h"
 #include "terminalsession.h"
 
 #include <QFile>
@@ -54,6 +55,41 @@ private:
     }
 
 private slots:
+    // Trames du socket local : relues telles qu'écrites, même arrivées par morceaux ; une longueur démesurée fait
+    // abandonner le flux (la console ne garde pas en mémoire ce qu'on lui annonce)
+    void localFramesRoundTrip()
+    {
+        const std::string data("ls -l\r\0é", 10);
+        std::string stream = TerminalFrame::encode('D', data) + TerminalFrame::encode('E', "fin");
+        QCOMPARE(stream.size(), size_t(5 + data.size() + 5 + 3));
+        std::string in;
+        char type = 0;
+        std::string payload;
+        bool bad = false;
+        QList<QPair<char, std::string>> got;
+        for (const char c : stream) { // un octet à la fois
+            in += c;
+            while (TerminalFrame::next(in, type, payload, bad))
+                got.append({type, payload});
+            QVERIFY(!bad);
+        }
+        QCOMPARE(got.size(), 2);
+        QCOMPARE(got[0].first, 'D');
+        QVERIFY(got[0].second == data);
+        QCOMPARE(got[1].first, 'E');
+        QVERIFY(got[1].second == "fin");
+        QVERIFY(in.empty());
+
+        QVERIFY(TerminalFrame::next(in = TerminalFrame::encode('T', ""), type, payload, bad)); // contenu vide
+        QVERIFY(payload.empty() && in.empty());
+        in = std::string("D\x00\x10\x00\x01", 5); // 1 Mo + 1 annoncé
+        QVERIFY(!TerminalFrame::next(in, type, payload, bad));
+        QVERIFY(bad);
+        in = std::string("D\x00\x10\x00\x00", 5); // 1 Mo pile : on attend la suite
+        QVERIFY(!TerminalFrame::next(in, type, payload, bad));
+        QVERIFY(!bad);
+    }
+
     void initTestCase()
     {
         QVERIFY(m_dir.isValid());

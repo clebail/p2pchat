@@ -1,6 +1,7 @@
 #include "terminalsession.h"
 
 #include "protocol.h"
+#include "terminalframe.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -151,7 +152,7 @@ void TerminalSession::onLocalReadyRead()
     m_localIn += m_local->readAll();
     while (m_localIn.size() >= 5) {
         const quint32 len = qFromBigEndian<quint32>(m_localIn.constData() + 1);
-        if (len > 1024 * 1024) {
+        if (len > TerminalFrame::MaxPayload) {
             end(tr("trame locale invalide"));
             return;
         }

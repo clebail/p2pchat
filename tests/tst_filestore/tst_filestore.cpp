@@ -6,6 +6,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QRandomGenerator>
 #include <QTemporaryDir>
 #include <QRegularExpression>
@@ -407,6 +408,37 @@ private slots:
         QVERIFY(!QFile::exists(latePath));
         QVERIFY(store.legacyFiles().isEmpty());
         QCOMPARE(store.complete(), QStringList({id}));
+    }
+
+    // Copies en clair des fichiers ouverts, paquets partagés, dossier de tor : un dossier à nous seuls, sinon refusé
+    void privateDirsAreOurs()
+    {
+        QTemporaryDir tmp;
+        const QString dir = tmp.filePath("a/b");
+        QVERIFY(Files::makePrivateDir(dir)); // créé, parents compris
+        QVERIFY(QFileInfo(dir).isDir());
+        QVERIFY(Files::makePrivateDir(dir)); // déjà là
+#ifdef Q_OS_UNIX
+        const auto others = QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup | QFile::ReadOther
+                            | QFile::WriteOther | QFile::ExeOther;
+        QVERIFY(!(QFileInfo(dir).permissions() & others));
+        QVERIFY(QFile::setPermissions(dir, QFile::permissions(dir) | QFile::ReadOther | QFile::WriteOther));
+        QVERIFY(Files::makePrivateDir(dir)); // droits réduits de nouveau
+        QVERIFY(!(QFileInfo(dir).permissions() & others));
+        // Un lien vers un dossier (préparé par un autre pour nous faire écrire ailleurs) : refusé
+        const QString link = tmp.filePath("lien");
+        QVERIFY(QFile::link(dir, link));
+        QVERIFY(!Files::makePrivateDir(link));
+#endif
+        // Un fichier à la place du dossier : refusé
+        const QString file = tmp.filePath("fichier");
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+        QVERIFY(!Files::makePrivateDir(file));
+
+        Files::markFromInternet(file); // sans effet visible ici (Linux) ; ne doit rien casser
+        QVERIFY(QFileInfo::exists(file));
     }
 };
 

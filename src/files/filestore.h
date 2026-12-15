@@ -37,6 +37,12 @@ QString sanitizeName(const QString &name);
 // Pas d'un type courant et sûr (image, document, son, vidéo, archive) : peut-être un programme, un script ou un
 // raccourci ; avertir avant de l'ouvrir
 bool isRisky(const QString &name);
+// Dossier à nous seuls : créé au besoin, ses droits réduits à nous ; false s'il n'en est pas un (lien, fichier) ou
+// appartient à un autre ou reste accessible à d'autres (Unix)
+bool makePrivateDir(const QString &path);
+// Marque « téléchargé d'Internet » : le système avertit ou protège à l'ouverture (Windows : SmartScreen, mode
+// protégé d'Office ; macOS : Gatekeeper). Rien sous Linux (pas d'équivalent répandu)
+void markFromInternet(const QString &path);
 // « 850 Ko », « 2,3 Mo »
 QString formatSize(qint64 bytes);
 
