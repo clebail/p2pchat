@@ -1780,6 +1780,70 @@ private slots:
         QVERIFY(e.store->personKey() != a.store->personKey());
     }
 
+    // Deux postes présentent le même code au même moment : un seul reçoit la personne, l'autre est refusé
+    void linkingCodeUsedTwiceAtOnce()
+    {
+        Peer &a = peer('a'), &e = peer('e'), &f = peer('f');
+        a.node->createGroup();
+        a.node->setOnline(a.onion);
+        Linking l = startLinking(a, e);
+        auto *s = new QTcpSocket; // lancé avant que la première liaison n'ait abouti
+        s->setProxy(QNetworkProxy::NoProxy);
+        s->connectToHost(QHostAddress::LocalHost, l.board->port());
+        DeviceLink::Guest rival(*f.store, f.onion, l.host->code(), s);
+        QSignalSpy rivalLinked(&rival, &DeviceLink::Guest::linked), rivalFailed(&rival, &DeviceLink::Guest::failed);
+        QTRY_COMPARE(l.guestLinked->count() + rivalLinked.count(), 1);
+        QTRY_COMPARE(l.guestFailed->count() + rivalFailed.count(), 1);
+        QTest::qWait(300); // rien de plus ne vient
+        QCOMPARE(l.hostLinked->count(), 1);
+        QCOMPARE(l.guestLinked->count() + rivalLinked.count(), 1);
+        const bool eWon = l.guestLinked->count() == 1;
+        Peer &winner = eWon ? e : f, &loser = eWon ? f : e;
+        QCOMPARE(winner.store->personKey(), a.store->personKey());
+        QVERIFY(loser.store->personKey() != a.store->personKey());
+        QVERIFY(a.store->isMyDevice(winner.onion));
+        QVERIFY(!a.store->isMyDevice(loser.onion));
+    }
+
+    // Liaison interrompue après l'envoi de la personne (avant le certificat) : le code ne resservira pas
+    void interruptedLinkingSpendsTheCode()
+    {
+        Peer &a = peer('a'), &f = peer('f'), &g = peer('g');
+        a.node->createGroup();
+        a.node->setOnline(a.onion);
+        DeviceLink::Host host(*a.store, a.onion, {}, {}, 60000);
+        Switchboard board;
+        QVERIFY(board.listen());
+        board.add(a.node.get());
+        board.setLinkHost(&host);
+        // Un poste qui reçoit l'offre puis disparaît (fermé, plantage…) sans envoyer son certificat
+        auto *s = new QTcpSocket;
+        s->setProxy(QNetworkProxy::NoProxy);
+        s->connectToHost(QHostAddress::LocalHost, board.port());
+        auto *raw = new PeerConnection(s, true, host.code().secret, f.nick, f.onion, f.store->identitySeed(), this);
+        QSignalSpy refused(&host, &DeviceLink::Host::refused);
+        bool offered = false;
+        connect(raw, &PeerConnection::received, this, [&offered, raw](const QJsonObject &o) {
+            if (o.value("t").toString() == "link-offer") {
+                offered = true;
+                raw->close();
+            }
+        });
+        QTRY_VERIFY(offered);
+        QTRY_COMPARE(refused.count(), 1);
+        QCOMPARE(refused.at(0).at(0).toString(), QString("liaison interrompue"));
+        QVERIFY(!host.isActive());
+
+        auto *s2 = new QTcpSocket;
+        s2->setProxy(QNetworkProxy::NoProxy);
+        s2->connectToHost(QHostAddress::LocalHost, board.port());
+        DeviceLink::Guest again(*g.store, g.onion, host.code(), s2);
+        QSignalSpy failed(&again, &DeviceLink::Guest::failed);
+        QTRY_COMPARE(failed.count(), 1);
+        QVERIFY(g.store->personKey() != a.store->personKey());
+        QVERIFY(!a.store->isMyDevice(f.onion) && !a.store->isMyDevice(g.onion));
+    }
+
     // Administrateur : nos autres postes le deviennent aussi, une fois (un retrait ensuite est respecté)
     void myDevicesBecomeAdmins()
     {

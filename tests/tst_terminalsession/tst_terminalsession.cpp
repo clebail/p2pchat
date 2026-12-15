@@ -99,6 +99,43 @@ private slots:
         QVERIFY(p.host->isEnded() && p.guest->isEnded());
     }
 
+    // La main retirée en cours de session : les frappes suivantes de l'invité n'arrivent plus au shell, et il ne
+    // peut ni se la redonner (term-ctl) ni passer outre (term-data envoyé quand même)
+    void controlRevokedMidSession()
+    {
+        setKeys("hote", "sleep 12\n");
+        setKeys("invite", "sleep 1; printf 'echo avant-$((1+1))\\n'; sleep 3; printf 'echo apres-$((2+2))\\n'; sleep 6\n");
+        Pair p = startPair(true);
+        QTRY_VERIFY_WITH_TIMEOUT(screen("hote").contains("avant-2"), 10000);
+
+        p.host->setControl(false);
+        QTRY_VERIFY(!p.guest->control());
+        p.host->handlePeerMessage({{"t", "term-ctl"}, {"sid", "sid-1"}, {"ctl", true}}); // l'invité se la redonne
+        QVERIFY(!p.host->control());
+        const QByteArray forced = QByteArray("echo force-$((3+3))\n").toBase64(QByteArray::Base64UrlEncoding);
+        p.host->handlePeerMessage({{"t", "term-data"}, {"sid", "sid-1"}, {"d", QString::fromLatin1(forced)}});
+        QTest::qWait(4500); // l'invité a tapé sa seconde commande
+        QVERIFY2(!screen("hote").contains("apres-4"), qPrintable(screen("hote")));
+        QVERIFY2(!screen("hote").contains("force-6"), qPrintable(screen("hote")));
+        p.host->end("vous avez arrêté le partage");
+    }
+
+    // L'hôte arrête le partage pendant une commande de l'invité : elle ne va pas à son terme
+    void endingTheSessionStopsTheRunningCommand()
+    {
+        const QString marker = m_dir.filePath("apres-fin");
+        QFile::remove(marker);
+        setKeys("hote", "sleep 10\n");
+        setKeys("invite", "sleep 1; printf 'sleep 3; touch \"$FAKE_DIR/apres-fin\"; echo fini-$((5+5))\\n'; sleep 8\n");
+        Pair p = startPair(true);
+        QTRY_VERIFY_WITH_TIMEOUT(screen("hote").contains("apres-fin"), 10000); // commande lancée
+        p.host->end("vous avez arrêté le partage");
+        QTRY_COMPARE(p.guestEnded->count(), 1);
+        QTest::qWait(4500); // la commande aurait fini
+        QVERIFY(!screen("hote").contains("fini-10"));
+        QVERIFY(!QFile::exists(marker)); // dans le dossier du test (le shell part du dossier personnel)
+    }
+
     void shellExitEndsTheSession()
     {
         setKeys("hote", "sleep 1; printf 'exit\\n'; sleep 5\n");
