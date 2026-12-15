@@ -31,12 +31,23 @@ PeerConnection::PeerConnection(QTcpSocket *socket, bool outgoing, const QByteArr
         return m_state == Connecting || !m_receivedAny ? tr("correspondant injoignable (programme fermé de son côté ?)")
                                                        : tr("le correspondant s'est déconnecté");
     };
-    connect(socket, &QTcpSocket::disconnected, this, [this, lost] { fail(lost()); });
-    connect(socket, &QTcpSocket::errorOccurred, this, [this, lost](QAbstractSocket::SocketError err) {
-        if (err == QAbstractSocket::ProxyConnectionRefusedError || err == QAbstractSocket::ProxyNotFoundError)
+    // Ce qui reste à lire est lu avant de fermer : le correspondant a pu écrire juste avant de raccrocher (une
+    // annonce de départ…), et selon le système la coupure peut être signalée avant ces derniers octets (Windows)
+    auto drain = [this] {
+        if (m_socket && m_state != Closed && m_socket->bytesAvailable() > 0)
+            onReadyRead();
+    };
+    connect(socket, &QTcpSocket::disconnected, this, [this, lost, drain] {
+        drain();
+        fail(lost());
+    });
+    connect(socket, &QTcpSocket::errorOccurred, this, [this, lost, drain](QAbstractSocket::SocketError err) {
+        if (err == QAbstractSocket::ProxyConnectionRefusedError || err == QAbstractSocket::ProxyNotFoundError) {
             fail(tr("Tor ne répond pas"));
-        else
-            fail(lost());
+            return;
+        }
+        drain();
+        fail(lost());
     });
 
     // Via Tor, le premier circuit vers un service onion prend souvent 5 à 20 s, mais une requête
