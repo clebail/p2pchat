@@ -43,7 +43,15 @@ QString generate(int length, bool symbols)
 
 // ---------------------------------------------------------------- Import CSV
 
-QString siteHost(const QString &url)
+namespace {
+
+struct Site
+{
+    QString scheme, host; // host vide : pas un site web
+};
+
+// Sans schéma (« exemple.fr ») : https
+Site site(const QString &url)
 {
     const QString text = url.trimmed();
     if (text.isEmpty())
@@ -54,15 +62,35 @@ QString siteHost(const QString &url)
     QString host = u.host().toLower();
     if (host.endsWith(QLatin1Char('.')))
         host.chop(1);
-    if (host.startsWith(QLatin1String("www.")))
-        host.remove(0, 4);
-    return host.contains(QLatin1Char('.')) || host == QLatin1String("localhost") ? host : QString();
+    if (!host.contains(QLatin1Char('.')) && host != QLatin1String("localhost"))
+        return {};
+    return {u.scheme(), host};
+}
+
+QString withoutWww(const QString &host)
+{
+    return host.startsWith(QLatin1String("www.")) ? host.mid(4) : host;
+}
+
+} // namespace
+
+QString siteHost(const QString &url)
+{
+    return withoutWww(site(url).host);
 }
 
 bool siteMatches(const QString &entryUrl, const QString &pageUrl)
 {
-    const QString entry = siteHost(entryUrl), page = siteHost(pageUrl);
-    return !entry.isEmpty() && !page.isEmpty() && (page == entry || page.endsWith(QLatin1Char('.') + entry));
+    const Site entry = site(entryUrl), page = site(pageUrl);
+    if (entry.host.isEmpty() || page.host.isEmpty())
+        return false;
+    // Une page en clair ne reçoit que ce qui a été enregistré pour une page en clair (sauf sur ce poste même)
+    if (page.scheme == QLatin1String("http") && entry.scheme != QLatin1String("http")
+        && page.host != QLatin1String("localhost"))
+        return false;
+    // « www. » ôté de la page seulement : l'entrée « www.github.io » ne vaut pas pour tous les sites de github.io
+    const QString pageHost = withoutWww(page.host);
+    return pageHost == withoutWww(entry.host) || pageHost.endsWith(QLatin1Char('.') + entry.host);
 }
 
 namespace {

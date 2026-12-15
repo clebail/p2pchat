@@ -15,7 +15,8 @@ QString generate(int length = 20, bool symbols = true);
 // Le site d'une adresse (« https://www.Exemple.fr:8443/x » ou « exemple.fr » : « exemple.fr ») : hôte en minuscules,
 // sans « www. » ; vide si ce n'est pas un site web
 QString siteHost(const QString &url);
-// L'entrée (entryUrl) vaut-elle pour la page (pageUrl) : même site, ou page sur un de ses sous-domaines
+// L'entrée (entryUrl) vaut-elle pour la page (pageUrl) : même site, ou page sur un de ses sous-domaines (« www. »
+// n'élargit pas l'entrée), et jamais une entrée https (ou sans schéma) pour une page http
 bool siteMatches(const QString &entryUrl, const QString &pageUrl);
 
 // Export CSV d'un autre gestionnaire (RoboForm, Bitwarden, Chrome, Firefox, KeePassXC…) : colonnes reconnues par

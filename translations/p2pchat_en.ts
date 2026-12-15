@@ -2041,10 +2041,6 @@ with the invited person</translation>
         <translation>Passwords…</translation>
     </message>
     <message>
-        <source>votre autre poste %1…</source>
-        <translation>your other device %1…</translation>
-    </message>
-    <message>
         <source>Mots de passe</source>
         <translation>Passwords</translation>
     </message>
@@ -2109,6 +2105,10 @@ Only accept it if you just clicked “Pair” in your browser.</translation>
     <message>
         <source>Les notifications indiquent seulement qui a écrit, pas ce qui est écrit.</source>
         <translation>Notifications only show who wrote, not what was written.</translation>
+    </message>
+    <message>
+        <source>votre autre poste</source>
+        <translation>your other device</translation>
     </message>
 </context>
 <context>
@@ -2243,10 +2243,6 @@ Only accept it if you just clicked “Pair” in your browser.</translation>
     <message>
         <source>Site :</source>
         <translation>Website:</translation>
-    </message>
-    <message>
-        <source>Pas de notes</source>
-        <translation>No notes</translation>
     </message>
     <message>
         <source>Modifier…</source>
@@ -2491,6 +2487,10 @@ Without another device, they are lost. Continue?</translation>
     <message>
         <source>Extension pour Chrome…</source>
         <translation>Chrome extension…</translation>
+    </message>
+    <message>
+        <source>Modifié le %1 sur %2, enregistré par %3</source>
+        <translation>Modified on %1 on %2, saved by %3</translation>
     </message>
 </context>
 <context>

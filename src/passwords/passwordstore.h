@@ -52,8 +52,11 @@ struct Entry
 {
     QString id;       // 16 chiffres hexadécimaux ; vide : nouvelle entrée
     QString title, url, login, password, notes;
-    QString editedBy; // poste de la dernière modification
+    QString editedBy; // poste de la dernière modification, tel que l'entrée le dit (chiffré, non signé)
     qint64 editedAt = 0;
+    // Poste qui a signé la version qu'on a : celui de la modification, ou celui qui l'a rechiffrée (changement de
+    // clé). Un membre du coffre peut écrire n'importe quel editedBy, pas celui-ci
+    QString savedBy;
 };
 
 // Ce que le coffre demande à l'application : qui est ce poste, qui a droit à quoi

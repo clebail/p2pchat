@@ -338,6 +338,7 @@ bool Store::decrypt(const Record &r, Entry &e) const
     e.notes = o.value("n").toString();
     e.editedBy = o.value("by").toString();
     e.editedAt = Protocol::jsonInteger(o.value("at"));
+    e.savedBy = r.author;
     return true;
 }
 

@@ -252,6 +252,7 @@ private slots:
         QCOMPARE(titles(*a.store), (QStringList{"Banque=trois", "Mail=deux"}));
         const Entry read = a.store->entries(Passwords::personal()).first();
         QCOMPARE(read.editedBy, a.dir.onion);
+        QCOMPARE(read.savedBy, a.dir.onion);
         QVERIFY(read.editedAt > 0);
         QCOMPARE(read.url, QString("https://banque.example"));
         QVERIFY(a.store->remove(Passwords::personal(), mail.id));
@@ -496,6 +497,49 @@ private slots:
         QCOMPARE(b.store->entries(Passwords::personal()).first().title, QString("Site 000"));
     }
 
+    void sitesMatch_data()
+    {
+        QTest::addColumn<QString>("entry");
+        QTest::addColumn<QString>("page");
+        QTest::addColumn<bool>("match");
+        QTest::newRow("même site") << "https://exemple.fr/login" << "https://exemple.fr/" << true;
+        QTest::newRow("sans schéma") << "exemple.fr" << "https://exemple.fr/" << true;
+        QTest::newRow("majuscules, point final") << "https://Exemple.FR." << "https://exemple.fr/x" << true;
+        QTest::newRow("sous-domaine de la page") << "exemple.fr" << "https://compte.exemple.fr/" << true;
+        QTest::newRow("www de la page") << "exemple.fr" << "https://www.exemple.fr/" << true;
+        QTest::newRow("www de l'entrée") << "www.exemple.fr" << "https://exemple.fr/" << true;
+        QTest::newRow("www n'élargit pas") << "www.github.io" << "https://pirate.github.io/" << false;
+        QTest::newRow("www sous-domaine") << "www.exemple.fr" << "https://compte.exemple.fr/" << false;
+        QTest::newRow("autre site") << "exemple.fr" << "https://exemple.com/" << false;
+        QTest::newRow("suffixe sans point") << "exemple.fr" << "https://monexemple.fr/" << false;
+        QTest::newRow("domaine parent") << "compte.exemple.fr" << "https://exemple.fr/" << false;
+        QTest::newRow("https vers http") << "https://exemple.fr" << "http://exemple.fr/" << false;
+        QTest::newRow("sans schéma vers http") << "exemple.fr" << "http://exemple.fr/" << false;
+        QTest::newRow("http vers http") << "http://exemple.fr" << "http://exemple.fr/" << true;
+        QTest::newRow("http vers https") << "http://exemple.fr" << "https://exemple.fr/" << true;
+        QTest::newRow("localhost en clair") << "localhost:8080" << "http://localhost:8080/" << true;
+        QTest::newRow("pas un site") << "exemple.fr" << "chrome://settings" << false;
+        QTest::newRow("fichier") << "exemple.fr" << "file:///home/x" << false;
+        QTest::newRow("entrée vide") << "" << "https://exemple.fr/" << false;
+        QTest::newRow("hôte sans point") << "intranet" << "https://intranet/" << false;
+    }
+
+    void sitesMatch()
+    {
+        QFETCH(QString, entry);
+        QFETCH(QString, page);
+        QFETCH(bool, match);
+        QCOMPARE(Passwords::siteMatches(entry, page), match);
+    }
+
+    void siteHostIsShort()
+    {
+        QCOMPARE(Passwords::siteHost("https://www.Exemple.fr:8443/x"), QString("exemple.fr"));
+        QCOMPARE(Passwords::siteHost("exemple.fr"), QString("exemple.fr"));
+        QCOMPARE(Passwords::siteHost("ftp://exemple.fr"), QString());
+        QCOMPARE(Passwords::siteHost("   "), QString());
+    }
+
     void generatedPasswordsAreStrong()
     {
         QSet<QString> seen;
@@ -635,6 +679,31 @@ private slots:
             for (const QJsonObject &batch : b.store->answer(inv, a.dir.onion))
                 c.store->merge(batch);
         QVERIFY(!titles(*c.store, "g").contains("Wifi=nouveau"));
+    }
+
+    // Le poste qui a signé une entrée est connu à côté de celui qu'elle annonce (que tout membre peut écrire) :
+    // rechiffrée lors d'un changement de clé, elle reste « modifiée sur » son poste d'origine, « enregistrée par »
+    // celui qui l'a rechiffrée
+    void signerIsKnownBesideTheClaimedDevice()
+    {
+        Device &a = device('a', "alice"), &b = device('b', "bob"), &c = device('c', "carole");
+        m_world.groups["g"] = {a.dir.onion, b.dir.onion, c.dir.onion};
+        for (Device *d : {&a, &b, &c})
+            QVERIFY(d->store->setMasterPassword("phrase"));
+        QVERIFY(a.store->createVault("g"));
+        meet(a, b, {"g"});
+        meet(a, c, {"g"}); // Carole a la clé : son départ en fera changer
+        Entry box = entry("Box", "1234");
+        QVERIFY(b.store->put("g", box));
+        meet(a, b, {"g"});
+        QCOMPARE(a.store->entries("g").first().savedBy, b.dir.onion);
+
+        m_world.groups["g"].remove(c.dir.onion); // changement de clé : A rechiffre l'entrée de B
+        a.store->maintain();
+        const Entry read = a.store->entries("g").first();
+        QCOMPARE(read.password, QString("1234"));
+        QCOMPARE(read.editedBy, b.dir.onion);
+        QCOMPARE(read.savedBy, a.dir.onion);
     }
 
     void entriesMoveBetweenVaults()

@@ -605,12 +605,17 @@ void PasswordDialog::showDetail()
     m_url->setToolTip(entry.url);
     m_notes->setPlainText(entry.notes);
     m_notes->setVisible(!entry.notes.isEmpty());
-    m_edited->setText(any && entry.editedAt > 0
-                          ? tr("Modifié le %1 sur %2")
-                                .arg(QLocale().toString(QDateTime::fromMSecsSinceEpoch(entry.editedAt),
-                                                        QLocale::ShortFormat),
-                                     deviceName(entry.editedBy))
-                          : QString());
+    QString edited;
+    if (any && entry.editedAt > 0) {
+        const QString when =
+            QLocale().toString(QDateTime::fromMSecsSinceEpoch(entry.editedAt), QLocale::ShortFormat);
+        // Le poste annoncé n'est pas celui qui a signé : rechiffrée depuis, ou attribuée à un autre par un membre
+        edited = entry.savedBy.isEmpty() || entry.savedBy == entry.editedBy
+                     ? tr("Modifié le %1 sur %2").arg(when, deviceName(entry.editedBy))
+                     : tr("Modifié le %1 sur %2, enregistré par %3")
+                           .arg(when, deviceName(entry.editedBy), deviceName(entry.savedBy));
+    }
+    m_edited->setText(edited);
 }
 
 // ---------------------------------------------------------------- Mot de passe maître
