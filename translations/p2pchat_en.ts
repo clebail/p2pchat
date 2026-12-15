@@ -63,6 +63,10 @@
         <source>Une application tourne dans un bac à sable : elle n&apos;a accès ni au réseau, ni à vos fichiers, ni à vos clés, et ne publie rien dans une conversation sans une action de votre part dans sa fenêtre. Elle est installée pour toutes vos conversations, et se désinstalle depuis 🧩 → Applications installées.</source>
         <translation>An app runs in a sandbox: it has no access to the network, your files or your keys, and publishes nothing in a conversation without an action of yours in its window. It is installed for all your conversations, and uninstalled from 🧩 → Installed apps.</translation>
     </message>
+    <message>
+        <source>Attention : exactement la même application a aussi été partagée sous la signature de %1. L&apos;un des deux a signé le travail de l&apos;autre : installez la version de son véritable auteur, ses mises à jour viendront de lui.</source>
+        <translation>Warning: exactly the same app was also shared under the signature of %1. One of them signed the other&apos;s work: install the version of its real author, its updates will come from them.</translation>
+    </message>
 </context>
 <context>
     <name>AppSession</name>
@@ -2109,6 +2113,10 @@ Only accept it if you just clicked “Pair” in your browser.</translation>
     <message>
         <source>votre autre poste</source>
         <translation>your other device</translation>
+    </message>
+    <message>
+        <source>quelqu&apos;un d&apos;inconnu</source>
+        <translation>someone unknown</translation>
     </message>
 </context>
 <context>

@@ -19,12 +19,14 @@ class AppInstallDialog : public QDialog
 {
     Q_OBJECT
 public:
+    // otherAuthors : les noms de ceux qui ont signé le même contenu (cf. AppSharing::otherAuthors)
     AppInstallDialog(const Apps::Package &package, const QString &author,
-                      const std::optional<Apps::Package> &replaced, QWidget *parent = nullptr);
+                      const std::optional<Apps::Package> &replaced, const QStringList &otherAuthors = {},
+                      QWidget *parent = nullptr);
 
     // Le texte montré (texte brut), pour les tests
     static QString describe(const Apps::Package &package, const QString &author,
-                            const std::optional<Apps::Package> &replaced);
+                            const std::optional<Apps::Package> &replaced, const QStringList &otherAuthors = {});
     static QString groupedFingerprint(const QString &fingerprint); // « 5f4d ce81 … », plus facile à comparer
 };
 

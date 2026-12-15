@@ -75,6 +75,10 @@ public:
     // pas encore annoncé ; jamais un trop gros ni un arrivé qui n'est pas cette version de cette app. Vide : rien
     QString offeredFile(const QString &app, const QString &version) const;
     QByteArray offeredArchive(const QString &app, const QString &version) const; // arrivé et vérifié ; vide sinon
+    // Auteurs (clés) des autres fichiers offerts et arrivés qui ont exactement le contenu de ce paquet, mais une autre
+    // signature : l'un des deux a re-signé le jeu de l'autre, et n'en est pas l'auteur (ses mises à jour, venues de
+    // lui, n'avertiraient plus d'un changement d'auteur)
+    QList<QByteArray> otherAuthors(const Apps::Package &package) const;
     // Le contenu d'un fichier reçu qui peut être un .p2papp (Package::MaxArchiveBytes au plus) ; vide : pas (encore)
     // là, ou trop gros
     static QByteArray receivedArchive(GroupNode &node, const QString &fileId);

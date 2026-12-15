@@ -163,6 +163,21 @@ QByteArray AppSharing::offeredArchive(const QString &app, const QString &version
     return !fileId.isEmpty() && m_node.files().has(fileId) ? receivedArchive(m_node, fileId) : QByteArray();
 }
 
+QList<QByteArray> AppSharing::otherAuthors(const Apps::Package &package) const
+{
+    QList<QByteArray> out;
+    if (package.fingerprint.isEmpty())
+        return out;
+    for (const QString &fileId : offers(package.id, package.versionTag())) {
+        if (!m_node.files().has(fileId))
+            continue; // pas arrivé : son auteur n'est pas encore connu
+        const std::optional<Apps::Package> &p = packageOf(fileId);
+        if (p && p->fingerprint == package.fingerprint && p->author != package.author && !out.contains(p->author))
+            out << p->author;
+    }
+    return out;
+}
+
 bool AppSharing::usedHere(const QString &app, const QString &version) const
 {
     const QString me = m_table->me(), cited = version + QLatin1Char(':');

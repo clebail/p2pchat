@@ -8,6 +8,7 @@
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLocale>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
@@ -37,7 +38,7 @@ QString AppInstallDialog::groupedFingerprint(const QString &fingerprint)
 }
 
 QString AppInstallDialog::describe(const Apps::Package &p, const QString &author,
-                                    const std::optional<Apps::Package> &replaced)
+                                    const std::optional<Apps::Package> &replaced, const QStringList &otherAuthors)
 {
     QStringList lines;
     lines << tr("%1 %2, version %3 (%4)").arg(p.icon, p.name, QString::number(p.version), kindText(p.kind));
@@ -47,6 +48,11 @@ QString AppInstallDialog::describe(const Apps::Package &p, const QString &author
     lines << (author.isEmpty() ? tr("Auteur : inconnu. Il ne fait pas partie de cette conversation : installez cette "
                                     "application seulement si vous savez d'où elle vient.")
                                : tr("Auteur : %1 (signature vérifiée)").arg(author));
+    if (!otherAuthors.isEmpty())
+        lines << tr("Attention : exactement la même application a aussi été partagée sous la signature de %1. "
+                    "L'un des deux a signé le travail de l'autre : installez la version de son véritable auteur, "
+                    "ses mises à jour viendront de lui.")
+                     .arg(QLocale().createSeparatedList(otherAuthors));
     lines << tr("Empreinte : %1").arg(groupedFingerprint(p.fingerprint));
     lines << tr("Taille : %1").arg(Files::formatSize(p.size));
     if (replaced) {
@@ -68,14 +74,15 @@ QString AppInstallDialog::describe(const Apps::Package &p, const QString &author
 }
 
 AppInstallDialog::AppInstallDialog(const Apps::Package &package, const QString &author,
-                                     const std::optional<Apps::Package> &replaced, QWidget *parent)
+                                     const std::optional<Apps::Package> &replaced, const QStringList &otherAuthors,
+                                     QWidget *parent)
     : QDialog(parent)
 {
     setWindowTitle(tr("Installer une application"));
     if (!package.icon.isEmpty())
         setWindowIcon(ChatStyle::emojiIcon(package.icon));
     auto *layout = new QVBoxLayout(this);
-    auto *text = new QLabel(describe(package, author, replaced), this);
+    auto *text = new QLabel(describe(package, author, replaced, otherAuthors), this);
     text->setTextFormat(Qt::PlainText); // tout vient du paquet ou des pseudos : jamais lu comme du HTML
     text->setWordWrap(true);
     text->setTextInteractionFlags(Qt::TextSelectableByMouse);

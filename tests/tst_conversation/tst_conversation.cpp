@@ -1518,6 +1518,55 @@ private slots:
     // qui le cite), une seule fois, pas avant de s'en être servi ici, et malgré une offre fausse ; B la reçoit et
     // l'installe. Une offre d'un fichier trop gros ou d'un autre paquet ne compte pas. Ignorée : plus proposée.
     // « apps » est réservé
+    // Un membre re-signe le jeu d'un autre (même contenu, sa signature) : l'installation le signale, de quelque côté
+    // qu'on la fasse ; un autre jeu, ou le même signé par une seule personne, rien
+    void resignedPackageIsFlagged()
+    {
+        pair();
+        Person &a = person('a'), &b = person('b');
+        QMap<QString, QByteArray> files = Apps::Package::filesOf(":/apps/mines");
+        QJsonObject m = QJsonDocument::fromJson(files.value("manifest.json")).object();
+        m.insert("id", "mines-copie");
+        files.insert("manifest.json", QJsonDocument(m).toJson());
+        const QByteArray original = Apps::Package::pack(files, a.conv->store().personSeed());
+        const QByteArray copy = Apps::Package::pack(files, b.conv->store().personSeed());
+        const Apps::Package byA = *Apps::Package::fromArchive(original), byB = *Apps::Package::fromArchive(copy);
+        QCOMPARE(byA.fingerprint, byB.fingerprint);
+        QVERIFY(byA.author != byB.author);
+
+        QTemporaryDir dir;
+        auto share = [&dir](Person &p, const QByteArray &archive, const QString &name) {
+            const QString path = dir.filePath(name);
+            QFile f(path);
+            if (!f.open(QIODevice::WriteOnly) || f.write(archive) != archive.size())
+                return false;
+            f.close();
+            const QString id = QString::fromLatin1(QCryptographicHash::hash(archive, QCryptographicHash::Sha256).toHex());
+            return !p.conv->node().sendFile(path).isEmpty() && p.conv->appSharing().offer("mines-copie", Apps::Package::fromArchive(archive)->versionTag(), id);
+        };
+        QVERIFY(share(a, original, "a.p2papp"));
+        QVERIFY(b.conv->appSharing().otherAuthors(byA).isEmpty()); // la copie n'est pas encore là
+        QVERIFY(share(b, copy, "b.p2papp"));
+        const QString originalId =
+            QString::fromLatin1(QCryptographicHash::hash(original, QCryptographicHash::Sha256).toHex());
+        const QString copyId = QString::fromLatin1(QCryptographicHash::hash(copy, QCryptographicHash::Sha256).toHex());
+        QTRY_VERIFY(a.conv->node().files().has(copyId));
+        QTRY_VERIFY(b.conv->node().files().has(originalId));
+        QTRY_COMPARE(a.conv->node().gameRecords("apps").size(), 2);
+        QTRY_COMPARE(b.conv->node().gameRecords("apps").size(), 2);
+
+        QCOMPARE(a.conv->appSharing().otherAuthors(byB), QList<QByteArray>{byA.author});
+        QCOMPARE(a.conv->appSharing().otherAuthors(byA), QList<QByteArray>{byB.author});
+        QCOMPARE(b.conv->appSharing().otherAuthors(byB), QList<QByteArray>{byA.author});
+        const QString text = AppInstallDialog::describe(byB, b.nick, std::nullopt, {a.nick});
+        QVERIFY2(text.contains("la même application a aussi été partagée sous la signature de " + a.nick), qPrintable(text));
+        QVERIFY(!AppInstallDialog::describe(byB, b.nick, std::nullopt).contains("Attention"));
+
+        // Un autre jeu (autre contenu) : rien
+        const Apps::Package other = minesVariant("mines-copie", 2).second;
+        QVERIFY(a.conv->appSharing().otherAuthors(other).isEmpty());
+    }
+
     void missingAppIsRequestedAndOffered()
     {
         pair();

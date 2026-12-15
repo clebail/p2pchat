@@ -161,6 +161,9 @@ A package is third-party code, inside an app that holds identity keys and can sh
     silences nobody (a member who has the app answers unless an offer already cites their own file). A member only
     answers for an app they have already used in that conversation, so a request does not reveal what a device has
     installed.
+  - A member can re-sign someone else's package (same content, their own signature) and pass for its author; their
+    later updates would then raise no author-change warning. The install dialog warns when an offered file with
+    exactly the same content, signed by someone else, has arrived in the conversation (`AppSharing::otherAuthors`).
 - **Versions**: `api` in the manifest is the version of the package contract, separate from `Protocol::Version`; the
   app refuses packages that need a newer one.
 

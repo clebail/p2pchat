@@ -26,7 +26,13 @@ void MainWindow::installApp(const QByteArray &archive)
         PlainBox::warning(this, tr("Installer une application"), tr("Cette application ne peut pas être installée : %1.").arg(error));
         return;
     }
-    AppInstallDialog dialog(*p, m_shown ? m_shown->personName(p->author) : QString(), replaced, this);
+    QStringList others;
+    if (m_shown)
+        for (const QByteArray &key : m_shown->appSharing().otherAuthors(*p)) {
+            const QString name = m_shown->personName(key);
+            others << (name.isEmpty() ? tr("quelqu'un d'inconnu") : name);
+        }
+    AppInstallDialog dialog(*p, m_shown ? m_shown->personName(p->author) : QString(), replaced, others, this);
     if (dialog.exec() != QDialog::Accepted)
         return;
     if (!m_library->install(archive, &error))
