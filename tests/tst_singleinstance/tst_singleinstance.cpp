@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLocalServer>
+#include <QLocalSocket>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -125,6 +126,19 @@ private slots:
 #else
         QSKIP("tube nommé (Windows) ou pas de /tmp (Android)");
 #endif
+    }
+
+    // Le serveur au bout d'un socket est bien le nôtre (sous Windows : son processus tourne sous notre compte)
+    void ownServerIsRecognised()
+    {
+        QTemporaryDir dir;
+        QLocalServer server;
+        server.setSocketOptions(QLocalServer::UserAccessOption);
+        QVERIFY(server.listen(LocalName::forDataDir("p2pchat-essai-", dir.path())));
+        QLocalSocket socket;
+        socket.connectToServer(server.fullServerName());
+        QVERIFY(socket.waitForConnected(2000));
+        QVERIFY(LocalName::serverIsOurs(socket));
     }
 
     void nothingToActivate()

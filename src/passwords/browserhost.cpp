@@ -114,6 +114,10 @@ int run(int argc, char *argv[])
         socket.connectToServer(name);
         if (!socket.waitForConnected(1000))
             return false;
+        if (!LocalName::serverIsOurs(socket)) { // un autre compte a pris le nom : rien ne lui est confié
+            socket.abort();
+            return false;
+        }
         socket.write(QJsonDocument(QJsonObject{{"t", "hello"}, {"origin", origin}}).toJson(QJsonDocument::Compact) +
                      '\n');
         return true;

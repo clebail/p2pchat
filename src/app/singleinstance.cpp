@@ -64,7 +64,7 @@ bool SingleInstance::activateRunning(int timeoutMs)
 {
     QLocalSocket socket;
     socket.connectToServer(m_serverName);
-    if (!socket.waitForConnected(timeoutMs))
+    if (!socket.waitForConnected(timeoutMs) || !LocalName::serverIsOurs(socket))
         return false;
     socket.write(ShowRequest);
     return socket.waitForBytesWritten(timeoutMs);

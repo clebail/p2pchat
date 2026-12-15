@@ -138,7 +138,7 @@ macx {
     LIBS += -framework Security -framework CoreFoundation
 } else: win32 {
     SOURCES += $$PWD/crypto/keystore_win.cpp
-    LIBS += -lcrypt32
+    LIBS += -lcrypt32 -ladvapi32 # advapi32 : propriétaire d'un tube nommé (cf. app/localname.h)
 } else: android {
     SOURCES += $$PWD/crypto/keystore_unix.cpp # pas encore de Keystore Android : configuration en clair
 } else {

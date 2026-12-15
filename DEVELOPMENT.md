@@ -206,7 +206,7 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 | `appstyle.*` | Window style sheet and drawn icons, in the colours of the current theme (`MainWindow::applyTheme`) |
 | `language.*` | Interface language (setting, system), translations (`translations/`) of P2P Chat and Qt |
 | `singleinstance.*` | One instance per user; the next one shows the existing window |
-| `localname.*` | Name of a local socket (`LocalName::forDataDir`): under Unix, in the user's runtime directory (`$XDG_RUNTIME_DIR`), never under a guessable name in `/tmp` |
+| `localname.*` | Name of a local socket (`LocalName::forDataDir`): under Unix, in the user's runtime directory (`$XDG_RUNTIME_DIR`), never under a guessable name in `/tmp`; on Windows, the client checks that the named pipe's server runs under its own account (`serverIsOurs`) |
 
 **`src/chat/`**: displayed conversation
 
