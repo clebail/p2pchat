@@ -316,7 +316,7 @@ private:
     void ensureGenesis();
     // Nouvel enregistrement de gouvernance (nous devons être administrateur) ; admins vide : ceux en place,
     // moins les exclus. renew : nouveau secret (obligatoire dès qu'on exclut quelqu'un)
-    bool newRecord(const QStringList &excluded, QStringList admins, bool renew, QString *error);
+    bool newRecord(QStringList excluded, QStringList admins, bool renew, QString *error);
     bool integrateRecords(const QJsonArray &records, const QJsonObject &keys); // true si la chaîne a avancé
     void applyRecord(const Governance::Record &previousHead, const Governance::Record &record);
     void sendGovernance(PeerConnection *c);                       // chaîne, puis secret si membre non exclu

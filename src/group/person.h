@@ -37,6 +37,10 @@ void vouch(QJsonObject &certificate, const QByteArray &voucherSeed, const QStrin
 QString voucher(const QJsonObject &certificate); // adresse du parrain annoncé (vide : aucun)
 bool verifyVouch(const QJsonObject &certificate, const QByteArray &voucherKey);
 
+// Sans champ étranger (cf. Protocol::canonical)
+QJsonObject canonicalCertificate(const QJsonObject &certificate);
+QJsonObject canonicalRevocation(const QJsonObject &revocation);
+
 QJsonObject createRevocation(const QByteArray &personSeed, const QString &deviceOnion, qint64 timestampMs);
 bool verifyRevocation(const QJsonObject &revocation); // forme et signature de la personne qu'elle porte
 

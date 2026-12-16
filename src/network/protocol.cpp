@@ -121,6 +121,18 @@ QByteArray Protocol::fromB64(const QJsonValue &v)
     return fromB64(v.toString());
 }
 
+QJsonObject Protocol::canonical(const QJsonObject &o, const QStringList &fields, const QStringList &base64)
+{
+    QJsonObject out;
+    for (const QString &f : fields)
+        if (o.contains(f))
+            out.insert(f, o.value(f));
+    for (const QString &f : base64)
+        if (o.contains(f))
+            out.insert(f, toB64(fromB64(o.value(f))));
+    return out;
+}
+
 QByteArray Protocol::Message::signingBytes(const QJsonObject &m)
 {
     return Crypto::pack({MessageContext, m.value("id").toString().toUtf8(), m.value("a").toString().toUtf8(),

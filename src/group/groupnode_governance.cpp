@@ -9,6 +9,8 @@
 #include "peerconnection.h"
 
 #include <QDebug>
+#include <QJsonDocument>
+#include <QSet>
 
 #include <algorithm>
 
@@ -56,6 +58,8 @@ QByteArray GroupNode::keyOf(const QString &onion) const
 {
     return !m_ownOnion.isEmpty() && onion == m_ownOnion ? m_group.identityKey() : m_group.pinnedKey(onion);
 }
+
+static constexpr qsizetype MaxGovernanceBytes = 128 * 1024; // par trame (cf. PeerConnection : 256 Ko au plus)
 
 void GroupNode::ensureGenesis()
 {
@@ -108,7 +112,7 @@ bool GroupNode::setAdmin(const QString &onion, bool admin, QString *error)
     return newRecord(excludedMembers(), admins, false, error);
 }
 
-bool GroupNode::newRecord(const QStringList &excluded, QStringList admins, bool renew, QString *error)
+bool GroupNode::newRecord(QStringList excluded, QStringList admins, bool renew, QString *error)
 {
     if (!canGovern()) {
         if (error)
@@ -128,9 +132,22 @@ bool GroupNode::newRecord(const QStringList &excluded, QStringList admins, bool 
         admins = previous.admins;
     for (const QString &e : excluded)
         admins.removeAll(e);
+    // Liste pleine : un administrateur hostile a pu la remplir d'adresses inventées, pour ne plus pouvoir être exclu.
+    // Cèdent leur place celles que nous n'avons jamais vues, puis les plus anciennes ; jamais la dernière, demandée
+    while (excluded.size() > Governance::MaxExcluded) {
+        const auto unknown = std::find_if(excluded.cbegin(), excluded.cend() - 1,
+                                          [this](const QString &e) { return keyOf(e).isEmpty(); });
+        excluded.removeAt(unknown == excluded.cend() - 1 ? 0 : int(unknown - excluded.cbegin()));
+    }
     const QJsonObject r =
         Governance::create(m_group.identitySeed(), m_ownOnion, &previous, admins, excluded, secret, now());
-    m_chain << *Governance::parse(r);
+    const auto parsed = Governance::parse(r);
+    if (!parsed) {
+        if (error)
+            *error = tr("trop d'administrateurs (%1 au plus)").arg(Governance::MaxAdmins);
+        return false;
+    }
+    m_chain << *parsed;
     m_group.appendGovernanceRecord(r);
     if (renew) {
         // L'ancien secret reste accepté un moment : les absents reviendront avec, et recevront le nouveau
@@ -154,7 +171,17 @@ void GroupNode::sendGovernance(PeerConnection *c)
     // membres, et un nouveau venu ne pourrait pas vérifier ses enregistrements (cf. onGovernance)
     QJsonArray records;
     QJsonObject keys;
+    // En plusieurs trames au besoin : une chaîne trop longue pour une seule ne partirait plus du tout
+    qsizetype bytes = 0;
     for (const Governance::Record &r : std::as_const(m_chain)) {
+        const qsizetype size = QJsonDocument(r.json).toJson(QJsonDocument::Compact).size() + 200; // et sa clé
+        if (bytes + size > MaxGovernanceBytes && !records.isEmpty()) {
+            c->send({{"t", "gov"}, {"records", records}, {"keys", keys}});
+            records = {};
+            keys = {};
+            bytes = 0;
+        }
+        bytes += size;
         records.append(r.json);
         if (const QByteArray k = keyOf(r.author); !k.isEmpty())
             keys.insert(r.author, Protocol::toB64(k));
@@ -198,7 +225,7 @@ bool GroupNode::integrateRecords(const QJsonArray &records, const QJsonObject &k
         if (known.isEmpty() && !pinKey(parsed->author, key))
             return advanced;
         m_chain << *parsed;
-        m_group.appendGovernanceRecord(r);
+        m_group.appendGovernanceRecord(parsed->json);
         advanced = true;
         if (h)
             applyRecord(*h, *parsed);
@@ -307,7 +334,7 @@ void GroupNode::onLeave(PeerConnection *c, const QJsonObject &o)
     }
     m_group.setLastLeave(onion, ts);
     qInfo().noquote() << trace + QStringLiteral(", relayé à %1 membre(s)").arg(activePeers(Governance::Version, c).size());
-    broadcast(o, c, Governance::Version); // aux membres qu'il n'a pas pu prévenir lui-même
+    broadcast(Protocol::canonical(o, {"t", "a", "ts"}, {"s", "sg"}), c, Governance::Version); // aux membres qu'il n'a pas pu prévenir lui-même
     const QString nick = m_group.nickOf(onion);
     m_group.setDeparted(onion, true);
     QList<Member> members = m_group.members();
@@ -357,7 +384,7 @@ void GroupNode::onName(PeerConnection *c, const QJsonObject &o)
     if (!h || !h->isAdmin(author) || o.value("ts").toDouble() <= m_group.nameRecord().value("ts").toDouble()
         || !Governance::verifyName(o, keyOf(author), groupId()))
         return; // pas d'un administrateur, pas plus récent, ou falsifié
-    QJsonObject r = o;
+    QJsonObject r = Protocol::canonical(o, {"n", "a", "ts"}, {"s"});
     r.insert("t", "conv-name");
     m_group.setNameRecord(r);
     for (PeerConnection *p : activePeers(0, c)) // relais, pour ceux qui ne sont reliés qu'à nous
@@ -404,7 +431,7 @@ void GroupNode::onConversationAvatar(PeerConnection *c, const QJsonObject &o)
     if (!h || !h->isAdmin(author) || Avatar::timestamp(o) <= Avatar::timestamp(m_group.conversationAvatarRecord())
         || !Avatar::verifyForConversation(o, keyOf(author), groupId()))
         return; // pas d'un administrateur, pas plus récent, ou falsifié
-    QJsonObject r = o;
+    QJsonObject r = Protocol::canonical(o, {"a", "ts"}, {"img", "s"});
     r.insert("t", "conv-avatar");
     m_group.setConversationAvatarRecord(r);
     for (PeerConnection *p : activePeers(0, c)) // relais, pour ceux qui ne sont reliés qu'à nous
@@ -459,7 +486,7 @@ void GroupNode::onAvatar(PeerConnection *c, const QJsonObject &o)
     if (author == m_ownOnion || !m_group.isMember(author)
         || Avatar::timestamp(o) <= Avatar::timestamp(m_group.avatarRecord(author)) || !Avatar::verify(o, keyOf(author)))
         return; // le nôtre, pas d'un membre, pas plus récent, ou falsifié
-    QJsonObject r = o;
+    QJsonObject r = Protocol::canonical(o, {"a", "ts"}, {"img", "s"});
     r.insert("t", "avatar");
     m_group.setAvatarRecord(author, r);
     broadcast(r, c, Avatar::Version); // relais, pour ceux qui ne sont reliés qu'à nous
@@ -518,6 +545,8 @@ QJsonObject GroupNode::ownCertificate() const
                                      qMax<qint64>(1, m_group.personSince()));
 }
 
+static constexpr int MaxRevocationsSent = 300; // 350 octets chacune : loin de la limite d'une trame
+
 void GroupNode::sendCertificates(PeerConnection *c)
 {
     if (c->peerVersion() < Person::Version)
@@ -528,11 +557,22 @@ void GroupNode::sendCertificates(PeerConnection *c)
         m_group.setPersonAnnounced(); // ce poste ne pourra plus être lié à une autre personne
     }
     QJsonArray revoked; // après les certificats : chacune est vérifiée avec le certificat qu'elle révoque
+    QSet<QByteArray> persons{m_group.personKey()};
     for (const Member &m : m_group.members()) {
         if (const QJsonObject cert = m_group.certificate(m.onion); !cert.isEmpty() && m.onion != c->peerOnion())
-            list.append(cert);
+            list.append(Person::canonicalCertificate(cert));
         if (m_group.isUnlinked(m.onion)) // y compris à lui : c'est ainsi qu'il l'apprend
-            revoked.append(m_group.revocation(m.onion));
+            revoked.append(Person::canonicalRevocation(m_group.revocation(m.onion)));
+        persons.insert(m_group.personOf(m.onion));
+    }
+    // Postes déliés qui ne sont plus membres (exclus, partis) : un nouveau venu doit savoir que leur personne en a
+    // délié, pour n'accepter d'elle que des postes parrainés. Seulement ceux vus ici : rien sur ses autres postes
+    const QStringList excluded = excludedMembers();
+    for (const QJsonObject &r : m_group.revocationsOf(persons)) {
+        const QString onion = Person::deviceOnion(r);
+        if (!m_group.isMember(onion) && (excluded.contains(onion) || m_group.firstSeen(onion) > 0)
+            && revoked.size() < MaxRevocationsSent)
+            revoked.append(Person::canonicalRevocation(r));
     }
     QJsonObject msg{{"t", "devices"}, {"c", list}};
     if (!revoked.isEmpty())
@@ -543,16 +583,22 @@ void GroupNode::sendCertificates(PeerConnection *c)
 void GroupNode::onCertificates(PeerConnection *c, const QJsonObject &o)
 {
     QJsonArray fresh;
-    for (const QJsonValue &v : o.value("c").toArray()) {
-        const QJsonObject cert = v.toObject();
+    // Deux passages : un poste peut être annoncé avant celui qui le parraine
+    const QJsonArray received = o.value("c").toArray();
+    for (qsizetype i = 0; i < 2 * received.size(); ++i) {
+        const QJsonValue v = received.at(i % received.size());
+        QJsonObject cert = Person::canonicalCertificate(v.toObject());
         const QString onion = Person::deviceOnion(cert);
         if (onion == m_ownOnion || !m_group.isMember(onion) || !Person::verifyCertificate(cert, keyOf(onion)))
             continue; // le nôtre, pas d'un membre, ou falsifié
         const QJsonObject known = m_group.certificate(onion);
-        if (Person::personKey(m_group.revocation(onion)) == Person::personKey(cert))
+        if (m_group.isRevokedFor(onion, Person::personKey(cert)))
             continue; // délié : définitif, même par un certificat plus récent (poste volé)
         if (known.isEmpty() && m_group.hasUnlinkedDevices(Person::personKey(cert)) && !vouchedHere(cert))
             continue; // nouveau poste d'une personne dont un poste a été délié : seulement parrainé
+        // Parrain faux, ou que nous ne pouvons pas vérifier : pas gardé, sinon le vrai ne le remplacerait plus
+        if (cert.contains("v") && !vouchedHere(cert))
+            cert.remove("v");
         if (!known.isEmpty()) {
             if (Person::personKey(known) != Person::personKey(cert)) {
                 // Un poste ne change pas de personne : refusé, comme une clé de poste différente
@@ -573,7 +619,7 @@ void GroupNode::onCertificates(PeerConnection *c, const QJsonObject &o)
     QJsonArray revoked;
     bool ownUnlinked = false;
     for (const QJsonValue &v : o.value("r").toArray()) {
-        const QJsonObject r = v.toObject();
+        const QJsonObject r = Person::canonicalRevocation(v.toObject());
         const QString onion = Person::deviceOnion(r);
         if (!Person::verifyRevocation(r))
             continue;
@@ -586,8 +632,17 @@ void GroupNode::onCertificates(PeerConnection *c, const QJsonObject &o)
             }
             continue;
         }
+        // Poste que nous ne connaissons pas (cf. sendCertificates) : gardée à part, sous la personne qui l'a signée
+        if (!m_group.isMember(onion) && m_group.certificate(onion).isEmpty()) {
+            QSet<QByteArray> persons{m_group.personKey()};
+            for (const Member &m : m_group.members())
+                persons.insert(m_group.personOf(m.onion));
+            if (m_group.noteAbsentRevocation(r, persons))
+                revoked.append(r);
+            continue;
+        }
         // Seulement par la personne de son certificat (connu : envoyé avant), et une fois
-        if (!m_group.isMember(onion) || m_group.isUnlinked(onion)
+        if (m_group.isUnlinked(onion)
             || Person::personKey(r) != Person::personKey(m_group.certificate(onion)))
             continue;
         m_group.setRevocation(onion, r);

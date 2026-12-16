@@ -712,6 +712,10 @@
         <translation>no conversation, or network not ready yet</translation>
     </message>
     <message>
+        <source>trop d&apos;administrateurs (%1 au plus)</source>
+        <translation>too many administrators (%1 at most)</translation>
+    </message>
+    <message>
         <source>membre inconnu</source>
         <translation>unknown member</translation>
     </message>

@@ -111,6 +111,12 @@ public:
     // Révocations reçues et vérifiées, communes à toutes les conversations ; un poste délié n'a plus de personne
     QJsonObject revocation(const QString &onion) const;
     void setRevocation(const QString &onion, const QJsonObject &revocation);
+    // Révocations de postes dont nous n'avons pas le certificat, rangées par personne qui les a signées : celle d'un
+    // autre ne prend pas leur place. persons : celles des membres ; false : déjà connue, d'une autre personne, ou trop
+    static constexpr int MaxAbsentPerPerson = 16, MaxAbsentPersons = 64;
+    bool noteAbsentRevocation(const QJsonObject &revocation, const QSet<QByteArray> &persons);
+    bool isRevokedFor(const QString &onion, const QByteArray &person) const;
+    QList<QJsonObject> revocationsOf(const QSet<QByteArray> &persons) const; // toutes, connues ou absentes
     bool isUnlinked(const QString &onion) const; // révocation de la personne de son certificat
     bool hasUnlinkedDevices(const QByteArray &person) const; // un de ses postes au moins a été délié
     // Notre certificat parrainé par le poste qui nous a liés (cf. Person::vouch) ; vide : aucun

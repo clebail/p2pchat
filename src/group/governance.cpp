@@ -9,7 +9,6 @@
 namespace {
 
 const QByteArray GovernanceContext("p2pchat-group-v1");
-constexpr int MaxAdmins = 32, MaxExcluded = 256;
 
 QJsonArray toArray(const QStringList &list)
 {
@@ -96,7 +95,9 @@ std::optional<Governance::Record> Governance::parse(const QJsonObject &o)
             return std::nullopt; // un administrateur exclu n'a pas de sens
     r.admins = *admins;
     r.excluded = *excluded;
-    r.json = o;
+    if (o.value("sh").toString().size() > 64)
+        return std::nullopt;
+    r.json = Protocol::canonical(o, {"t", "seq", "prev", "adm", "exc", "sh", "a", "ts"}, {"s"}); // sh : signé tel quel
     return r;
 }
 

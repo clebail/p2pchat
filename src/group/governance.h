@@ -57,6 +57,7 @@ Check checkNext(const std::optional<Record> &head, const QJsonObject &candidate,
 // l'emporte. {"t":"conv-name", "n", "a" (auteur), "ts", "s"} — lié à l'identifiant du groupe.
 constexpr int NameVersion = 12;
 constexpr int MaxNameLength = 60;
+constexpr int MaxAdmins = 32, MaxExcluded = 256; // par enregistrement
 QJsonObject createName(const QByteArray &identitySeed, const QString &authorOnion, const QString &groupId,
                        const QString &name, qint64 timestampMs);
 // Forme et signature (authorKey : clé de son auteur) ; être administrateur se vérifie à part

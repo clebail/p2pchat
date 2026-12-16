@@ -135,7 +135,7 @@ bool GroupStore::isPrivateKey(const QString &key)
 {
     static const QRegularExpression re(QStringLiteral(
         "^(identity/(seed|person|certificate)|contact/secret|nickname|avatar/image|keyring|keyringConfirmed|boundSince|leaveBound|verified|verifiedPersons|spelling/words|tor/key|passwords/device|passwords/browser"
-        "|self/conversations|(devices|avatars|unlinked)/[^/]+"
+        "|self/conversations|unlinkedAbsent|(devices|avatars|unlinked)/[^/]+"
         "|(conversations/[^/]+/)?(group/(secret|previousSecrets|members|records|nameRecord|avatarRecord|departed|leaves"
         "|promotedDevices|expectedId)|firstSeen|name|draft|read|unread|game/[A-Za-z]+))$"));
     return re.match(key).hasMatch();
@@ -424,6 +424,58 @@ void GroupStore::setRevocation(const QString &onion, const QJsonObject &revocati
         writeObject(m_settings, onionKey("unlinked", onion), revocation);
 }
 
+bool GroupStore::noteAbsentRevocation(const QJsonObject &revocation, const QSet<QByteArray> &persons)
+{
+    const QByteArray person = Person::personKey(revocation);
+    const QString onion = Person::deviceOnion(revocation);
+    if (person.isEmpty() || !persons.contains(person) || isRevokedFor(onion, person))
+        return false;
+    QJsonObject all = readObject(m_settings, "unlinkedAbsent");
+    const QString name = Protocol::toB64(person);
+    QJsonObject list = all.value(name).toObject();
+    if (list.size() >= MaxAbsentPerPerson)
+        return false; // une suffit à n'accepter de cette personne que des postes parrainés
+    if (list.isEmpty() && all.size() >= MaxAbsentPersons) {
+        for (auto it = all.begin(); it != all.end(); ++it)
+            if (!persons.contains(Protocol::fromB64(it.key()))) { // plus aucun membre
+                all.erase(it);
+                break;
+            }
+        if (all.size() >= MaxAbsentPersons)
+            return false;
+    }
+    list.insert(onion, revocation);
+    all.insert(name, list);
+    writeObject(m_settings, "unlinkedAbsent", all);
+    return true;
+}
+
+bool GroupStore::isRevokedFor(const QString &onion, const QByteArray &person) const
+{
+    return !person.isEmpty()
+           && (Person::personKey(revocation(onion)) == person
+               || readObject(m_settings, "unlinkedAbsent").value(Protocol::toB64(person)).toObject().contains(onion));
+}
+
+QList<QJsonObject> GroupStore::revocationsOf(const QSet<QByteArray> &persons) const
+{
+    QList<QJsonObject> out;
+    m_settings.beginGroup("unlinked");
+    const QStringList names = m_settings.childKeys();
+    m_settings.endGroup();
+    for (const QString &name : names) {
+        const QJsonObject r = readObject(m_settings, "unlinked/" + name);
+        if (const QByteArray person = Person::personKey(r); !person.isEmpty() && persons.contains(person))
+            out << r;
+    }
+    const QJsonObject absent = readObject(m_settings, "unlinkedAbsent");
+    for (auto it = absent.constBegin(); it != absent.constEnd(); ++it)
+        if (persons.contains(Protocol::fromB64(it.key())))
+            for (const QJsonValue &r : it.value().toObject())
+                out << r.toObject();
+    return out;
+}
+
 bool GroupStore::isUnlinked(const QString &onion) const
 {
     const QByteArray person = Person::personKey(revocation(onion));
@@ -444,6 +496,8 @@ bool GroupStore::hasUnlinkedDevices(const QByteArray &person) const
 {
     if (person.isEmpty())
         return false;
+    if (readObject(m_settings, "unlinkedAbsent").contains(Protocol::toB64(person)))
+        return true;
     m_settings.beginGroup("unlinked");
     const QStringList names = m_settings.childKeys(); // noms cachés (cf. onionKey) : la personne est dans la valeur
     m_settings.endGroup();

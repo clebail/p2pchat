@@ -76,6 +76,19 @@ qint64 Person::timestamp(const QJsonObject &c)
     return Protocol::jsonInteger(c.value("ts"));
 }
 
+QJsonObject Person::canonicalCertificate(const QJsonObject &c)
+{
+    QJsonObject out = Protocol::canonical(c, {"t", "o", "ts"}, {"p", "k", "ps", "ds"});
+    if (Protocol::isValidOnion(voucher(c)))
+        out.insert("v", Protocol::canonical(c.value("v").toObject(), {"o"}, {"s"}));
+    return out;
+}
+
+QJsonObject Person::canonicalRevocation(const QJsonObject &r)
+{
+    return Protocol::canonical(r, {"t", "o", "ts"}, {"p", "ps"});
+}
+
 QJsonObject Person::createRevocation(const QByteArray &personSeed, const QString &deviceOnion, qint64 timestampMs)
 {
     QJsonObject r{{"t", "unlink"},

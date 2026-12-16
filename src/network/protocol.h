@@ -58,6 +58,10 @@ qint64 jsonInteger(const QJsonValue &v);
 QString toB64(const QByteArray &b);
 QByteArray fromB64(const QString &s);
 QByteArray fromB64(const QJsonValue &v);
+// Enregistrement signé, avant de le garder ou de le relayer : seulement ces champs, et les base64 réécrits (leur
+// lecture ignore les caractères étrangers). Le reste n'est pas signé : un membre pourrait le gonfler jusqu'à ce que
+// nos propres trames, où il est repris, soient trop grandes pour partir
+QJsonObject canonical(const QJsonObject &o, const QStringList &fields, const QStringList &base64);
 // Code à copier-coller (invitation, liaison de postes) : prefix puis l'objet en JSON, base64url sans « = »
 QString encodeCode(const QString &prefix, const QJsonObject &o);
 // L'objet d'un code collé : texte autour, espaces et retours à la ligne des messageries tolérés ; vide si illisible

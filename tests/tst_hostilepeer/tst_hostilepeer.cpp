@@ -5,6 +5,7 @@
 #include "gamerecord.h"
 #include "governance.h"
 #include "history.h"
+#include "person.h"
 #include "protocol.h"
 #include "reactions.h"
 
@@ -815,6 +816,190 @@ private slots:
             const QString name = Files::sanitizeName("photo" + QString(QChar(u)) + "gpj.exe");
             QVERIFY2(!name.contains(QChar(u)), QByteArray::number(u, 16).constData());
         }
+    }
+
+    // ---- Postes liés
+
+    void nobodyClaimsTheDevicesOfAnother()
+    {
+        // M rattache A à sa personne, se dit un poste de A, délie A, ou parle comme un autre de ses postes
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_VERIFY(!c.store->personOf(a.onion).isEmpty() && !c.store->personOf(m.onion).isEmpty());
+        const QByteArray personA = a.store->personKey(), personM = m.store->personKey();
+        const QByteArray seedM = m.store->identitySeed(), personSeedM = m.store->personSeed();
+        const qint64 later = nowMs() + 1000;
+        QJsonObject mine = Person::createCertificate(personSeedM, seedM, a.onion, later);
+        mine.insert("k", Protocol::toB64(a.store->identityKey()));
+        QJsonObject his = Person::createCertificate(personSeedM, seedM, m.onion, later);
+        his.insert("p", Protocol::toB64(personA));
+        QJsonObject stolen = Person::createRevocation(personSeedM, a.onion, later);
+        QJsonObject forged = stolen;
+        forged.insert("p", Protocol::toB64(personA));
+        QSignalSpy self(c.node.get(), &GroupNode::selfMessage);
+        for (Peer *to : {&a, &c}) {
+            m.node->sendTo(to->onion, {{"t", "devices"}, {"c", QJsonArray{mine, his}}, {"r", QJsonArray{stolen, forged}}});
+            m.node->sendTo(to->onion, {{"t", "self-state"}, {"n", "pirate"}, {"nt", double(later)}});
+            QVERIFY(drained(m, *to));
+        }
+        QCOMPARE(c.store->personOf(a.onion), personA);
+        QCOMPARE(c.store->personOf(m.onion), personM);
+        QVERIFY(!a.store->isMyDevice(m.onion));
+        QCOMPARE(a.store->personKey(), personA);
+        QCOMPARE(self.count(), 0);
+    }
+
+    void unlinkedDeviceCannotComeBack()
+    {
+        // Poste volé (il a la clé de personne de A), délié et exclu : avec un complice resté membre, il ne fait passer
+        // aucun autre poste pour celui de A, même auprès d'un nouveau venu qui n'a jamais vu la révocation
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_VERIFY(!c.store->personOf(a.onion).isEmpty());
+        const QByteArray person = a.store->personSeed();
+        const QList<Fake> f = introduce(m, a, 0, 3);
+        const auto present = [&](Peer &to, int i, int voucher, qint64 ts) {
+            QJsonObject cert = Person::createCertificate(person, f[i].seed, f[i].onion, ts);
+            if (voucher >= 0)
+                Person::vouch(cert, f[voucher].seed, f[voucher].onion);
+            const QJsonObject member{{"o", f[i].onion}, {"n", "faux"}, {"k", Protocol::toB64(Ed25519::publicKey(f[i].seed))}};
+            m.node->sendTo(to.onion, {{"t", "members"}, {"m", QJsonArray{member}}});
+            m.node->sendTo(to.onion, {{"t", "devices"}, {"c", QJsonArray{cert}}});
+        };
+        present(a, 0, -1, 1000); // le poste volé, tant qu'il était lié
+        present(c, 0, -1, 1000);
+        QTRY_VERIFY(a.store->isMyDevice(f[0].onion) && !c.store->personOf(f[0].onion).isEmpty());
+        const QJsonObject revocation = Person::createRevocation(person, f[0].onion, nowMs());
+        a.store->setRevocation(f[0].onion, revocation);
+        a.node->publishRevocation(revocation);
+        QTRY_VERIFY(c.store->isUnlinked(f[0].onion));
+        QVERIFY(a.node->exclude(f[0].onion));
+        QTRY_VERIFY(!c.store->isMember(f[0].onion));
+
+        Peer &d = peer('d');
+        QCOMPARE(d.node->join(invitation(c)), GroupNode::JoinResult::Joined);
+        d.node->setOnline(d.onion);
+        QTRY_VERIFY(linked(c, d) && linked(m, d) && linked(a, d));
+        QTRY_VERIFY(!d.store->personOf(a.onion).isEmpty());
+        for (Peer *to : {&c, &d}) {
+            present(*to, 0, -1, nowMs() + 5000); // lui-même, certificat plus récent
+            present(*to, 1, -1, nowMs());        // un autre, sans parrain
+            present(*to, 2, 0, nowMs());         // ou parrainé par lui
+            QVERIFY(drained(m, *to));
+            for (const Fake &x : f)
+                QVERIFY2(to->store->personOf(x.onion) != a.store->personKey(), qPrintable(to->nick));
+        }
+    }
+
+    void junkCertificatesCannotSilenceOthers()
+    {
+        // Des champs non signés gonflent le certificat de M : C le garde, et ne peut plus annoncer ceux de personne
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        const QList<Fake> fakes = introduce(m, c, 0, 2);
+        for (int i = 0; i < fakes.size(); ++i) {
+            QJsonObject cert =
+                Person::createCertificate(Ed25519::generateSeed(), fakes[i].seed, fakes[i].onion, nowMs());
+            if (i == 0)
+                cert.insert("x", QString(200 * 1024, 'x'));
+            else // ignoré par un décodeur base64 tolérant
+                cert.insert("ps", cert.value("ps").toString() + QString(200 * 1024, '!'));
+            m.node->sendTo(c.onion, {{"t", "devices"}, {"c", QJsonArray{cert}}});
+        }
+        QVERIFY(drained(m, c));
+        Peer &d = peer('d');
+        m_cut.insert({a.onion, d.onion});
+        m_cut.insert({m.onion, d.onion});
+        QCOMPARE(d.node->join(invitation(c)), GroupNode::JoinResult::Joined);
+        d.node->setOnline(d.onion);
+        QTRY_VERIFY(linked(c, d));
+        QTRY_COMPARE(d.store->personOf(c.onion), c.store->personKey());
+        QTRY_COMPARE(d.store->personOf(a.onion), a.store->personKey());
+    }
+
+    void falseVoucherIsNotKept()
+    {
+        // M relaie le certificat d'un autre avec un faux parrain : le vrai doit pouvoir le remplacer
+        mesh();
+        Peer &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        const QList<Fake> f = introduce(m, c, 0, 2);
+        const QByteArray person = Ed25519::generateSeed();
+        const QJsonObject first = Person::createCertificate(person, f[0].seed, f[0].onion, 1000),
+                          second = Person::createCertificate(person, f[1].seed, f[1].onion, 1000);
+        QJsonObject bad = second, good = second;
+        bad.insert("v", QJsonObject{{"o", f[0].onion}, {"s", Protocol::toB64(QByteArray(64, 'x'))}});
+        Person::vouch(good, f[0].seed, f[0].onion);
+        for (const QJsonObject &cert : {first, bad, good})
+            m.node->sendTo(c.onion, {{"t", "devices"}, {"c", QJsonArray{cert}}});
+        QVERIFY(drained(m, c));
+        QVERIFY(Person::verifyVouch(c.store->certificate(f[1].onion), Ed25519::publicKey(f[0].seed)));
+    }
+
+    // ---- Un administrateur hostile
+
+    void fullExclusionListCannotProtectAdmin()
+    {
+        // M, administrateur, remplit la liste des exclus d'adresses inventées : A doit pouvoir l'exclure quand même
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        QVERIFY(a.node->setAdmin(m.onion, true));
+        QTRY_VERIFY(m.node->isAdmin(m.onion));
+        QStringList excluded;
+        for (int i = 0; i < 256; ++i)
+            excluded << fakeOnion(i);
+        const auto head = Governance::parse(m.store->governanceRecords().last());
+        const QJsonObject full = Governance::create(m.store->identitySeed(), m.onion, &*head, head->admins, excluded,
+                                                    m.store->secret(), nowMs());
+        for (Peer *to : {&a, &c})
+            m.node->sendTo(to->onion, {{"t", "gov"}, {"records", QJsonArray{full}}});
+        QTRY_COMPARE(a.node->excludedMembers().size(), 256);
+        QString error;
+        QVERIFY2(a.node->exclude(m.onion, &error), qPrintable(error));
+        QTRY_VERIFY(!c.store->isMember(m.onion));
+        QVERIFY(c.node->excludedMembers().contains(m.onion));
+        QCOMPARE(c.node->excludedMembers().size(), 256);
+    }
+
+    void longGovernanceReachesNewcomer_data()
+    {
+        QTest::addColumn<bool>("junk");
+        QTest::newRow("longue chaîne") << false;
+        QTest::newRow("champs gonflés") << true;
+    }
+
+    void longGovernanceReachesNewcomer()
+    {
+        // M, administrateur, fait grossir la chaîne au-delà d'une trame : un nouveau venu la reçoit quand même
+        QFETCH(bool, junk);
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        QVERIFY(a.node->setAdmin(m.onion, true));
+        QTRY_VERIFY(m.node->isAdmin(m.onion) && c.node->isAdmin(m.onion));
+        auto head = Governance::parse(m.store->governanceRecords().last());
+        QStringList excluded;
+        for (int i = 0; i < (junk ? 0 : 200); ++i)
+            excluded << fakeOnion(i);
+        for (int i = 0; i < (junk ? 2 : 30); ++i) {
+            QJsonObject r = Governance::create(m.store->identitySeed(), m.onion, &*head, head->admins, excluded,
+                                               m.store->secret(), nowMs());
+            head = Governance::parse(r);
+            if (junk)
+                r.insert(i == 0 ? "x" : "s", (i == 0 ? QString() : r.value("s").toString()) + QString(200 * 1024, '!'));
+            for (Peer *to : {&a, &c})
+                m.node->sendTo(to->onion, {{"t", "gov"}, {"records", QJsonArray{r}}});
+        }
+        QVERIFY(drained(m, c));
+        Peer &d = peer('d');
+        QCOMPARE(d.node->join(invitation(c)), GroupNode::JoinResult::Joined);
+        d.node->setOnline(d.onion);
+        QTRY_VERIFY(linked(c, d));
+        QTRY_VERIFY(d.node->isAdmin(a.onion));
+        QTRY_COMPARE(d.store->governanceRecords().size(), c.store->governanceRecords().size());
+        QVERIFY(c.store->governanceRecords().size() > (junk ? 1 : 30));
     }
 
     // ---- Un inconnu : il n'a que l'adresse, pas le secret
