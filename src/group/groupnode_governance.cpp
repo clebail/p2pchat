@@ -288,12 +288,15 @@ void GroupNode::onLeave(PeerConnection *c, const QJsonObject &o)
     // Signé par le membre qui part : personne ne peut annoncer le départ d'un autre. Il peut arriver par un autre
     // que lui (relayé, ou par une connexion en double pas encore écartée) : la signature suffit. Plus récent que
     // le dernier départ accepté : une annonce rejouée, après son retour, ne le fait pas repartir ; et le relais
-    // s'arrête là où elle est déjà connue.
+    // s'arrête là où elle est déjà connue. Sauf si elle vient de lui et qu'il est de nouveau membre : il n'est pas
+    // revenu, une connexion en cours à son départ a abouti après l'annonce relayée par un autre (cf. setActive).
     if (onion.isEmpty() || onion == m_ownOnion)
         return;
     const QString trace = QStringLiteral("[groupe] %1 départ de %2 reçu de %3").arg(m_ownOnion.left(8), onion.left(8),
                                                                                   c->peerOnion().left(8));
-    if (ts <= m_group.lastLeave(onion)) {
+    const qint64 last = m_group.lastLeave(onion);
+    const bool notBack = ts == last && c->peerOnion() == onion && m_group.isMember(onion);
+    if (ts <= last && !notBack) {
         qInfo().noquote() << trace + QStringLiteral(" : déjà connu");
         return;
     }

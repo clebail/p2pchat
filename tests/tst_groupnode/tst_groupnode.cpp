@@ -1110,11 +1110,17 @@ private slots:
         QTRY_VERIFY(a.system.contains("parti " + b.nick));
         // B revenu : la même annonce rejouée, ou une plus ancienne, ne le fait pas repartir
         a.store->setDeparted(b.onion, false);
+        a.store->mergeMember(b.onion, b.nick, a.onion);
         c.node->sendTo(a.onion, leave);
         c.node->sendTo(a.onion, leaveOf(b, b.store->identitySeed(), ts - 1));
         QTest::qWait(200);
         QCOMPARE(a.system.count("parti " + b.nick), 1);
         QVERIFY(!a.store->hasDeparted(b.onion));
+        QVERIFY(a.store->isMember(b.onion));
+        // Apportée par B lui-même : il n'était pas revenu, une connexion en cours à son départ venait d'aboutir
+        b.node->sendTo(a.onion, leave);
+        QTRY_VERIFY(!a.store->isMember(b.onion));
+        QVERIFY(a.store->hasDeparted(b.onion));
     }
 
     void conversationVaultTravelsBetweenMembers()
