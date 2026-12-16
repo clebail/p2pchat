@@ -320,7 +320,7 @@ private slots:
                               "conversations/abc/group/members", "conversations/abc/group/records",
                               "conversations/abc/group/nameRecord", "conversations/abc/group/avatarRecord",
                               "conversations/abc/group/departed", "conversations/abc/firstSeen",
-                              "conversations/abc/name", "conversations/abc/draft", "keyringConfirmed", "identity/certificate", "boundSince",
+                              "conversations/abc/name", "conversations/abc/draft", "keyringConfirmed", "identity/certificate", "boundSince", "leaveBound",
                               "conversations/abc/group/promotedDevices", "conversations/abc/group/expectedId",
                               "conversations/abc/read", "conversations/abc/unread"})
             QVERIFY2(GroupStore::isPrivateKey(k), k);

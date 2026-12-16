@@ -881,10 +881,9 @@ private slots:
     {
         mesh();
         Peer &a = peer('a'), &b = peer('b'), &c = peer('c');
-        const auto leaveOf = [](Peer &p, const QByteArray &seed, qint64 ts) {
-            const QByteArray proof =
-                Ed25519::sign(seed, Crypto::pack({"p2pchat-leave-v1", p.onion.toUtf8(), QByteArray::number(ts)}));
-            return QJsonObject{{"t", "gov-leave"}, {"a", p.onion}, {"ts", double(ts)}, {"s", Protocol::toB64(proof)}};
+        const QString group = a.node->groupId();
+        const auto leaveOf = [&group](Peer &p, const QByteArray &seed, qint64 ts) {
+            return Governance::createLeave(seed, p.onion, group, ts);
         };
         const qint64 ts = QDateTime::currentMSecsSinceEpoch();
         // Signée par un autre que B : refusée, d'où qu'elle vienne

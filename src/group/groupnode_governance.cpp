@@ -299,11 +299,10 @@ void GroupNode::onLeave(PeerConnection *c, const QJsonObject &o)
         qInfo().noquote() << trace + QStringLiteral(" : déjà connu");
         return;
     }
-    if (!Ed25519::verify(m_group.pinnedKey(onion),
-                         Crypto::pack({"p2pchat-leave-v1", onion.toUtf8(), QByteArray::number(ts)}),
-                         Protocol::fromB64(o.value("s")))) {
-        qInfo().noquote() << trace + (m_group.pinnedKey(onion).isEmpty() ? QStringLiteral(" : clé inconnue")
-                                                                           : QStringLiteral(" : signature invalide"));
+    const QByteArray key = m_group.pinnedKey(onion);
+    if (!Governance::verifyLeave(o, key, bindingId(), m_group.isLeaveBound(onion), now())) {
+        qInfo().noquote() << trace + (key.isEmpty() ? QStringLiteral(" : clé inconnue")
+                                                    : QStringLiteral(" : signature invalide, autre conversation ou périmé"));
         return;
     }
     m_group.setLastLeave(onion, ts);

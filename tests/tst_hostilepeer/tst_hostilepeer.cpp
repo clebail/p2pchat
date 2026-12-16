@@ -169,6 +169,51 @@ private slots:
         QCOMPARE(countId(c.added, stripped), 0);
     }
 
+    void replayedLeaveIsRefused()
+    {
+        // M rejoue un vrai départ de A, signé par lui : d'une autre conversation, ou d'ici mais ancien (A est revenu)
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), a.node->groupId());
+        QTRY_COMPARE(m.node->groupId(), a.node->groupId());
+        Peer &d = peer('d'); // arrivé ensuite : il n'a rien vu de l'ancien départ
+        QCOMPARE(d.node->join(invitation(m)), GroupNode::JoinResult::Joined);
+        d.node->setOnline(d.onion);
+        QTRY_VERIFY(linked(m, d) && linked(a, d));
+        QTRY_COMPARE(d.node->groupId(), a.node->groupId());
+        const QByteArray seed = a.store->identitySeed();
+        const qint64 day = Protocol::Message::MaxClockSkewMs;
+        const QJsonObject elsewhere = Governance::createLeave(seed, a.onion, QString(64, 'f'), nowMs());
+        QJsonObject stripped = elsewhere; // présenté comme celui d'une version précédente
+        stripped.remove("sg");
+        const QJsonObject old = Governance::createLeave(seed, a.onion, a.node->groupId(), nowMs() - day - 60000);
+        for (Peer *victim : {&c, &d}) {
+            for (const QJsonObject &leave : {elsewhere, stripped, old})
+                m.node->sendTo(victim->onion, leave);
+            QVERIFY(drained(m, *victim));
+            QVERIFY(!victim->system.contains("parti " + a.nick));
+            QVERIFY(victim->store->isMember(a.onion));
+        }
+        // Le vrai, lui, compte toujours, même apporté par un autre
+        m.node->sendTo(c.onion, Governance::createLeave(seed, a.onion, a.node->groupId(), nowMs()));
+        QTRY_VERIFY(c.system.contains("parti " + a.nick));
+    }
+
+    void previousVersionCanStillLeave()
+    {
+        // A, en version 20, ne signe que l'ancienne forme : son départ est accepté tant qu'on ne l'a pas vu plus récent
+        peer('a').node->setAdvertisedVersion(Governance::LeaveVersion - 1);
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), a.node->groupId());
+        QVERIFY(!c.store->isLeaveBound(a.onion));
+        QVERIFY(c.store->isLeaveBound(m.onion));
+        QJsonObject leave = Governance::createLeave(a.store->identitySeed(), a.onion, {}, nowMs());
+        QVERIFY(!leave.contains("sg"));
+        a.node->sendTo(c.onion, leave);
+        QTRY_VERIFY(c.system.contains("parti " + a.nick));
+    }
+
     void gameLimitHoldsAcrossNames()
     {
         mesh();

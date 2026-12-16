@@ -160,13 +160,14 @@ of the Android-specific code (JNI, Java, manifest); no tests run there. The APK 
 
 ## ⚙️ Internals worth knowing
 
-- **Protocol**: version 20. Messages, edits, reactions, avatars, conversation names, governance records,
+- **Protocol**: version 21. Messages, edits, reactions, avatars, conversation names, governance records,
   device certificates and revocations are all signed records, relayed and synchronized like messages. Every
   received record is first checked for shape (`Protocol::Message::wellFormed`: id ≤ 64 characters, date at most
   one day ahead, ≤ 240 KB) so that no member can make sync frames exceed the 256 KB limit; nicknames lose their
   control characters (`Protocol::cleanNick`). Since version 18, records carry `sg`, a second signature binding
   their id to the group id (`Protocol::Message::bindToGroup`); a record without it is only accepted if dated before
-  its author was first seen at version 18 (`GroupStore::boundSince`). Device certificates may carry a vouch `v`
+  its author was first seen at version 18 (`GroupStore::boundSince`). Since version 21, a member's announced departure
+  is bound to its group in the same way and expires after a day (`Governance::createLeave`). Device certificates may carry a vouch `v`
   from another device of the same person (`Person::vouch`); once one of a person's devices is unlinked, new
   devices of that person need one (`GroupNode::vouchedHere`).
 - **File transfer**: a file is requested from up to 4 members at once, with two pieces in flight each to hide

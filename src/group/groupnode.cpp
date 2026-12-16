@@ -178,8 +178,13 @@ void GroupNode::bind(QJsonObject &record) const
 {
     // Tout juste entré, la gouvernance n'est pas encore arrivée : l'identifiant annoncé par le code d'invitation
     // (contre lequel la chaîne sera vérifiée) lie déjà nos premiers messages, que les autres refuseraient sans lui
+    Protocol::Message::bindToGroup(record, m_group.identitySeed(), bindingId());
+}
+
+QString GroupNode::bindingId() const
+{
     const QString g = groupId();
-    Protocol::Message::bindToGroup(record, m_group.identitySeed(), g.isEmpty() ? m_group.expectedGroupId() : g);
+    return g.isEmpty() ? m_group.expectedGroupId() : g;
 }
 
 GroupNode::Trust GroupNode::verify(const QJsonObject &msg, bool mine) const
@@ -249,10 +254,7 @@ void GroupNode::leaveGroup()
 {
     // Départ annoncé (signé : personne ne peut le faire à notre place) aux membres connectés
     if (!m_ownOnion.isEmpty()) {
-        const qint64 ts = now();
-        const QByteArray proof = Ed25519::sign(
-            m_group.identitySeed(), Crypto::pack({"p2pchat-leave-v1", m_ownOnion.toUtf8(), QByteArray::number(ts)}));
-        const QJsonObject leave{{"t", "gov-leave"}, {"a", m_ownOnion}, {"ts", double(ts)}, {"s", Protocol::toB64(proof)}};
+        const QJsonObject leave = Governance::createLeave(m_group.identitySeed(), m_ownOnion, bindingId(), now());
         const QList<PeerConnection *> told = activePeers(Governance::Version, nullptr);
         qInfo().noquote() << "[groupe]" << m_ownOnion.left(8) << "départ annoncé à" << told.size() << "membre(s)";
         broadcast(leave, nullptr, Governance::Version);
@@ -637,6 +639,8 @@ void GroupNode::setActive(PeerConnection *c)
 
     if (c->peerVersion() >= Protocol::GroupBindingVersion)
         m_group.noteBound(onion, now()); // ses enregistrements sans lien à la conversation : refusés désormais
+    if (c->peerVersion() >= Governance::LeaveVersion)
+        m_group.noteLeaveBound(onion); // de même pour l'annonce de son départ
 
     // Revenu pendant le délai de grâce : la coupure passe inaperçue
     const bool graceReturn = m_dropped.remove(onion) > 0;

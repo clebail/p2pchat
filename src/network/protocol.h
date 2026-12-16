@@ -32,7 +32,8 @@ QString cleanNick(const QString &nick);
 // 18 : messages, réactions et modifications liés à leur conversation (cf. Message::bindToGroup)
 // 19 : jeux (enregistrements « game », cf. gamerecord.h)
 // 20 : deux inventaires de synchronisation, messages et enregistrements des apps (cf. History::SplitVersion)
-constexpr int Version = 20;
+// 21 : annonce de départ liée à sa conversation (cf. Governance::createLeave)
+constexpr int Version = 21;
 constexpr int GroupBindingVersion = 18;
 constexpr int FilesVersion = 9;
 constexpr int BinaryVersion = 10;

@@ -272,6 +272,7 @@ private:
     // Reçu d'un autre : bien lié à cette conversation (cf. Protocol::Message::bindToGroup) ; sans lien, seulement
     // s'il date d'avant que son auteur ne lie les siens
     bool boundHere(const QJsonObject &record) const;
+    QString bindingId() const; // groupId(), ou celui du code d'invitation tant que la gouvernance n'est pas arrivée
     void bind(QJsonObject &record) const; // à envoyer : lié à cette conversation
     QJsonObject membersMessage() const;
     QJsonObject presenceMessage() const;

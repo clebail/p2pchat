@@ -136,6 +136,9 @@ public:
     // Protocol::Message::bindToGroup) : ses enregistrements plus récents sans ce lien sont refusés. 0 : jamais vu
     qint64 boundSince(const QString &onion) const;
     void noteBound(const QString &onion, qint64 nowMs);
+    // Vu dans une version qui lie aussi l'annonce de départ à la conversation (cf. Governance::createLeave)
+    bool isLeaveBound(const QString &onion) const;
+    void noteLeaveBound(const QString &onion);
     qint64 firstSeen(const QString &onion) const; // 0 : avant cette fonctionnalité, ou historique partagé
     void shareHistoryWith(const QString &onion); // il recevra les 30 derniers jours (un autre de nos postes)
     // Nos autres postes déjà nommés administrateurs par nous dans cette conversation (une seule fois : un retrait

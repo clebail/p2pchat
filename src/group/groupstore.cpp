@@ -134,7 +134,7 @@ GroupStore::GroupStore(QSettings &settings, const QString &conversation)
 bool GroupStore::isPrivateKey(const QString &key)
 {
     static const QRegularExpression re(QStringLiteral(
-        "^(identity/(seed|person|certificate)|contact/secret|nickname|avatar/image|keyring|keyringConfirmed|boundSince|verified|verifiedPersons|spelling/words|tor/key|passwords/device|passwords/browser"
+        "^(identity/(seed|person|certificate)|contact/secret|nickname|avatar/image|keyring|keyringConfirmed|boundSince|leaveBound|verified|verifiedPersons|spelling/words|tor/key|passwords/device|passwords/browser"
         "|self/conversations|(devices|avatars|unlinked)/[^/]+"
         "|(conversations/[^/]+/)?(group/(secret|previousSecrets|members|records|nameRecord|avatarRecord|departed|leaves"
         "|promotedDevices|expectedId)|firstSeen|name|draft|read|unread|game/[A-Za-z]+))$"));
@@ -655,6 +655,20 @@ void GroupStore::noteBound(const QString &onion, qint64 nowMs)
     QJsonObject since = readObject(m_settings, "boundSince");
     since.insert(onion, double(nowMs));
     writeObject(m_settings, "boundSince", since);
+}
+
+bool GroupStore::isLeaveBound(const QString &onion) const
+{
+    return readObject(m_settings, "leaveBound").contains(onion);
+}
+
+void GroupStore::noteLeaveBound(const QString &onion)
+{
+    if (!isValidOnion(onion) || isLeaveBound(onion))
+        return;
+    QJsonObject bound = readObject(m_settings, "leaveBound");
+    bound.insert(onion, true);
+    writeObject(m_settings, "leaveBound", bound);
 }
 
 qint64 GroupStore::firstSeen(const QString &onion) const

@@ -149,3 +149,41 @@ bool Governance::verifyName(const QJsonObject &r, const QByteArray &authorKey, c
            && Protocol::isValidOnion(r.value("a").toString()) && r.value("ts").toDouble() > 0
            && Ed25519::verify(authorKey, nameSigningBytes(r, groupId), Protocol::fromB64(r.value("s")));
 }
+
+namespace {
+QByteArray leaveSigningBytes(const QJsonObject &o)
+{
+    return Crypto::pack({"p2pchat-leave-v1", o.value("a").toString().toUtf8(),
+                         QByteArray::number(Protocol::jsonInteger(o.value("ts")))});
+}
+
+QByteArray boundLeaveSigningBytes(const QJsonObject &o, const QString &groupId)
+{
+    return Crypto::pack({"p2pchat-leave-v2", o.value("a").toString().toUtf8(),
+                         QByteArray::number(Protocol::jsonInteger(o.value("ts"))), groupId.toLatin1()});
+}
+} // namespace
+
+QJsonObject Governance::createLeave(const QByteArray &identitySeed, const QString &onion, const QString &groupId,
+                                    qint64 timestampMs)
+{
+    QJsonObject o{{"t", "gov-leave"}, {"a", onion}, {"ts", double(timestampMs)}};
+    o.insert("s", Protocol::toB64(Ed25519::sign(identitySeed, leaveSigningBytes(o))));
+    if (!groupId.isEmpty())
+        o.insert("sg", Protocol::toB64(Ed25519::sign(identitySeed, boundLeaveSigningBytes(o, groupId))));
+    return o;
+}
+
+bool Governance::verifyLeave(const QJsonObject &o, const QByteArray &key, const QString &groupId, bool needsBinding,
+                             qint64 nowMs)
+{
+    const qint64 ts = Protocol::jsonInteger(o.value("ts"));
+    if (ts < nowMs - Protocol::Message::MaxClockSkewMs || ts > nowMs + Protocol::Message::MaxClockSkewMs
+        || !Ed25519::verify(key, leaveSigningBytes(o), Protocol::fromB64(o.value("s"))))
+        return false;
+    if (groupId.isEmpty())
+        return true;
+    if (!o.contains("sg"))
+        return !needsBinding;
+    return Ed25519::verify(key, boundLeaveSigningBytes(o, groupId), Protocol::fromB64(o.value("sg")));
+}

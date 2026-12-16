@@ -62,4 +62,16 @@ QJsonObject createName(const QByteArray &identitySeed, const QString &authorOnio
 // Forme et signature (authorKey : clé de son auteur) ; être administrateur se vérifie à part
 bool verifyName(const QJsonObject &record, const QByteArray &authorKey, const QString &groupId);
 
+// Départ annoncé, signé par celui qui part : {"t":"gov-leave", "a", "ts", "s", "sg"}. "s" ne dit pas de quelle
+// conversation il s'agit : seule, un membre commun à deux conversations la rejouait dans l'autre. "sg" (version 21) la
+// signe avec l'identifiant du groupe ; "s" reste pour les versions précédentes.
+constexpr int LeaveVersion = 21;
+QJsonObject createLeave(const QByteArray &identitySeed, const QString &onion, const QString &groupId,
+                        qint64 timestampMs);
+// Signature(s), et date à Protocol::Message::MaxClockSkewMs près : un départ n'est annoncé que sur le moment, jamais
+// resynchronisé, donc un vieux est rejoué. groupId vide : conversation sans gouvernance, "sg" pas vérifiable.
+// needsBinding : ce membre sait signer "sg", une annonce qui ne l'a pas est refusée
+bool verifyLeave(const QJsonObject &leave, const QByteArray &key, const QString &groupId, bool needsBinding,
+                 qint64 nowMs);
+
 } // namespace Governance
