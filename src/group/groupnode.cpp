@@ -157,16 +157,21 @@ QByteArray GroupNode::authorKey(const QJsonObject &record, bool mine) const
 
 bool GroupNode::boundHere(const QJsonObject &record) const
 {
+    const bool mine = !m_ownOnion.isEmpty() && record.value("a").toString() == m_ownOnion;
+    const QByteArray key = authorKey(record, mine);
+    if (!Protocol::Message::isIntact(record, key))
+        return false;
     const QString g = groupId();
     if (g.isEmpty())
         return true; // conversation sans gouvernance (version précédente) : rien à quoi se lier
-    const bool mine = !m_ownOnion.isEmpty() && record.value("a").toString() == m_ownOnion;
-    switch (Protocol::Message::groupBinding(record, authorKey(record, mine), g)) {
+    switch (Protocol::Message::groupBinding(record, key, g)) {
     case Protocol::Message::Binding::Bound:
         return true;
     case Protocol::Message::Binding::Foreign:
         return false;
     case Protocol::Message::Binding::Missing:
+        if (Protocol::Message::hasContentId(record))
+            return false; // "sg" retiré (ou écrit avant que cette conversation n'ait une gouvernance)
         break;
     }
     // La date fait partie de la signature "s" : un message récent dont on a retiré "sg" reste refusé
@@ -1037,14 +1042,14 @@ void GroupNode::onChatMessage(PeerConnection *c, const QJsonObject &o)
     const QString id = Protocol::Message::id(o);
     if (!Protocol::Message::wellFormed(o, now()) || m_seenIds.contains(id) || m_store.contains(id))
         return;
-    if (m_seenIds.size() > MaxSeenIds)
-        m_seenIds.clear();
-    m_seenIds.insert(id);
-
     if (verify(o, false) != Trust::Verified || !boundHere(o)) {
         emit invalidMessage(Protocol::cleanNick(o.value("n").toString()));
         return;
     }
+    // Retenu seulement une fois vérifié : sinon un faux ferait ignorer le vrai, qui porte le même identifiant
+    if (m_seenIds.size() > MaxSeenIds)
+        m_seenIds.clear();
+    m_seenIds.insert(id);
     addMessage(o, false, Trust::Verified, true);
 
     const QString authorOnion = o.value("a").toString();

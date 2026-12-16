@@ -1072,19 +1072,27 @@ private slots:
         QJsonObject foreign = Protocol::Message::create(b.store->identitySeed(), b.onion, b.nick, "ailleurs", now);
         Protocol::Message::bindToGroup(foreign, b.store->identitySeed(), QString(64, 'f'));
         const QJsonObject stripped = Protocol::Message::create(b.store->identitySeed(), b.onion, b.nick, "sans lien", now);
-        // Daté d'avant que B ne lie ses messages (version précédente) : accepté sans lien
-        const QJsonObject old = Protocol::Message::create(b.store->identitySeed(), b.onion, b.nick, "ancien",
-                                                          a.store->boundSince(b.onion) - 60000);
+        // D'une version précédente (identifiant au hasard) : accepté sans lien s'il date d'avant que B ne lie les siens
+        const auto previous = [&b](const QString &text, qint64 ts) {
+            QJsonObject m = Protocol::Message::create(b.store->identitySeed(), b.onion, b.nick, text, ts);
+            m.remove("nc");
+            m.insert("id", QString::fromLatin1(Crypto::randomBytes(12).toHex()));
+            m.insert("s", Protocol::toB64(Ed25519::sign(b.store->identitySeed(), Protocol::Message::signingBytes(m))));
+            return m;
+        };
+        const QJsonObject old = previous("ancien", a.store->boundSince(b.onion) - 60000);
+        const QJsonObject recent = previous("sans lien, récent", now);
         QVERIFY(a.store->boundSince(b.onion) > 0);
         b.node->sendTo(a.onion, foreign);
         b.node->sendTo(a.onion, stripped);
-        b.node->sendTo(a.onion, {{"t", "sync"}, {"m", QJsonArray{foreign, stripped}}});
+        b.node->sendTo(a.onion, {{"t", "sync"}, {"m", QJsonArray{foreign, stripped, recent}}});
         b.node->sendTo(a.onion, old);
         const QString ok = Protocol::Message::id(b.node->sendMessage("Ici"));
         QTRY_COMPARE(countId(a.added, ok), 1);
         QTRY_COMPARE(countId(a.added, Protocol::Message::id(old)), 1);
         QCOMPARE(countId(a.added, Protocol::Message::id(foreign)), 0);
         QCOMPARE(countId(a.added, Protocol::Message::id(stripped)), 0);
+        QCOMPARE(countId(a.added, Protocol::Message::id(recent)), 0);
         QVERIFY(a.system.contains("message falsifié " + b.nick));
     }
 

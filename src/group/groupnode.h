@@ -269,8 +269,8 @@ private:
     // confirmed : connexion composée par nous, ou code d'invitation (cf. GroupStore::pinKey)
     bool pinKey(const QString &onion, const QByteArray &key, bool confirmed = false);
     QByteArray authorKey(const QJsonObject &record, bool mine) const;
-    // Reçu d'un autre : bien lié à cette conversation (cf. Protocol::Message::bindToGroup) ; sans lien, seulement
-    // s'il date d'avant que son auteur ne lie les siens
+    // Reçu d'un autre : complet (cf. Protocol::Message::isIntact) et bien lié à cette conversation (bindToGroup) ;
+    // sans lien, seulement avec un ancien identifiant, et s'il date d'avant que son auteur ne lie les siens
     bool boundHere(const QJsonObject &record) const;
     QString bindingId() const; // groupId(), ou celui du code d'invitation tant que la gouvernance n'est pas arrivée
     void bind(QJsonObject &record) const; // à envoyer : lié à cette conversation

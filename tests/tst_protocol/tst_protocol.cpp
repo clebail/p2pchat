@@ -136,12 +136,47 @@ private slots:
         QCOMPARE(m.value("n").toString(), QString("Bob"));
         QCOMPARE(m.value("x").toString(), QString("Bonjour"));
         QCOMPARE(Message::timestamp(m), qint64(1700000000123));
-        QCOMPARE(Message::id(m).size(), 24);
+        QCOMPARE(Message::id(m).size(), 44);
         QVERIFY(Message::verify(m, Ed25519::publicKey(seed)));
         QVERIFY(!Message::verify(m, Ed25519::publicKey(Ed25519::generateSeed())));
 
-        // Les identifiants sont aléatoires
-        QVERIFY(Message::id(Message::create(seed, onion, "Bob", "Bonjour", 1)) != Message::id(m));
+        // Deux messages identiques gardent des identifiants différents
+        QVERIFY(Message::id(Message::create(seed, onion, "Bob", "Bonjour", 1700000000123)) != Message::id(m));
+    }
+
+    void contentIdCoversEveryField()
+    {
+        const QByteArray seed = Ed25519::generateSeed(), key = Ed25519::publicKey(seed);
+        const QString onion = QString(56, 'b') + ".onion";
+        const QJsonObject file{{"n", "a.txt"}, {"z", 3}, {"m", "text/plain"}, {"h", QString(64, 'a')},
+                               {"c", QJsonArray{QString(64, 'b')}}};
+        const QJsonObject m = Message::create(seed, onion, "Bob", "Bonjour", 1700000000123, {"cité", "image", file});
+        QVERIFY(Message::hasContentId(m));
+        QVERIFY(Message::isIntact(m, key));
+        // Relu du JSON, ou sorti de l'historique ("t" retiré, "mine" ajouté) : toujours conforme
+        QJsonObject stored = QJsonDocument::fromJson(QJsonDocument(m).toJson()).object();
+        stored.remove("t");
+        stored.insert("mine", true);
+        QVERIFY(Message::isIntact(stored, key));
+        // Un champ retiré ou changé, une pièce jointe dont la signature ne vaut rien
+        for (const char *k : {"nc", "a", "n", "x", "ts", "r", "sr", "img", "si", "f", "sf"}) {
+            QJsonObject o = m;
+            o.remove(QLatin1String(k));
+            QVERIFY2(!Message::isIntact(o, key), k);
+            o.insert(QLatin1String(k), "autre");
+            QVERIFY2(!Message::isIntact(o, key), k);
+        }
+        // Un champ d'un autre enregistrement ajouté : il passerait pour une réaction, une modification ou un jeu
+        for (const char *k : {"re", "ed", "gm", "del", "on", "m", "rd", "k", "d"}) {
+            QJsonObject o = m;
+            o.insert(QLatin1String(k), "");
+            QVERIFY2(!Message::isIntact(o, key), k);
+        }
+        // Ancien identifiant : rien à vérifier
+        QJsonObject old = m;
+        old.insert("id", QString(24, 'a'));
+        QVERIFY(!Message::hasContentId(old));
+        QVERIFY(Message::isIntact(old, key));
     }
 
     void timestampIsValidated_data()

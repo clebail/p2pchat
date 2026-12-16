@@ -18,6 +18,7 @@ const QByteArray MessageContext("p2pchat-msg-v1");
 const QByteArray ReplyContext("p2pchat-reply-v1");
 const QByteArray ImageContext("p2pchat-image-v1");
 const QByteArray FileContext("p2pchat-file-v1");
+const QByteArray ContentIdContext("p2pchat-id-v1");
 const QString FilePlaceholderSuffix = QStringLiteral(" (mettez à jour P2P Chat pour le télécharger)");
 constexpr int MaxImageB64 = 300 * 1024; // garde-fou avant décodage (l'image envoyée fait ≤ 150 Ko)
 } // namespace
@@ -142,16 +143,82 @@ QByteArray Protocol::Message::imageSigningBytes(const QJsonObject &m, const QByt
                          QCryptographicHash::hash(image, QCryptographicHash::Sha256)});
 }
 
-QByteArray Protocol::Message::fileSigningBytes(const QJsonObject &m)
+namespace {
+// Champs bruts, tels qu'envoyés : la signature ne dépend pas de la façon dont le JSON est réécrit
+QList<QByteArray> fileFields(const QJsonObject &f)
 {
-    // Champs bruts, tels qu'envoyés : la signature ne dépend pas de la façon dont le JSON est réécrit
-    const QJsonObject f = m.value("f").toObject();
     QByteArray chunks;
     for (const QJsonValue &v : f.value("c").toArray())
         chunks += v.toString().toLatin1() + ',';
-    return Crypto::pack({FileContext, m.value("id").toString().toUtf8(), m.value("a").toString().toUtf8(),
-                         f.value("n").toString().toUtf8(), QByteArray::number(Protocol::jsonInteger(f.value("z"))),
-                         f.value("m").toString().toUtf8(), f.value("h").toString().toLatin1(), chunks});
+    return {f.value("n").toString().toUtf8(), QByteArray::number(Protocol::jsonInteger(f.value("z"))),
+            f.value("m").toString().toUtf8(), f.value("h").toString().toLatin1(), chunks};
+}
+} // namespace
+
+QByteArray Protocol::Message::fileSigningBytes(const QJsonObject &m)
+{
+    return Crypto::pack(QList<QByteArray>{FileContext, m.value("id").toString().toUtf8(), m.value("a").toString().toUtf8()}
+                        + fileFields(m.value("f").toObject()));
+}
+
+namespace {
+
+// Valeur d'un champ, avec son type : absent, vide et faux restent différents
+QByteArray typedValue(const QJsonValue &v)
+{
+    switch (v.type()) {
+    case QJsonValue::Undefined:
+        return "-";
+    case QJsonValue::String:
+        return "s" + v.toString().toUtf8();
+    case QJsonValue::Bool:
+        return v.toBool() ? "b1" : "b0";
+    case QJsonValue::Double:
+        return "n" + QByteArray::number(Protocol::jsonInteger(v));
+    default:
+        return "?"; // aucun de nos champs
+    }
+}
+
+QString contentId(const QJsonObject &o)
+{
+    // Tous les champs de tous les enregistrements (message, réaction, modification, jeu) : en ajouter un en changerait
+    // la nature. Le pseudo, le texte… sont pris bruts, tels qu'envoyés. Pas les signatures, qui portent sur
+    // l'identifiant, ni "t" et "mine", qui ne sont pas les mêmes dans l'historique
+    QList<QByteArray> parts{ContentIdContext};
+    for (const char *key : {"nc", "a", "n", "x", "ts", "r", "m", "re", "on", "ed", "del", "gm", "rd", "k", "d"})
+        parts << typedValue(o.value(QLatin1String(key)));
+    parts << (o.contains("img") ? QCryptographicHash::hash(Protocol::fromB64(o.value("img")), QCryptographicHash::Sha256)
+                                : QByteArray());
+    parts << (o.contains("f") ? Crypto::pack(fileFields(o.value("f").toObject())) : QByteArray());
+    return Protocol::Message::ContentIdPrefix
+           + Protocol::toB64(QCryptographicHash::hash(Crypto::pack(parts), QCryptographicHash::Sha256));
+}
+
+} // namespace
+
+void Protocol::Message::assignContentId(QJsonObject &record)
+{
+    record.insert("nc", toB64(Crypto::randomBytes(12)));
+    record.insert("id", contentId(record));
+}
+
+bool Protocol::Message::hasContentId(const QJsonObject &record)
+{
+    return id(record).startsWith(ContentIdPrefix);
+}
+
+bool Protocol::Message::isIntact(const QJsonObject &m, const QByteArray &authorKey)
+{
+    if (!hasContentId(m))
+        return true;
+    // Signature d'une pièce jointe abîmée en route : elle serait masquée, comme si on l'avait retirée
+    const auto signedBy = [&](const char *key, const QByteArray &bytes) {
+        return Ed25519::verify(authorKey, bytes, fromB64(m.value(QLatin1String(key))));
+    };
+    return id(m) == contentId(m) && (!m.contains("r") || signedBy("sr", replySigningBytes(m)))
+           && (!m.contains("img") || signedBy("si", imageSigningBytes(m, fromB64(m.value("img")))))
+           && (!m.contains("f") || signedBy("sf", fileSigningBytes(m)));
 }
 
 QString Protocol::Message::filePlaceholder(const QJsonObject &fileInfo)
@@ -170,25 +237,21 @@ QJsonObject Protocol::Message::create(const QByteArray &identitySeed, const QStr
                           : !extras.image.isEmpty() ? ImagePlaceholder
                           : !extras.file.isEmpty()  ? filePlaceholder(extras.file)
                                                     : text;
-    QJsonObject m{{"t", "msg"},
-                  {"id", QString::fromLatin1(Crypto::randomBytes(12).toHex())},
-                  {"a", authorOnion},
-                  {"n", nick},
-                  {"x", shown},
-                  {"ts", double(timestampMs)}};
-    m.insert("s", toB64(Ed25519::sign(identitySeed, signingBytes(m))));
-    if (!extras.replyTo.isEmpty()) {
+    QJsonObject m{{"t", "msg"}, {"a", authorOnion}, {"n", nick}, {"x", shown}, {"ts", double(timestampMs)}};
+    if (!extras.replyTo.isEmpty())
         m.insert("r", extras.replyTo.left(MaxIdLength));
-        m.insert("sr", toB64(Ed25519::sign(identitySeed, replySigningBytes(m))));
-    }
-    if (!extras.image.isEmpty()) {
+    if (!extras.image.isEmpty())
         m.insert("img", toB64(extras.image));
-        m.insert("si", toB64(Ed25519::sign(identitySeed, imageSigningBytes(m, extras.image))));
-    }
-    if (!extras.file.isEmpty()) {
+    if (!extras.file.isEmpty())
         m.insert("f", extras.file);
+    assignContentId(m);
+    m.insert("s", toB64(Ed25519::sign(identitySeed, signingBytes(m))));
+    if (m.contains("r"))
+        m.insert("sr", toB64(Ed25519::sign(identitySeed, replySigningBytes(m))));
+    if (m.contains("img"))
+        m.insert("si", toB64(Ed25519::sign(identitySeed, imageSigningBytes(m, extras.image))));
+    if (m.contains("f"))
         m.insert("sf", toB64(Ed25519::sign(identitySeed, fileSigningBytes(m))));
-    }
     return m;
 }
 

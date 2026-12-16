@@ -73,8 +73,8 @@ QJsonObject decodeCode(const QString &prefix, const QString &text);
 //   "si"  : signature de (identifiant, auteur, empreinte SHA-256 de l'image)
 //   "x" est alors la légende, ou ImagePlaceholder sans légende (texte vu par les versions précédentes)
 // "s" ne couvre ni la citation ni l'image : les versions précédentes vérifient, affichent (sans
-// citation ni image), relaient et synchronisent ces messages tels quels. Un relais peut retirer une
-// citation ou une image (le message reste authentique), mais pas la modifier ni en ajouter une.
+// citation ni image), relaient et synchronisent ces messages tels quels. C'est "id", tiré de tout le contenu (cf.
+// assignContentId), qui empêche un relais d'en retirer une ; avec un ancien identifiant, il le peut.
 namespace Message {
 constexpr int MaxIdLength = 64;
 constexpr int MaxRecordBytes = 240 * 1024;              // message, réaction ou modification (JSON compact)
@@ -87,6 +87,17 @@ bool validTimestamp(double ms);
 // bornée. Sans cela, un membre pourrait faire déborder les trames de synchronisation (inventaire, lots) et couper
 // durablement le groupe.
 bool wellFormed(const QJsonObject &m, qint64 nowMs);
+// Identifiant tiré du contenu : ContentIdPrefix, puis l'empreinte SHA-256 de tous les champs, citation, image et
+// fichier compris (et de "nc", aléatoire). Au hasard, comme avant, un membre pouvait le reprendre pour un autre
+// enregistrement, et faire ignorer le premier à ceux qui ne l'avaient pas encore ; ou retirer l'image d'un message en
+// le relayant. À appeler une fois tous les champs posés, avant de signer.
+// Les versions précédentes n'y voient qu'un identifiant ; les leurs (hexadécimal, sans préfixe) restent acceptés.
+constexpr QLatin1Char ContentIdPrefix('~');
+void assignContentId(QJsonObject &record);
+bool hasContentId(const QJsonObject &record);
+// Identifiant conforme au contenu, et chaque pièce jointe présente bien signée. Toujours vrai pour un ancien
+// identifiant : rien ne permet d'en juger
+bool isIntact(const QJsonObject &record, const QByteArray &authorKey);
 // Lien à la conversation (version 18) : "sg", signature par l'auteur de (identifiant, identifiant du groupe), à
 // côté de "s" (que les versions précédentes vérifient sans la connaître). Sans lui, un membre de deux
 // conversations pourrait recopier dans l'une un message, une réaction ou une modification signés pour l'autre.

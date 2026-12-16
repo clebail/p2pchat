@@ -1,9 +1,13 @@
 #include "../groupharness.h"
 
+#include "edits.h"
 #include "gamerecord.h"
 #include "governance.h"
 #include "protocol.h"
+#include "reactions.h"
 
+#include <QBuffer>
+#include <QImage>
 #include <QJsonArray>
 
 // Pentest : un membre authentique mais hostile (M) envoie des trames fabriquées à de vrais nœuds, en local et sans
@@ -212,6 +216,93 @@ private slots:
         QVERIFY(!leave.contains("sg"));
         a.node->sendTo(c.onion, leave);
         QTRY_VERIFY(c.system.contains("parti " + a.nick));
+    }
+
+    void relayCannotReplaceOrStripMessage()
+    {
+        // A écrit pendant l'absence de C. À son retour, C ne joint que M, qui lui envoie d'abord d'autres
+        // enregistrements au même identifiant, puis le message amputé ou abîmé
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), a.node->groupId());
+        m_cut.insert({a.onion, c.onion});
+        m_cut.insert({m.onion, c.onion});
+        c.node->closeAll();
+        QTRY_VERIFY(!a.node->isConnected(c.onion) && !m.node->isConnected(c.onion));
+        QImage red(8, 8, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        QByteArray jpeg;
+        QBuffer buffer(&jpeg);
+        QVERIFY(buffer.open(QIODevice::WriteOnly) && red.save(&buffer, "JPG"));
+        const QString quoted(24, 'c');
+        const QJsonObject sent = a.node->sendMessage("le vrai", {quoted, jpeg, {}});
+        const QString id = Protocol::Message::id(sent), group = a.node->groupId();
+        QTRY_COMPARE(countId(m.added, id), 1);
+
+        const QByteArray seed = m.store->identitySeed();
+        QList<QJsonObject> attacks{signedMessage(m, id, "rien à signaler", group)};
+        QJsonObject react = Reactions::create(seed, m.onion, quoted, Reactions::Allowed.first(), true, nowMs());
+        react.insert("id", id);
+        react.insert("s", Protocol::toB64(Ed25519::sign(seed, Reactions::signingBytes(react))));
+        QJsonObject edit = Edits::create(seed, m.onion, quoted, "autre", false, nowMs());
+        edit.insert("id", id);
+        edit.insert("s", Protocol::toB64(Ed25519::sign(seed, Edits::signingBytes(edit))));
+        QJsonObject game = Apps::create(seed, m.onion, "jeu", "r", "k", "x", nowMs());
+        game.insert("id", id);
+        game.insert("s", Protocol::toB64(Ed25519::sign(seed, Apps::signingBytes(game))));
+        for (QJsonObject r : {react, edit, game}) {
+            Protocol::Message::bindToGroup(r, seed, group);
+            attacks << r;
+        }
+        for (const QStringList &removed : {QStringList{"img", "si"}, QStringList{"si"}, QStringList{"r", "sr"},
+                                           QStringList{"sr"}, QStringList{"sg"}}) {
+            QJsonObject stripped = sent;
+            for (const QString &field : removed)
+                stripped.remove(field);
+            attacks << stripped;
+        }
+        QJsonObject damaged = sent;
+        damaged.insert("si", sent.value("s"));
+        attacks << damaged;
+
+        QObject scope;
+        connect(m.node.get(), &GroupNode::peerReady, &scope, [&](const QString &onion) {
+            for (const QJsonObject &r : attacks) { // avant que M (son vrai nœud) ne réponde à l'inventaire de C
+                if (onion != c.onion)
+                    return;
+                m.node->sendTo(c.onion, r);
+                sync(m, c, r);
+            }
+        });
+        m_cut.remove({m.onion, c.onion});
+        c.node->reconnectNow();
+        m.node->reconnectNow();
+        QTRY_VERIFY(linked(m, c));
+        QTRY_COMPARE(countId(c.added, id), 1);
+        QVERIFY(drained(m, c));
+        QCOMPARE(countId(c.added, id), 1);
+        const auto got = std::find_if(c.added.cbegin(), c.added.cend(),
+                                      [&](const QJsonObject &r) { return Protocol::Message::id(r) == id; });
+        QCOMPARE(got->value("a").toString(), a.onion);
+        QCOMPARE(c.node->verifiedImage(*got, false), jpeg);
+        QCOMPARE(c.node->verifiedReplyTo(*got, false), quoted);
+    }
+
+    void forgedCopyDoesNotDelayMessage()
+    {
+        // Une copie à la signature fausse, arrivée la première, ne fait pas ignorer le vrai message
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), a.node->groupId());
+        QJsonObject real = Protocol::Message::create(a.store->identitySeed(), a.onion, a.nick, "urgent", nowMs());
+        Protocol::Message::bindToGroup(real, a.store->identitySeed(), a.node->groupId());
+        QJsonObject fake = real;
+        fake.insert("s", real.value("sg"));
+        m.node->sendTo(c.onion, fake);
+        m.node->sendTo(c.onion, real);
+        QVERIFY(drained(m, c));
+        QCOMPARE(countId(c.added, Protocol::Message::id(real)), 1);
+        QCOMPARE(int(c.system.count("message falsifié " + a.nick)), 1);
     }
 
     void gameLimitHoldsAcrossNames()

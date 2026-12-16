@@ -24,12 +24,12 @@ QJsonObject Reactions::create(const QByteArray &identitySeed, const QString &aut
                               const QString &emoji, bool on, qint64 timestampMs)
 {
     QJsonObject r{{"t", "react"},
-                  {"id", QString::fromLatin1(Crypto::randomBytes(12).toHex())},
                   {"a", authorOnion},
                   {"m", target},
                   {"re", emoji},
                   {"on", on},
                   {"ts", double(timestampMs)}};
+    Protocol::Message::assignContentId(r);
     r.insert("s", Protocol::toB64(Ed25519::sign(identitySeed, signingBytes(r))));
     return r;
 }

@@ -28,12 +28,12 @@ QJsonObject Edits::create(const QByteArray &identitySeed, const QString &authorO
                           const QString &text, bool deleted, qint64 timestampMs)
 {
     QJsonObject r{{"t", "edit"},
-                  {"id", QString::fromLatin1(Crypto::randomBytes(12).toHex())},
                   {"a", authorOnion},
                   {"m", target},
                   {"ed", deleted ? QString() : text.left(MaxTextLength)},
                   {"del", deleted},
                   {"ts", double(timestampMs)}};
+    Protocol::Message::assignContentId(r);
     r.insert("s", Protocol::toB64(Ed25519::sign(identitySeed, signingBytes(r))));
     return r;
 }
