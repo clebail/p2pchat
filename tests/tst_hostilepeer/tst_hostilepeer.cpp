@@ -585,12 +585,15 @@ private slots:
         }
         QTRY_VERIFY(a.store->isKeyConfirmed(b.onion));
         QTRY_VERIFY(linked(a, b));
-        qsizetype missing = 0;
-        for (const QString &id : std::as_const(fromA))
-            missing += countId(b.added, id) != 1;
-        for (const QString &id : std::as_const(fromB))
-            missing += countId(a.added, id) != 1;
-        QCOMPARE(missing, 0);
+        const auto missing = [&] {
+            qsizetype n = 0;
+            for (const QString &id : std::as_const(fromA))
+                n += countId(b.added, id) != 1;
+            for (const QString &id : std::as_const(fromB))
+                n += countId(a.added, id) != 1;
+            return n;
+        };
+        QTRY_COMPARE(missing(), qsizetype(0)); // les derniers sont peut-être encore en route
         QCOMPARE(lostA.count() + readyA.count(), 0); // la connexion en service n'a pas bougé
         QVERIFY(a.system.filter("hors ligne").isEmpty() && b.system.filter("hors ligne").isEmpty());
 
