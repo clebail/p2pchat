@@ -102,6 +102,8 @@ They cover:
 - full scenarios between several members (`tst_groupnode`: mesh, relaying, reactions, catching up after an
   absence, forged message, impostor, files downloaded automatically or on demand, resuming after an outage,
   source with a damaged file…);
+- a hostile member (`tst_hostilepeer`: forged or malformed frames sent to real nodes; each test states what must hold
+  despite the attack). The members and their local network are shared with `tst_groupnode` (`tests/groupharness.h`);
 - linked devices (`tst_person`, `tst_devicelink`);
 - password vaults (`tst_passwords`: master password, entries, nothing stored in clear, devices sharing the
   personal vault, locked or not, keys created on two devices at once, the most recent change winning, deletions,

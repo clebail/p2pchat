@@ -49,7 +49,8 @@ QString Protocol::cleanNick(const QString &nick)
     out.reserve(nick.size());
     for (const QChar c : nick) {
         const ushort u = c.unicode();
-        if (u >= 0x20 && !(u >= 0x7f && u <= 0x9f) && u != 0x2028 && u != 0x2029)
+        // Ni contrôles, ni sauts de ligne, ni forçage du sens d'écriture (il retournerait aussi le texte qui suit)
+        if (u >= 0x20 && !(u >= 0x7f && u <= 0x9f) && !(u >= 0x2028 && u <= 0x202e) && !(u >= 0x2066 && u <= 0x2069))
             out += c;
     }
     return out.left(MaxNickLength);

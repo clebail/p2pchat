@@ -167,7 +167,7 @@ void GroupNode::sendGovernance(PeerConnection *c)
         c->send({{"t", "gov-secret"}, {"seq", m_chain.last().seq}, {"k", Protocol::toB64(m_group.secret())}});
 }
 
-bool GroupNode::integrateRecords(const QJsonArray &records)
+bool GroupNode::integrateRecords(const QJsonArray &records, const QJsonObject &keys)
 {
     bool advanced = false;
     for (const QJsonValue &v : records) {
@@ -183,14 +183,20 @@ bool GroupNode::integrateRecords(const QJsonArray &records)
             continue; // déjà connu
         }
         const auto h = head();
+        // Auteur inconnu : sa clé proposée sert à vérifier, et n'est retenue qu'avec un enregistrement accepté (sinon
+        // une trame sans valeur remplirait le trousseau, réécrit en entier à chaque clé)
+        const QByteArray known = keyOf(parsed->author);
+        const QByteArray key = known.isEmpty() ? Protocol::fromB64(keys.value(parsed->author)) : known;
         if (const Governance::Check check =
-                Governance::checkNext(h, r, keyOf(parsed->author), h ? QString() : m_group.expectedGroupId());
+                Governance::checkNext(h, r, key, h ? QString() : m_group.expectedGroupId());
             check != Governance::Check::Ok) {
             qWarning().noquote() << "[gouvernance] enregistrement refusé, seq" << parsed->seq << "raison"
                                  << int(check) << "auteur" << parsed->author.left(8)
-                                 << (keyOf(parsed->author).isEmpty() ? "(clé inconnue)" : "(clé connue)");
+                                 << (known.isEmpty() ? "(clé inconnue)" : "(clé connue)");
             return advanced;
         }
+        if (known.isEmpty() && !pinKey(parsed->author, key))
+            return advanced;
         m_chain << *parsed;
         m_group.appendGovernanceRecord(r);
         advanced = true;
@@ -245,14 +251,7 @@ void GroupNode::onGovernance(PeerConnection *c, const QJsonObject &o)
     // Clés des auteurs que nous ne connaissons pas encore, proposées comme celles de la liste des membres (cf.
     // onMembers) : jamais à la place d'une clé connue ; le premier enregistrement reste ancré par l'identifiant
     // du groupe du code d'invitation
-    const QJsonArray records = o.value("records").toArray();
-    const QJsonObject keys = o.value("keys").toObject();
-    for (const QJsonValue &v : records) {
-        const QString author = v.toObject().value("a").toString();
-        if (author != m_ownOnion && keys.contains(author) && keyOf(author).isEmpty())
-            pinKey(author, Protocol::fromB64(keys.value(author)));
-    }
-    if (!integrateRecords(records))
+    if (!integrateRecords(o.value("records").toArray(), o.value("keys").toObject()))
         return;
     if (!m_group.inGroup())
         return; // exclus

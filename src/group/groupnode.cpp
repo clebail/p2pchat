@@ -109,6 +109,7 @@ QList<QByteArray> GroupNode::acceptedSecrets() const
 void GroupNode::setOnline(const QString &ownOnion)
 {
     m_ownOnion = ownOnion;
+    m_group.noteBound(ownOnion, now()); // les nôtres sont liés à leur conversation (cf. boundHere)
     ensureGenesis(); // groupe créé avant que le réseau soit prêt
     // Juste après le démarrage, Tor peut encore compléter ses informations d'annuaire
     m_backoff.clear();
@@ -159,7 +160,8 @@ bool GroupNode::boundHere(const QJsonObject &record) const
     const QString g = groupId();
     if (g.isEmpty())
         return true; // conversation sans gouvernance (version précédente) : rien à quoi se lier
-    switch (Protocol::Message::groupBinding(record, authorKey(record, false), g)) {
+    const bool mine = !m_ownOnion.isEmpty() && record.value("a").toString() == m_ownOnion;
+    switch (Protocol::Message::groupBinding(record, authorKey(record, mine), g)) {
     case Protocol::Message::Binding::Bound:
         return true;
     case Protocol::Message::Binding::Foreign:
@@ -340,6 +342,7 @@ void GroupNode::clearHistory()
     m_games.clear();
     m_gamesByGame.clear();
     m_gameRecent.clear();
+    m_gameRecentAll.clear();
     m_gameRevisions.clear();
     m_gamesClearedAt = ++m_gamesRevision;
     m_files->clear(); // fichiers reçus et envoyés : effacés avec la conversation
@@ -850,8 +853,8 @@ void GroupNode::receiveSync(PeerConnection *from, const QJsonArray &messages)
         if (!Protocol::Message::wellFormed(m, now()) || m_store.contains(id) || Protocol::Message::timestamp(m) < cutoff)
             continue;
         const bool mine = !m_ownOnion.isEmpty() && m.value("a").toString() == m_ownOnion;
-        if (!mine && !boundHere(m))
-            continue; // signé pour une autre conversation
+        if (!boundHere(m))
+            continue; // signé pour une autre conversation (les nôtres aussi : un membre commun aux deux les rejouerait)
         if (Reactions::isReaction(m)) {
             if (verifyReaction(m, mine) && acceptReaction(m, mine, true))
                 accepted.append(m);
@@ -985,9 +988,10 @@ void GroupNode::onMembers(PeerConnection *c, const QJsonObject &o)
             qWarning().noquote() << "[identité] clé refusée pour" << onion.left(8);
             continue;
         }
-        if (mergeMember(onion, m["n"].toString())) {
+        const QString nick = Protocol::cleanNick(m["n"].toString()); // affiché : jamais brut
+        if (mergeMember(onion, nick)) {
             changed = true;
-            emit memberAdded(onion, m["n"].toString(), false);
+            emit memberAdded(onion, nick, false);
         }
     }
     if (changed) {
@@ -1151,20 +1155,29 @@ bool GroupNode::acceptGameRecord(const QJsonObject &r, bool mine, bool save)
     const QString id = Protocol::Message::id(r);
     if (id.isEmpty() || m_store.contains(id))
         return false;
-    // Pas plus de Apps::MaxRecentPerAuthor par auteur et par jeu sur la fenêtre de synchronisation (les nôtres : sans
-    // borne). Les dates sorties de la fenêtre ne sont retirées qu'à la borne atteinte
-    QList<qint64> &recent = m_gameRecent[Apps::game(r) + QLatin1Char('\n') + r.value("a").toString()];
+    // Pas plus de Apps::MaxRecentPerAuthor par auteur et par jeu sur la fenêtre de synchronisation, ni de
+    // Apps::MaxRecentAllGames tous jeux confondus (les nôtres : sans borne). Les dates sorties de la fenêtre ne sont
+    // retirées qu'à la borne atteinte
+    const QString author = r.value("a").toString();
+    const QString perGame = Apps::game(r) + QLatin1Char('\n') + author;
     const qint64 ts = Protocol::Message::timestamp(r);
-    if (!mine && recent.size() >= Apps::MaxRecentPerAuthor) {
+    const auto full = [this, ts](QList<qint64> &recent, int max) {
+        if (recent.size() < max)
+            return false;
         const qint64 cutoff = syncCutoff();
         recent.erase(std::remove_if(recent.begin(), recent.end(), [cutoff](qint64 t) { return t < cutoff; }),
                      recent.end());
-        if (ts >= cutoff && recent.size() >= Apps::MaxRecentPerAuthor) {
-            qWarning().noquote() << "[jeux] enregistrement refusé, trop nombreux pour cet auteur :" << Apps::game(r);
-            return false;
-        }
+        return ts >= cutoff && recent.size() >= max;
+    };
+    // Le total d'abord : refusé, un nouveau nom de jeu n'ajoute même pas d'entrée
+    if (!mine
+        && (full(m_gameRecentAll[author], Apps::MaxRecentAllGames)
+            || full(m_gameRecent[perGame], Apps::MaxRecentPerAuthor))) {
+        qWarning().noquote() << "[jeux] enregistrement refusé, trop nombreux pour cet auteur :" << Apps::game(r);
+        return false;
     }
-    recent << ts;
+    m_gameRecentAll[author] << ts;
+    m_gameRecent[perGame] << ts;
     m_store.insert(id, History::stored(r, mine)); // synchronisé comme les messages
     m_seenIds.insert(id);
     m_games << History::stored(r, mine);

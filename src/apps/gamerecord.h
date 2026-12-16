@@ -18,6 +18,8 @@ constexpr int MaxPayloadLength = 4096; // "d"
 // des autres sont refusés. Chaque nouvel enregistrement fait rejouer tout le jeu (cf. packageapp.h) : sans borne, un
 // membre pouvait figer la fenêtre des autres en en envoyant des milliers
 constexpr int MaxRecentPerAuthor = 5000;
+// Et tous jeux confondus : le nom du jeu est libre, en changer ne doit pas remettre le compte à zéro
+constexpr int MaxRecentAllGames = 2 * MaxRecentPerAuthor;
 
 QJsonObject create(const QByteArray &identitySeed, const QString &authorOnion, const QString &game,
                    const QString &round, const QString &kind, const QString &payload, qint64 timestampMs);

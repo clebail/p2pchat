@@ -292,7 +292,7 @@ private:
     // Nouvel enregistrement de gouvernance (nous devons être administrateur) ; admins vide : ceux en place,
     // moins les exclus. renew : nouveau secret (obligatoire dès qu'on exclut quelqu'un)
     bool newRecord(const QStringList &excluded, QStringList admins, bool renew, QString *error);
-    bool integrateRecords(const QJsonArray &records);            // true si la chaîne a avancé
+    bool integrateRecords(const QJsonArray &records, const QJsonObject &keys); // true si la chaîne a avancé
     void applyRecord(const Governance::Record &previousHead, const Governance::Record &record);
     void sendGovernance(PeerConnection *c);                       // chaîne, puis secret si membre non exclu
     void onName(PeerConnection *c, const QJsonObject &o);
@@ -369,6 +369,7 @@ private:
     QList<QJsonObject> m_games; // enregistrements de jeu, dans l'ordre d'arrivée
     QHash<QString, QList<QJsonObject>> m_gamesByGame; // les mêmes, par jeu
     QHash<QString, QList<qint64>> m_gameRecent;       // jeu + auteur -> dates des siens (Apps::MaxRecentPerAuthor)
+    QHash<QString, QList<qint64>> m_gameRecentAll;    // auteur -> dates des siens (Apps::MaxRecentAllGames)
     quint64 m_gamesRevision = 0;              // compteur commun, jamais en arrière
     quint64 m_gamesClearedAt = 0;             // sa valeur à l'effacement de l'historique
     QHash<QString, quint64> m_gameRevisions;  // jeu -> sa valeur au dernier enregistrement de ce jeu

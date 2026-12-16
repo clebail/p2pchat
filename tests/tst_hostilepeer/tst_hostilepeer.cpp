@@ -1,0 +1,196 @@
+#include "../groupharness.h"
+
+#include "gamerecord.h"
+#include "governance.h"
+#include "protocol.h"
+
+#include <QJsonArray>
+
+// Pentest : un membre authentique mais hostile (M) envoie des trames fabriquées à de vrais nœuds, en local et sans
+// Tor. Chaque test énonce la propriété qui doit tenir malgré l'attaque.
+class TestHostilePeer : public GroupHarness
+{
+    Q_OBJECT
+
+    static qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
+
+    // Message signé par p, à l'identifiant choisi, lié à la conversation group
+    static QJsonObject signedMessage(Peer &p, const QString &id, const QString &text, const QString &group)
+    {
+        QJsonObject m = Protocol::Message::create(p.store->identitySeed(), p.onion, p.nick, text, nowMs());
+        m.insert("id", id);
+        m.insert("s", Protocol::toB64(Ed25519::sign(p.store->identitySeed(), Protocol::Message::signingBytes(m))));
+        Protocol::Message::bindToGroup(m, p.store->identitySeed(), group);
+        return m;
+    }
+
+    // Adresse bien formée de personne, différente pour chaque i
+    static QString fakeOnion(int i)
+    {
+        QString s(56, QLatin1Char('z'));
+        for (int k = 0; k < 6; ++k, i /= 26)
+            s[k] = QChar('a' + i % 26);
+        return s + ".onion";
+    }
+
+    // Vrai quand to a traité tout ce que from lui a envoyé : message direct seulement (diffusé, il arriverait plus vite
+    // par le relais d'un autre membre)
+    static bool drained(Peer &from, Peer &to)
+    {
+        const QJsonObject last =
+            signedMessage(from, QString::fromLatin1(Crypto::randomBytes(12).toHex()), "fin", from.node->groupId());
+        from.node->sendTo(to.onion, last);
+        return QTest::qWaitFor([&] { return countId(to.added, Protocol::Message::id(last)) == 1; }, 120000);
+    }
+
+    static void sync(Peer &from, Peer &to, const QJsonObject &record)
+    {
+        from.node->sendTo(to.onion, {{"t", "sync"}, {"m", QJsonArray{record}}});
+    }
+
+private slots:
+    void initTestCase() { startTraces(); }
+    void cleanupTestCase() { stopTraces(); }
+    void initTestCase_data() { addModes(); }
+    void init() { setUp(); }
+    void cleanup() { tearDown(); }
+
+    void forgedAuthorIsRefused()
+    {
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        const QString id(24, 'b');
+        QJsonObject forged = signedMessage(m, id, "faux", m.node->groupId());
+        forged.insert("a", a.onion);
+        m.node->sendTo(c.onion, forged);
+        sync(m, c, forged);
+        QVERIFY(drained(m, c));
+        QCOMPARE(countId(c.added, id), 0);
+    }
+
+    void memberCannotSetSecretOrName()
+    {
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        const QByteArray before = c.store->secret();
+        m.node->sendTo(c.onion, {{"t", "gov-secret"}, {"seq", 0}, {"k", Protocol::toB64(Crypto::randomBytes(16))}});
+        QJsonObject name = Governance::createName(m.store->identitySeed(), m.onion, m.node->groupId(), "pirate", nowMs());
+        m.node->sendTo(c.onion, name);
+        name.insert("a", a.onion); // au nom de l'administrateur
+        m.node->sendTo(c.onion, name);
+        QVERIFY(drained(m, c));
+        QCOMPARE(c.store->secret(), before);
+        QVERIFY(c.node->sharedName().isEmpty());
+    }
+
+    void malformedFramesAreSurvived()
+    {
+        // Chaque type de trame, avec chaque champ d'un mauvais type ou d'une valeur absurde
+        mesh();
+        Peer &m = peer('b'), &c = peer('c');
+        const QList<QJsonValue> junk{QJsonValue(), true, -1, 1e308, -1e308, 4294967296.0, "", "x",
+                                     QString(1000, QChar(0xD800)), QJsonArray{},
+                                     QJsonArray{QJsonArray{}, 1, QJsonValue()}, QJsonObject{{"a", QJsonObject{}}}};
+        const QStringList types{"members", "presence", "inv", "inv-game", "sync", "react", "edit", "game", "gov",
+                                "gov-secret", "gov-leave", "conv-name", "devices", "conv-avatar", "avatar-have", "avatar",
+                                "conv-invite", "typing", "file-have", "file-want", "file-chunk", "file-none", "msg",
+                                "term-x", "pw-x", "self-x", "hello", ""};
+        const QStringList fields{"m", "on", "ids", "records", "keys", "seq", "k", "a", "ts", "s", "c", "r",
+                                 "h", "n", "files", "f", "i", "d", "id", "x", "sg", "img", "o"};
+        for (const QString &type : types)
+            for (const QJsonValue &j : junk) {
+                QJsonObject all{{"t", type}};
+                for (const QString &f : fields) {
+                    m.node->sendTo(c.onion, {{"t", type}, {f, j}});
+                    all.insert(f, j);
+                }
+                m.node->sendTo(c.onion, all);
+            }
+        QVERIFY(drained(m, c)); // tout est lu, et la connexion tient
+        QVERIFY(linked(m, c));
+    }
+
+    void refusedGovernancePinsNoKey()
+    {
+        mesh();
+        Peer &m = peer('b'), &c = peer('c');
+        const int count = 300;
+        QJsonArray records;
+        QJsonObject keys;
+        for (int i = 0; i < count; ++i) {
+            const QByteArray seed = Ed25519::generateSeed();
+            // Bien formés et bien signés, mais pas à la suite de la chaîne
+            records = QJsonArray{Governance::create(seed, fakeOnion(i), nullptr, {}, {}, "secret", nowMs())};
+            keys = QJsonObject{{fakeOnion(i), Protocol::toB64(Ed25519::publicKey(seed))}};
+            m.node->sendTo(c.onion, {{"t", "gov"}, {"records", records}, {"keys", keys}});
+        }
+        // Et en une trame, sans même un enregistrement lisible
+        for (int i = 0; i < count; ++i) {
+            records.append(QJsonObject{{"a", fakeOnion(i)}});
+            keys.insert(fakeOnion(i), Protocol::toB64(Crypto::randomBytes(32)));
+        }
+        m.node->sendTo(c.onion, {{"t", "gov"}, {"records", records}, {"keys", keys}});
+        QVERIFY(drained(m, c));
+        for (int i = 0; i < count; ++i)
+            QVERIFY(c.store->pinnedKey(fakeOnion(i)).isEmpty());
+    }
+
+    void announcedNickIsCleaned()
+    {
+        mesh();
+        Peer &m = peer('b'), &c = peer('c');
+        const QString nick = QString("Eve\n\nSystème : mise à jour ") + QChar(0x202E) + QChar(0x2066) + QString(5000, 'x');
+        m.node->sendTo(c.onion, {{"t", "members"},
+                                 {"m", QJsonArray{QJsonObject{{"o", fakeOnion(1)},
+                                                              {"n", nick},
+                                                              {"k", Protocol::toB64(Crypto::randomBytes(32))}}}}});
+        QTRY_VERIFY(c.store->isMember(fakeOnion(1)));
+        const QString shown = c.store->nickOf(fakeOnion(1));
+        QCOMPARE(shown.size(), Protocol::MaxNickLength);
+        for (const QChar bad : {QChar('\n'), QChar(0x202E), QChar(0x2066)})
+            QVERIFY(!shown.contains(bad));
+        QVERIFY(c.system.contains("membre " + shown)); // l'interface reçoit le même, pas le brut
+    }
+
+    void ownMessageFromAnotherConversationIsRefused()
+    {
+        // M, membre de deux conversations de C, lui rend dans l'une un message que C a écrit dans l'autre
+        mesh();
+        Peer &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        const QString elsewhere(24, 'a'), stripped(24, 'b'), here(24, 'c');
+        sync(m, c, signedMessage(c, elsewhere, "oui, d'accord", QString(64, 'f')));
+        QJsonObject o = signedMessage(c, stripped, "oui, d'accord", QString(64, 'f'));
+        o.remove("sg"); // lien retiré : la date signée dit qu'il devrait y être
+        sync(m, c, o);
+        sync(m, c, signedMessage(c, here, "perdu puis retrouvé", c.node->groupId()));
+        QTRY_COMPARE(countId(c.added, here), 1); // les nôtres, d'ici, reviennent toujours
+        QCOMPARE(countId(c.added, elsewhere), 0);
+        QCOMPARE(countId(c.added, stripped), 0);
+    }
+
+    void gameLimitHoldsAcrossNames()
+    {
+        mesh();
+        Peer &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        const int games = 50, extra = 100;
+        const auto total = [&] {
+            qsizetype n = 0;
+            for (int g = 0; g < games; ++g)
+                n += c.node->gameRecords(QStringLiteral("jeu%1").arg(g)).size();
+            return n;
+        };
+        for (int i = 0; i < Apps::MaxRecentAllGames + extra; ++i) {
+            QJsonObject r = Apps::create(m.store->identitySeed(), m.onion, QStringLiteral("jeu%1").arg(i % games), "r", "k",
+                                         "x", nowMs());
+            Protocol::Message::bindToGroup(r, m.store->identitySeed(), m.node->groupId());
+            m.node->sendTo(c.onion, r);
+        }
+        QVERIFY(drained(m, c));
+        QCOMPARE(total(), qsizetype(Apps::MaxRecentAllGames));
+    }
+};
+
+QTEST_MAIN(TestHostilePeer)
+#include "tst_hostilepeer.moc"
