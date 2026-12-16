@@ -44,6 +44,9 @@ public:
     QByteArray peerIdentityKey() const { return m_peerKey; } // vérifiée par la signature du hello
     int peerVersion() const { return m_peerVersion; }        // version du protocole annoncée dans le hello
     void send(const QJsonObject &obj);
+    // Notre hello parti, celui du correspondant pas encore reçu : il nous croit peut-être déjà relié, et lira ceci
+    // juste après notre hello. Son identité n'est pas vérifiée (il a seulement le secret) : rien de confidentiel.
+    void sendBeforeReady(const QJsonObject &obj);
     // Secrets acceptés, du plus récent au plus ancien (à régler avant la connexion)
     void setSecrets(const QList<QByteArray> &secrets);
     int secretIndex() const { return m_pskIndex; } // secret retenu : 0 = le plus récent, -1 = pas encore

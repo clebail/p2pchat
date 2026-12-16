@@ -254,6 +254,10 @@ void GroupNode::leaveGroup()
         const QList<PeerConnection *> told = activePeers(Governance::Version, nullptr);
         qInfo().noquote() << "[groupe]" << m_ownOnion.left(8) << "départ annoncé à" << told.size() << "membre(s)";
         broadcast(leave, nullptr, Governance::Version);
+        // Et à ceux dont la connexion aboutit : déjà prête de leur côté, elle leur ferait croire que nous sommes là
+        const QList<PeerConnection *> connecting = m_attempts.values() + m_pending;
+        for (PeerConnection *c : connecting)
+            c->sendBeforeReady(leave);
     }
     closeAll();
     m_group.leaveGroup();

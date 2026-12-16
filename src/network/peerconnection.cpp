@@ -340,6 +340,12 @@ void PeerConnection::send(const QJsonObject &obj)
         sendEncrypted(obj);
 }
 
+void PeerConnection::sendBeforeReady(const QJsonObject &obj)
+{
+    if (m_state == WaitHello && !m_waitPeerHello) // sinon le secret n'est pas choisi, notre hello n'est pas parti
+        sendEncrypted(obj);
+}
+
 qint64 PeerConnection::pendingBytes() const
 {
     return m_socket ? m_socket->bytesToWrite() : 0;

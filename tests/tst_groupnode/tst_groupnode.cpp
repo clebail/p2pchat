@@ -1090,6 +1090,29 @@ private slots:
         QVERIFY(!c.store->isMember(a.onion));
     }
 
+    void leaveReachesPeerStillConnecting()
+    {
+        // A part quand C est relié à lui, mais avant d'avoir lu le hello de C : pour A, la connexion n'est pas prête
+        Peer &a = peer('a'), &c = peer('c');
+        a.node->createGroup();
+        a.node->setOnline(a.onion);
+        bool left = false, readyForA = false;
+        QObject scope; // la connexion du signal ne survit pas aux variables du test
+        connect(c.node.get(), &GroupNode::peerReady, &scope, [&](const QString &onion) {
+            if (left || onion != a.onion)
+                return;
+            left = true;
+            readyForA = a.node->isConnected(c.onion);
+            a.node->leaveGroup();
+        });
+        QCOMPARE(c.node->join(invitation(a)), GroupNode::JoinResult::Joined);
+        c.node->setOnline(c.onion);
+        QTRY_VERIFY(left);
+        QVERIFY(!readyForA);
+        QTRY_VERIFY(c.system.contains("parti " + a.nick));
+        QVERIFY(!c.store->isMember(a.onion));
+    }
+
     void leaveCountsOnce()
     {
         mesh();
