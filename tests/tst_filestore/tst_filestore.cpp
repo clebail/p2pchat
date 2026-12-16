@@ -223,7 +223,7 @@ private slots:
         FileStore receiver(newStoreDir(), key());
         QVERIFY(receiver.begin(info));
         QCOMPARE(receiver.writeChunk(info.id(), 0, author.readChunk(realId, 0)), FileStore::ChunkResult::Accepted);
-        QCOMPARE(receiver.writeChunk(info.id(), 1, author.readChunk(realId, 1)), FileStore::ChunkResult::Rejected);
+        QCOMPARE(receiver.writeChunk(info.id(), 1, author.readChunk(realId, 1)), FileStore::ChunkResult::FalseSheet);
         QVERIFY(!receiver.has(info.id()));
         QVERIFY(QDir(receiver.dir()).entryList(QDir::Files).isEmpty()); // tout est effacé
     }
@@ -250,6 +250,42 @@ private slots:
         QFETCH(QString, name);
         QFETCH(QString, expected);
         QCOMPARE(Files::sanitizeName(name), expected);
+    }
+
+    void contradictorySheets()
+    {
+        // Même empreinte, morceaux différents : on passe de l'une à l'autre sans perdre ce qu'elles ont en commun
+        QTemporaryDir dir;
+        Files::FileStore sender(dir.filePath("a")), receiver(dir.filePath("b"), QByteArray(32, 'k'));
+        QFile f(dir.filePath("x.bin"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QByteArray(Files::ChunkBytes, '1') + QByteArray(Files::ChunkBytes, '2') + "fin");
+        f.close();
+        const auto real = sender.import(f.fileName());
+        QVERIFY(real);
+        using Result = Files::FileStore::ChunkResult;
+        const QString id = real->id();
+        const QByteArray fake(Files::ChunkBytes, 'x');
+        Files::FileInfo liar = *real;
+        liar.size = 3 * qint64(Files::ChunkBytes); // plus long, et un faux morceau au milieu
+        liar.chunkHashes[1] = liar.chunkHashes[2] = QCryptographicHash::hash(fake, QCryptographicHash::Sha256);
+        QVERIFY(receiver.begin(liar));
+        QCOMPARE(receiver.writeChunk(id, 0, sender.readChunk(id, 0)), Result::Accepted);
+        QCOMPARE(receiver.writeChunk(id, 2, fake), Result::Accepted);
+        QCOMPARE(receiver.writeChunk(id, 1, sender.readChunk(id, 1)), Result::Rejected);
+        QVERIFY(receiver.changeSheet(*real));
+        QCOMPARE(receiver.received(id).count(true), 1); // le premier, commun
+        QCOMPARE(receiver.writeChunk(id, 1, sender.readChunk(id, 1)), Result::Accepted);
+        QCOMPARE(receiver.writeChunk(id, 2, sender.readChunk(id, 2)), Result::Completed);
+        QVERIFY(receiver.exportTo(id, dir.filePath("y.bin")));
+        QVERIFY(!receiver.changeSheet(liar)); // entier : plus rien à changer
+        receiver.remove(id);
+        // La fausse, suivie jusqu'au bout, se dément elle-même
+        QVERIFY(receiver.begin(liar));
+        QCOMPARE(receiver.writeChunk(id, 0, sender.readChunk(id, 0)), Result::Accepted);
+        QCOMPARE(receiver.writeChunk(id, 1, fake), Result::Accepted);
+        QCOMPARE(receiver.writeChunk(id, 2, fake), Result::FalseSheet);
+        QVERIFY(!receiver.has(id) && receiver.received(id).isEmpty());
     }
 
     void longNameKeepsExtension()

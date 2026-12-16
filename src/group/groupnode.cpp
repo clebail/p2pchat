@@ -365,6 +365,8 @@ void GroupNode::clearHistory()
     m_gamesClearedAt = ++m_gamesRevision;
     m_files->clear(); // fichiers reçus et envoyés : effacés avec la conversation
     m_fileInfos.clear();
+    m_sheets.clear();
+    m_falseSheets.clear();
     m_usage.clear();
     m_autoFiles.clear();
     m_notAutomatic.clear();

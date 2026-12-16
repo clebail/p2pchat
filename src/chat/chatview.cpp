@@ -43,9 +43,9 @@ ChatView::ChatView(QWidget *parent) : QListView(parent), m_model(new ChatModel(t
     connect(m_delegate, &ChatDelegate::fileClicked, this, [this](int row) {
         const ChatEntry::File &f = m_model->entry(row).file;
         if (f.state == ChatEntry::File::Complete)
-            emit fileRequested(f.id, FileAction::Open);
+            emit fileRequested(f.id, FileAction::Open, f.name);
         else if (f.state == ChatEntry::File::NotDownloaded)
-            emit fileRequested(f.id, FileAction::Download);
+            emit fileRequested(f.id, FileAction::Download, f.name);
     });
     connect(m_delegate, &ChatDelegate::linkClicked, this, &ChatView::linkClicked);
     connect(m_delegate, &ChatDelegate::reactionClicked, this, [this](int row, const QString &emoji) {
@@ -591,8 +591,10 @@ void ChatView::contextMenuEvent(QContextMenuEvent *event)
     }
     const int row = idx.row();
     if (!e.file.id.isEmpty()) {
-        const QString fileId = e.file.id;
-        auto request = [this, fileId](FileAction action) { return [this, fileId, action] { emit fileRequested(fileId, action); }; };
+        const QString fileId = e.file.id, name = e.file.name;
+        auto request = [this, fileId, name](FileAction action) {
+            return [this, fileId, name, action] { emit fileRequested(fileId, action, name); };
+        };
         switch (e.file.state) {
         case ChatEntry::File::Complete:
             menu.addAction(tr("Ouvrir"), this, request(FileAction::Open));

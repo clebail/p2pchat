@@ -159,8 +159,8 @@ signals:
     void editRequested(const QString &id, const QString &text);
     void deleteRequested(const QString &id);
     void linkClicked(const QString &url);
-    void openFileRequested(const QString &fileId);
-    void saveFileRequested(const QString &fileId);
+    void openFileRequested(const QString &fileId, const QString &name); // name : celui du message cliqué
+    void saveFileRequested(const QString &fileId, const QString &name);
     void dailyChanged(const QString &game); // données prêtes, nouveau résultat
 
 private:

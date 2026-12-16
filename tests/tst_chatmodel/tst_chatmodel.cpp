@@ -635,7 +635,7 @@ private slots:
             return false;
         };
         QVERIFY(clickCard()); // pas encore là : télécharger
-        QCOMPARE(requested.last(), QVariantList({m.file.id, QVariant::fromValue(ChatView::FileAction::Download)}));
+        QCOMPARE(requested.last(), QVariantList({m.file.id, QVariant::fromValue(ChatView::FileAction::Download), m.file.name}));
 
         view.setFileState(m.file.id, ChatEntry::File::Downloading, 7, 20, "Alice, Bob");
         QCOMPARE(view.chatModel()->entry(0).file.received, 7);
@@ -647,7 +647,7 @@ private slots:
 
         view.setFileState(m.file.id, ChatEntry::File::Complete, 20, 20);
         QVERIFY(clickCard()); // arrivé : ouvrir
-        QCOMPARE(requested.last(), QVariantList({m.file.id, QVariant::fromValue(ChatView::FileAction::Open)}));
+        QCOMPARE(requested.last(), QVariantList({m.file.id, QVariant::fromValue(ChatView::FileAction::Open), m.file.name}));
         view.setFileState(QString(64, 'z'), ChatEntry::File::Complete, 1, 1); // autre fichier : sans effet
         QCOMPARE(view.chatModel()->entry(0).file.state, ChatEntry::File::Complete);
         view.grab();

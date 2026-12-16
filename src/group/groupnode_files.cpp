@@ -5,6 +5,7 @@
 #include "vault.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDebug>
 #include <QFile>
 #include <QPointer>
@@ -86,9 +87,11 @@ void GroupNode::noteFileAnnounce(const QJsonObject &msg, bool mine)
         return;
     const QString id = info->id();
     const bool known = m_fileInfos.contains(id);
-    m_fileInfos.insert(id, *info);
+    if (mine || !known)
+        m_fileInfos.insert(id, *info);
     if (mine)
         return;
+    noteSheet(msg.value("a").toString(), *info);
     // Petit fichier récent, ou téléchargement interrompu : on le (re)prend sans attendre de clic. Compté à son auteur
     // même déjà là : au démarrage, l'historique relu redonne le compte
     const qint64 ts = Protocol::Message::timestamp(msg), cutoff = now() - Files::RetentionMs;
@@ -109,6 +112,80 @@ void GroupNode::noteFileAnnounce(const QJsonObject &msg, bool mine)
     const bool interrupted = m_files->received(id).count(true) > 0;
     if (interrupted || (automatic && !m_notAutomatic.contains(id)))
         download(id);
+}
+
+void GroupNode::noteSheet(const QString &author, const Files::FileInfo &info)
+{
+    const QString id = info.id();
+    if (m_files->has(id))
+        return; // entier, donc vérifié : plus rien à départager
+    for (const Files::FileInfo &f : m_falseSheets.value(id))
+        if (f.sameContent(info))
+            return;
+    auto &sheets = m_sheets[id];
+    const bool fresh = std::none_of(sheets.cbegin(), sheets.cend(),
+                                    [&](const Files::FileInfo &f) { return f.sameContent(info); });
+    sheets.insert(author, info);
+    const auto d = m_downloads.find(id);
+    if (!fresh || d == m_downloads.end() || !contested(id))
+        return;
+    // Ceux qu'on a écartés l'étaient peut-être à cause d'une fausse fiche
+    d->bad.clear();
+    d->inFlight.clear();
+    d->sole.clear();
+    QTimer::singleShot(0, this, &GroupNode::pumpDownloads);
+}
+
+bool GroupNode::contested(const QString &fileId) const
+{
+    const auto sheets = m_sheets.constFind(fileId);
+    if (sheets == m_sheets.cend() || sheets->size() < 2)
+        return false;
+    const Files::FileInfo &first = *sheets->cbegin();
+    return std::any_of(sheets->cbegin(), sheets->cend(),
+                       [&](const Files::FileInfo &f) { return !f.sameContent(first); });
+}
+
+Files::FileStore::ChunkResult GroupNode::writeChunk(const QString &peer, const QString &fileId, int index,
+                                                    const QByteArray &data)
+{
+    using Result = Files::FileStore::ChunkResult;
+    const Result result = m_files->writeChunk(fileId, index, data);
+    Download &d = m_downloads[fileId];
+    if (result != Result::Rejected || !contested(fileId) || d.sole != peer)
+        return result;
+    // Pas un morceau de la fiche suivie : d'une autre, que cette source n'a pas encore démentie ?
+    if (const auto followed = m_files->info(fileId))
+        d.refuted << *followed;
+    const QByteArray hash = QCryptographicHash::hash(data, QCryptographicHash::Sha256);
+    for (const Files::FileInfo &sheet : m_sheets.value(fileId)) {
+        if (sheet.chunkSize(index) != data.size() || sheet.chunkHashes.at(index) != hash
+            || std::any_of(d.refuted.cbegin(), d.refuted.cend(),
+                           [&](const Files::FileInfo &f) { return f.sameContent(sheet); }))
+            continue;
+        if (!m_files->changeSheet(sheet))
+            return result;
+        d.inFlight.clear(); // l'autre fiche n'a peut-être pas les mêmes morceaux
+        return m_files->writeChunk(fileId, index, data);
+    }
+    d.sole.clear();
+    return result;
+}
+
+void GroupNode::dropFalseSheet(const QString &fileId, const Files::FileInfo &sheet)
+{
+    m_falseSheets[fileId] << sheet;
+    auto &sheets = m_sheets[fileId];
+    for (auto it = sheets.begin(); it != sheets.end();)
+        it = it->sameContent(sheet) ? sheets.erase(it) : std::next(it);
+    m_downloads.remove(fileId);
+    if (sheets.isEmpty()) {
+        m_sheets.remove(fileId);
+        m_notAutomatic.insert(fileId); // seule fiche connue, et fausse : abandon
+        return;
+    }
+    m_fileInfos.insert(fileId, *sheets.cbegin());
+    download(fileId);
 }
 
 void GroupNode::download(const QString &fileId)
@@ -153,7 +230,10 @@ GroupNode::FileState GroupNode::fileState(const QString &fileId) const
         state.received = state.total;
         return state;
     }
-    state.received = m_files->received(fileId).count(true);
+    const QBitArray have = m_files->received(fileId);
+    state.received = have.count(true);
+    if (!have.isEmpty())
+        state.total = have.size(); // de la fiche suivie (cf. contested)
     const auto d = m_downloads.constFind(fileId);
     if (d == m_downloads.cend()) {
         state.kind = FileState::NotDownloaded;
@@ -186,7 +266,8 @@ void GroupNode::advertiseFiles(const QStringList &ids, PeerConnection *only)
         if (m_files->has(id)) {
             files.append(QJsonObject{{"f", id}, {"have", "all"}});
         } else {
-            const QBitArray have = m_files->received(id);
+            // Fiches contradictoires : des morceaux peut-être faux, qui nous feraient écarter comme source
+            const QBitArray have = contested(id) ? QBitArray() : m_files->received(id);
             if (have.count(true) == 0)
                 continue;
             QString bits(have.size(), QLatin1Char('0'));
@@ -297,8 +378,9 @@ void GroupNode::handleChunk(PeerConnection *c, const QString &id, int index, con
         return; // pas demandé (ou plus attendu)
     const qint64 took = now() - req->at;
     it->inFlight.erase(req);
+    const auto followed = m_files->info(id);
     switch (data.size() > Files::ChunkBytes ? Files::FileStore::ChunkResult::Rejected
-                                            : m_files->writeChunk(id, index, data)) {
+                                            : writeChunk(peer, id, index, data)) {
     case Files::FileStore::ChunkResult::Accepted: {
         // Débit de cette source (moyenne glissante), et le même morceau demandé ailleurs n'est plus attendu
         const double ms = double(std::max<qint64>(took, 1));
@@ -318,6 +400,10 @@ void GroupNode::handleChunk(PeerConnection *c, const QString &id, int index, con
         break;
     case Files::FileStore::ChunkResult::Completed:
         m_downloads.erase(it);
+        m_sheets.remove(id);
+        m_falseSheets.remove(id);
+        if (const auto sheet = m_files->info(id))
+            m_fileInfos.insert(id, *sheet); // la vraie
         advertiseFiles({id}); // les autres peuvent désormais le demander aussi à nous
         break;
     case Files::FileStore::ChunkResult::Rejected:
@@ -325,6 +411,22 @@ void GroupNode::handleChunk(PeerConnection *c, const QString &id, int index, con
         it->bad.insert(peer);
         dropRequests(peer, id);
         break;
+    case Files::FileStore::ChunkResult::FalseSheet: {
+        qWarning().noquote() << "[fichiers] fiche fausse : le fichier n'a pas l'empreinte annoncée";
+        // Suivie à la fin : celle d'avant ce morceau, sauf s'il a fait changer de fiche
+        auto &sheets = m_sheets[id];
+        const QByteArray hash = QCryptographicHash::hash(data, QCryptographicHash::Sha256);
+        std::optional<Files::FileInfo> last = followed;
+        if (!last || last->chunkHashes.value(index) != hash)
+            for (const Files::FileInfo &s : std::as_const(sheets))
+                if (s.chunkHashes.value(index) == hash)
+                    last = s;
+        if (last)
+            dropFalseSheet(id, *last);
+        else
+            m_downloads.remove(id);
+        break;
+    }
     case Files::FileStore::ChunkResult::Unknown:
         m_downloads.erase(it); // fiche perdue (magasin vidé) : abandon
         break;
@@ -342,6 +444,13 @@ void GroupNode::onFileNone(PeerConnection *c, const QJsonObject &o)
     if (m_peerFiles.contains(peer))
         m_peerFiles[peer].remove(id);
     dropRequests(peer, id);
+    // Sans délai, « je ne l'ai pas » suivi de « je l'ai » ferait repartir toutes ses demandes pour une seule réponse :
+    // le double à chaque tour, jusqu'à nous bloquer
+    if (const auto d = m_downloads.find(id); d != m_downloads.end()) {
+        d->refusedUntil.insert(peer, now() + m_timing.fileRequestTimeoutMs);
+        if (d->sole == peer)
+            d->sole.clear();
+    }
     pumpDownloads();
 }
 
@@ -393,17 +502,38 @@ void GroupNode::pumpDownloads()
             ++requested[r.chunk];
             sources.insert(r.source);
         }
+        const qint64 t = now();
+        const auto usable = [&](const QString &p) {
+            return !it->bad.contains(p) && it->refusedUntil.value(p, 0) <= t;
+        };
+        QStringList candidates;
+        for (const QString &p : std::as_const(peers))
+            if (usable(p))
+                candidates << p;
+        std::stable_sort(candidates.begin(), candidates.end(), [&](const QString &a, const QString &b) {
+            return it->failures.value(a) < it->failures.value(b);
+        });
+        if (contested(id)) {
+            // Une seule source, qui a tout : si elle est honnête, ses morceaux désignent la vraie fiche
+            if (!candidates.contains(it->sole)) {
+                it->sole.clear();
+                for (const QString &p : std::as_const(candidates))
+                    if (it->sole.isEmpty() && m_peerFiles.value(p).contains(id) && m_peerFiles.value(p).value(id).isEmpty())
+                        it->sole = p;
+                it->soleSince = t;
+                it->refuted.clear();
+            }
+            candidates = it->sole.isEmpty() ? QStringList() : QStringList{it->sole};
+        }
         // Rareté de chaque morceau manquant : combien de membres connectés l'ont
         QHash<int, int> holders;
         for (int i = 0; i < have.size(); ++i)
             if (!have.testBit(i))
-                for (const QString &p : std::as_const(peers))
-                    if (!it->bad.contains(p) && peerHasChunk(p, id, i))
+                for (const QString &p : std::as_const(candidates))
+                    if (peerHasChunk(p, id, i))
                         ++holders[i];
         bool sent = false;
-        for (const QString &peer : std::as_const(peers)) {
-            if (it->bad.contains(peer))
-                continue;
+        for (const QString &peer : std::as_const(candidates)) {
             while (capacity(peer) > 0 && (sources.contains(peer) || sources.size() < MaxSources)) {
                 // Le plus rare de ceux qu'il a et que personne n'envoie encore ; à défaut (fin du
                 // téléchargement), un morceau déjà demandé à un autre, une seule fois de plus
@@ -448,10 +578,30 @@ void GroupNode::filesTick()
     bool expired = false;
     for (auto it = m_downloads.begin(); it != m_downloads.end(); ++it) {
         const auto before = it->inFlight.size();
+        QSet<QString> silent;
+        for (const Request &r : std::as_const(it->inFlight))
+            if (t - r.at > m_timing.fileRequestTimeoutMs)
+                silent.insert(r.source);
+        // Seule source, elle ne retient pas le téléchargement en donnant au compte-gouttes : de plus en plus de temps
+        // à chacune, à tour de rôle
+        if (!it->sole.isEmpty()
+            && t - it->soleSince > (4 * m_timing.fileRequestTimeoutMs << qMin(it->failures.value(it->sole), 5)))
+            silent.insert(it->sole);
+        for (const QString &p : std::as_const(silent))
+            ++it->failures[p];
+        if (silent.contains(it->sole)) {
+            it->sole.clear();
+            it->inFlight.clear();
+            expired = true;
+        }
         it->inFlight.erase(std::remove_if(it->inFlight.begin(), it->inFlight.end(),
                                           [&](const Request &r) { return t - r.at > m_timing.fileRequestTimeoutMs; }),
                            it->inFlight.end());
         expired = expired || it->inFlight.size() != before;
+        for (auto r = it->refusedUntil.begin(); r != it->refusedUntil.end();) {
+            expired = expired || *r <= t;
+            r = *r <= t ? it->refusedUntil.erase(r) : std::next(r);
+        }
     }
     if (expired)
         pumpDownloads();

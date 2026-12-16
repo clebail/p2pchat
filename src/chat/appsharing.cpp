@@ -112,9 +112,7 @@ QStringList AppSharing::offers(const QString &app, const QString &version) const
 
 QByteArray AppSharing::receivedArchive(GroupNode &node, const QString &fileId)
 {
-    std::optional<Files::FileInfo> info = node.announcedFile(fileId);
-    if (!info)
-        info = node.files().info(fileId);
+    const std::optional<Files::FileInfo> info = node.files().info(fileId);
     if (!info || info->size > Apps::Package::MaxArchiveBytes || !node.files().has(fileId))
         return {};
     QByteArray bytes;

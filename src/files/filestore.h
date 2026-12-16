@@ -57,6 +57,7 @@ struct FileInfo
 
     QString id() const { return QString::fromLatin1(sha256.toHex()); }
     int chunkCount() const { return int(chunkHashes.size()); }
+    bool sameContent(const FileInfo &o) const { return size == o.size && chunkHashes == o.chunkHashes; }
     qint64 chunkSize(int index) const;
     static int expectedChunks(qint64 size);
 
@@ -88,7 +89,11 @@ public:
     // Réception
     bool begin(const FileInfo &info, QString *error = nullptr); // prépare le téléchargement (place libre vérifiée, rien de réservé)
     QBitArray received(const QString &id) const;                // morceaux déjà reçus (vide si inconnu)
-    enum class ChunkResult { Accepted, Duplicate, Rejected, Completed, Unknown };
+    // Même fichier, autre fiche : l'empreinte annoncée ne prouve pas celles des morceaux (cf. GroupNode, fiches
+    // contradictoires). Garde les morceaux reçus communs aux deux
+    bool changeSheet(const FileInfo &info);
+    // FalseSheet : tous les morceaux sont ceux de la fiche, mais pas l'empreinte du fichier ; tout est effacé
+    enum class ChunkResult { Accepted, Duplicate, Rejected, Completed, Unknown, FalseSheet };
     ChunkResult writeChunk(const QString &id, int index, const QByteArray &data);
     // Morceau à fournir à un autre membre (fichier complet, ou morceau déjà reçu) ; vide sinon
     QByteArray readChunk(const QString &id, int index) const;

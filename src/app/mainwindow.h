@@ -135,8 +135,8 @@ private:
     void cancelImage();
 
     // Fichiers joints (cf. filestore.h)
-    void openFile(const QString &fileId);   // avertissement avant un programme ou un script
-    void saveFileAs(const QString &fileId);
+    void openFile(const QString &fileId, const QString &name);   // avertissement avant un programme ou un script
+    void saveFileAs(const QString &fileId, const QString &name);
     // Jeux installés (cf. library.h) : un .p2papp ouvert depuis la conversation s'installe au lieu de s'ouvrir
     void installApp(const QByteArray &archive);
     void installAppFromFile();

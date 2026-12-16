@@ -81,8 +81,9 @@ QString sanitizeName(const QString &name)
     QString n = name;
     n.replace(QLatin1Char('\\'), QLatin1Char('/'));
     n = n.section(QLatin1Char('/'), -1);
-    // Caractères de contrôle et interdits sous Windows
-    static const QRegularExpression forbidden(QStringLiteral("[\\x00-\\x1f\\x7f<>:\"/\\\\|?*]"));
+    // Caractères de contrôle et interdits sous Windows, et forçage du sens d'écriture (« photo<RLO>gpj.exe »
+    // s'afficherait « photoexe.jpg »)
+    static const QRegularExpression forbidden(QStringLiteral("[\\x00-\\x1f\\x7f-\\x9f<>:\"/\\\\|?*\\x{2028}-\\x{202e}\\x{2066}-\\x{2069}]"));
     n.replace(forbidden, QStringLiteral("_"));
     // Ni point ni espace en tête (fichier caché, « .. ») ou en fin (refusés par Windows)
     while (!n.isEmpty() && (n.front() == QLatin1Char('.') || n.front().isSpace()))
@@ -468,6 +469,20 @@ bool FileStore::begin(const FileInfo &info, QString *error)
     return saveMeta(l, info, QBitArray(info.chunkCount()));
 }
 
+bool FileStore::changeSheet(const FileInfo &info)
+{
+    const QString id = info.id();
+    FileInfo old;
+    QBitArray had;
+    if (has(id) || !loadMeta(id, &old, &had) || info.chunkCount() != FileInfo::expectedChunks(info.size))
+        return false;
+    QBitArray have(info.chunkCount());
+    for (int i = 0; i < have.size() && i < had.size(); ++i)
+        have.setBit(i, had.testBit(i) && old.chunkSize(i) == info.chunkSize(i)
+                           && old.chunkHashes.at(i) == info.chunkHashes.at(i));
+    return saveMeta(layout(id), info, have);
+}
+
 FileStore::ChunkResult FileStore::writeChunk(const QString &id, int index, const QByteArray &data)
 {
     FileInfo f;
@@ -506,10 +521,11 @@ FileStore::ChunkResult FileStore::writeChunk(const QString &id, int index, const
         }
         whole.addData(chunk);
     }
+    part.resize(storedSize(l, f)); // une fiche abandonnée (cf. changeSheet) a pu l'allonger
     part.close();
     if (whole.result() != f.sha256) {
         remove(id);
-        return ChunkResult::Rejected;
+        return ChunkResult::FalseSheet;
     }
     if (!part.rename(l.file()))
         return ChunkResult::Rejected;

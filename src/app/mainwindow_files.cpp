@@ -148,11 +148,12 @@ void MainWindow::dropEvent(QDropEvent *event)
 
 // ---------------------------------------------------------------- Fichiers joints
 
-void MainWindow::openFile(const QString &fileId)
+void MainWindow::openFile(const QString &fileId, const QString &name)
 {
-    const auto info = m_node->files().info(fileId);
+    auto info = m_node->files().info(fileId);
     if (!info || !m_node->files().has(fileId))
         return;
+    info->name = name; // du message cliqué : un autre membre a pu annoncer le même fichier sous un autre nom
     // Une application reçue : proposée à l'installation (vérifié, montré), jamais confié au système
     if (QFileInfo(info->name).suffix().compare(QLatin1String("p2papp"), Qt::CaseInsensitive) == 0) {
         const QByteArray archive = AppSharing::receivedArchive(*m_node, fileId);
@@ -196,11 +197,12 @@ void MainWindow::openFile(const QString &fileId)
     QDesktopServices::openUrl(QUrl::fromLocalFile(named));
 }
 
-void MainWindow::saveFileAs(const QString &fileId)
+void MainWindow::saveFileAs(const QString &fileId, const QString &name)
 {
-    const auto info = m_node->files().info(fileId);
+    auto info = m_node->files().info(fileId);
     if (!info || !m_node->files().has(fileId))
         return;
+    info->name = name; // du message cliqué : un autre membre a pu annoncer le même fichier sous un autre nom
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     const QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer le fichier"), dir + "/" + info->name);
     if (path.isEmpty())

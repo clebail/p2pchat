@@ -532,9 +532,10 @@ private slots:
         emit a.conv->view()->fileRequested(id, ChatView::FileAction::Download);
         QTRY_COMPARE(lastMessage(*a.conv)->file.state, ChatEntry::File::Complete);
         QSignalSpy open(a.conv.get(), &Conversation::openFileRequested);
-        emit a.conv->view()->fileRequested(id, ChatView::FileAction::Open);
+        emit a.conv->view()->fileRequested(id, ChatView::FileAction::Open, "gros.bin");
         QCOMPARE(open.count(), 1);
         QCOMPARE(open.first().first().toString(), id);
+        QCOMPARE(open.first().at(1).toString(), QString("gros.bin"));
     }
 
     // ---------------------------------------------------------------- Haze

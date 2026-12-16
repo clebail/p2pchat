@@ -1,6 +1,7 @@
 #include "../groupharness.h"
 
 #include "edits.h"
+#include "filestore.h"
 #include "gamerecord.h"
 #include "governance.h"
 #include "history.h"
@@ -78,6 +79,20 @@ class TestHostilePeer : public GroupHarness
         for (int i = 0; i < count; ++i)
             pinned += p.store->pinnedKey(fakeOnion(i)).isEmpty() ? 0 : 1;
         return pinned;
+    }
+
+    QString randomFile(const QString &name, int size) const
+    {
+        QFile f(m_dir->filePath(name));
+        return f.open(QIODevice::WriteOnly) && f.write(Crypto::randomBytes(size)) == size ? f.fileName() : QString();
+    }
+    static QString fileIdOf(Peer &p, const QString &message)
+    {
+        for (const QJsonObject &m : std::as_const(p.added))
+            if (Protocol::Message::id(m) == message)
+                if (const auto info = p.node->verifiedFile(m, false))
+                    return info->id();
+        return {};
     }
 
     static QByteArray frame(const QByteArray &payload)
@@ -621,6 +636,185 @@ private slots:
         d.node->setOnline(d.onion);
         QTRY_VERIFY(linked(c, d));
         QTRY_VERIFY(c.store->isMember(d.onion));
+    }
+
+    // ---- Fichiers
+
+    void falseSheetCannotBlockFile_data()
+    {
+        QTest::addColumn<int>("size");
+        QTest::newRow("pris d'office") << 500 * 1024;
+        QTest::newRow("pris sur un clic") << int(Files::AutoDownloadBytes) + 500 * 1024;
+    }
+
+    void falseSheetCannotBlockFile()
+    {
+        // M annonce le premier l'empreinte du fichier d'un autre, avec de faux morceaux et un autre nom
+        QFETCH(int, size);
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        const QString path = randomFile("vacances.jpg", size);
+        auto sheet = m.node->files().import(path);
+        QVERIFY(sheet);
+        const QString id = sheet->id();
+        m.node->files().remove(id);
+        sheet->name = "programme.exe";
+        for (QByteArray &h : sheet->chunkHashes)
+            h = Crypto::randomBytes(32);
+        const auto lie = [&] {
+            QJsonObject r = Protocol::Message::create(m.store->identitySeed(), m.onion, m.nick, "", nowMs(),
+                                                      {{}, {}, sheet->toJson()});
+            Protocol::Message::bindToGroup(r, m.store->identitySeed(), m.node->groupId());
+            m.node->sendTo(c.onion, r);
+        };
+        lie();
+        QVERIFY(drained(m, c));
+        c.node->download(id); // son destinataire a même cliqué dessus
+        const QString message = Protocol::Message::id(a.node->sendFile(path));
+        QTRY_COMPARE(countId(c.added, message), 1);
+        lie(); // et encore après
+        QVERIFY(drained(m, c));
+        c.node->download(id);
+        QTRY_VERIFY_WITH_TIMEOUT(c.node->files().has(id), 15000);
+        QCOMPARE(c.node->files().info(id)->name, QString("vacances.jpg"));
+    }
+
+    void falseSheetsServedByTheirAuthors()
+    {
+        // Trois fausses fiches, de trois identités qui fournissent bien leurs morceaux : démenties l'une après l'autre
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        const int size = int(Files::AutoDownloadBytes) + 100 * 1024;
+        const QString path = randomFile("film.mp4", size);
+        const QString message = Protocol::Message::id(a.node->sendFile(path));
+        QTRY_COMPARE(countId(c.added, message), 1);
+        const QString id = fileIdOf(c, message);
+        const Files::FileInfo real = *a.node->files().info(id);
+        std::vector<std::unique_ptr<PeerConnection>> sources;
+        for (int i = 0; i < 3; ++i) {
+            QList<QByteArray> chunks;
+            Files::FileInfo sheet = real;
+            for (int k = 0; k < sheet.chunkCount(); ++k) { // un morceau sur trois est vrai
+                chunks << (k % 3 == i ? a.node->files().readChunk(id, k) : Crypto::randomBytes(int(sheet.chunkSize(k))));
+                sheet.chunkHashes[k] = QCryptographicHash::hash(chunks[k], QCryptographicHash::Sha256);
+            }
+            const QByteArray seed = Ed25519::generateSeed();
+            auto *s = new QTcpSocket;
+            s->setProxy(QNetworkProxy::NoProxy);
+            s->connectToHost(QHostAddress::LocalHost, c.node->port());
+            sources.push_back(std::make_unique<PeerConnection>(s, true, m.store->secret(), "faux", fakeOnion(i), seed));
+            PeerConnection *p = sources.back().get();
+            QJsonObject lie = Protocol::Message::create(seed, fakeOnion(i), "faux", "", nowMs(), {{}, {}, sheet.toJson()});
+            Protocol::Message::bindToGroup(lie, seed, m.node->groupId());
+            connect(p, &PeerConnection::ready, p, [=] {
+                p->send({{"t", "file-have"}, {"files", QJsonArray{QJsonObject{{"f", id}, {"have", "all"}}}}});
+                p->send(lie);
+            });
+            connect(p, &PeerConnection::received, p, [=](const QJsonObject &o) {
+                if (o.value("t").toString() == "file-want")
+                    p->send({{"t", "file-chunk"}, {"f", id}, {"i", o.value("i")},
+                             {"d", Protocol::toB64(chunks.value(o.value("i").toInt()))}});
+            });
+            QTRY_COMPARE(countId(c.added, Protocol::Message::id(lie)), 1);
+        }
+        c.node->download(id);
+        QTRY_VERIFY_WITH_TIMEOUT(c.node->files().has(id), 30000);
+        QVERIFY(c.node->files().info(id)->sameContent(real));
+    }
+
+    void badSourcesCannotBlockDownload_data()
+    {
+        QTest::addColumn<int>("behaviour");
+        QTest::addColumn<int>("count");
+        for (int n : {1, 4, 8}) {
+            QTest::addRow("muettes, %d", n) << 0 << n;
+            QTest::addRow("refusent et réannoncent, %d", n) << 1 << n;
+            QTest::addRow("morceaux faux, %d", n) << 2 << n;
+        }
+    }
+
+    void badSourcesCannotBlockDownload()
+    {
+        // M, sous plusieurs identités, dit avoir le fichier et ne le donne jamais : il arrive quand même de son auteur
+        QFETCH(int, behaviour);
+        QFETCH(int, count);
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        const QString path = randomFile("film.mp4", int(Files::AutoDownloadBytes) + 500 * 1024);
+        const QString message = Protocol::Message::id(a.node->sendFile(path));
+        QTRY_COMPARE(countId(c.added, message), 1);
+        const QString id = fileIdOf(c, message);
+        const QJsonObject all{{"t", "file-have"}, {"files", QJsonArray{QJsonObject{{"f", id}, {"have", "all"}}}}};
+        std::vector<std::unique_ptr<PeerConnection>> sources;
+        for (int i = 0; i < count; ++i) {
+            auto *s = new QTcpSocket;
+            s->setProxy(QNetworkProxy::NoProxy);
+            s->connectToHost(QHostAddress::LocalHost, c.node->port());
+            sources.push_back(std::make_unique<PeerConnection>(s, true, m.store->secret(), "faux", fakeOnion(i),
+                                                               Ed25519::generateSeed()));
+            PeerConnection *p = sources.back().get();
+            connect(p, &PeerConnection::ready, p, [=] { p->send(all); });
+            connect(p, &PeerConnection::received, p, [=](const QJsonObject &o) {
+                if (o.value("t").toString() != "file-want" || behaviour == 0)
+                    return;
+                if (behaviour == 1) {
+                    p->send({{"t", "file-none"}, {"f", id}});
+                    p->send(all);
+                } else {
+                    p->send({{"t", "file-chunk"}, {"f", id}, {"i", o.value("i")},
+                             {"d", Protocol::toB64(Crypto::randomBytes(Files::ChunkBytes))}});
+                }
+            });
+            QTRY_VERIFY(c.node->isConnected(fakeOnion(i)));
+        }
+        QTest::qWait(100); // leurs annonces sont arrivées
+        c.node->download(id);
+        QTRY_VERIFY_WITH_TIMEOUT(c.node->files().has(id), 30000);
+    }
+
+    void fileRequestsGiveNothingElse()
+    {
+        // Demandes piégées : rien d'autre qu'un morceau d'un fichier de la conversation, et l'autre reste debout
+        mesh();
+        Peer &m = peer('b'), &c = peer('c');
+        auto *s = new QTcpSocket;
+        s->setProxy(QNetworkProxy::NoProxy);
+        s->connectToHost(QHostAddress::LocalHost, c.node->port());
+        PeerConnection p(s, true, m.store->secret(), "faux", fakeOnion(1), Ed25519::generateSeed());
+        int chunks = 0, answers = 0;
+        connect(&p, &PeerConnection::binaryReceived, this, [&] { ++chunks; });
+        connect(&p, &PeerConnection::received, this, [&](const QJsonObject &o) {
+            chunks += o.value("t").toString() == "file-chunk";
+            answers += o.value("t").toString() == "file-none";
+        });
+        QTRY_VERIFY(c.node->isConnected(fakeOnion(1)));
+        const QString own = c.node->files().import(randomFile("x.bin", 1000))->id();
+        for (const QJsonValue &f : {QJsonValue("../c.ini"), QJsonValue("../c.jsonl"), QJsonValue("/etc/passwd"), QJsonValue(""),
+                                    QJsonValue(own + ".json"), QJsonValue(QString(64, '0')), QJsonValue(7)})
+            for (const QJsonValue &i : {QJsonValue(0), QJsonValue(-1), QJsonValue(2147483647), QJsonValue(1e300)}) {
+                p.send({{"t", "file-want"}, {"f", f}, {"i", i}});
+                QTest::qWait(5);
+            }
+        for (const QJsonValue &i : {QJsonValue(-1), QJsonValue(1), QJsonValue(2147483647), QJsonValue("0")})
+            p.send({{"t", "file-want"}, {"f", own}, {"i", i}});
+        QTRY_VERIFY(answers > 0);
+        QTest::qWait(300);
+        QCOMPARE(chunks, 0);
+        for (int i = 0; i < 20000; ++i) // en rafale
+            p.send({{"t", "file-want"}, {"f", own}, {"i", 0}});
+        QVERIFY(drained(m, c));
+        QVERIFY(linked(m, c));
+    }
+
+    void fileNameCannotHideExtension()
+    {
+        // « photo<RLO>gpj.exe » s'affiche « photoexe.jpg »
+        for (const ushort u : {0x202e, 0x202d, 0x2066, 0x2067, 0x2028, 0x0085}) {
+            const QString name = Files::sanitizeName("photo" + QString(QChar(u)) + "gpj.exe");
+            QVERIFY2(!name.contains(QChar(u)), QByteArray::number(u, 16).constData());
+        }
     }
 
     // ---- Un inconnu : il n'a que l'adresse, pas le secret

@@ -96,7 +96,8 @@ signals:
     // Menu contextuel « Répondre » sur un message
     void replyRequested(const QString &id, const QString &author, const QString &text);
     void linkClicked(const QString &url);
-    void fileRequested(const QString &fileId, ChatView::FileAction action);
+    // name : celui qu'affiche ce message (le même fichier peut être annoncé sous plusieurs noms)
+    void fileRequested(const QString &fileId, ChatView::FileAction action, const QString &name = {});
     // Clic sur une pastille de réaction, ou « Réagir » dans le menu contextuel : ajoute ou retire la nôtre
     void reactionToggled(const QString &id, const QString &emoji);
     // Menu contextuel sur l'un de nos messages

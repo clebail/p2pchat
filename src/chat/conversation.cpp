@@ -217,7 +217,7 @@ void Conversation::connectNode()
 
 void Conversation::connectView()
 {
-    connect(m_view, &ChatView::fileRequested, this, [this](const QString &id, ChatView::FileAction action) {
+    connect(m_view, &ChatView::fileRequested, this, [this](const QString &id, ChatView::FileAction action, const QString &name) {
         switch (action) {
         case ChatView::FileAction::Download:
             m_node->download(id);
@@ -226,10 +226,10 @@ void Conversation::connectView()
             m_node->cancelDownload(id);
             break;
         case ChatView::FileAction::Open:
-            emit openFileRequested(id);
+            emit openFileRequested(id, name);
             break;
         case ChatView::FileAction::SaveAs:
-            emit saveFileRequested(id);
+            emit saveFileRequested(id, name);
             break;
         }
     });

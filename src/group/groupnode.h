@@ -419,6 +419,15 @@ private:
     // Fichiers
     std::unique_ptr<Files::FileStore> m_files;
     QHash<QString, Files::FileInfo> m_fileInfos; // fiches annoncées par des messages authentiques
+    // Fichier -> auteur -> sa fiche. Un membre peut annoncer l'empreinte du fichier d'un autre avec de faux morceaux :
+    // laquelle est vraie ne se sait qu'une fois le fichier entier. D'ici là, on suit la fiche que confirme une même
+    // source, l'une après l'autre : la première honnête donne le fichier
+    QHash<QString, QHash<QString, Files::FileInfo>> m_sheets;
+    QHash<QString, QList<Files::FileInfo>> m_falseSheets; // fiches démenties par le fichier entier
+    void noteSheet(const QString &author, const Files::FileInfo &info);
+    bool contested(const QString &fileId) const; // plusieurs fiches différentes
+    Files::FileStore::ChunkResult writeChunk(const QString &peer, const QString &fileId, int index, const QByteArray &data);
+    void dropFalseSheet(const QString &fileId, const Files::FileInfo &sheet);
     // Téléchargement depuis plusieurs membres : jusqu'à MaxSources à la fois, PerSource morceaux en vol
     // chacun (la latence de Tor est masquée), les morceaux les plus rares d'abord, et pour finir les derniers
     // demandés aussi aux sources libres (une source lente ne bloque pas la fin)
@@ -433,6 +442,15 @@ private:
     {
         QList<Request> inFlight;
         QSet<QString> bad;    // membres qui ont fourni un morceau faux : plus sollicités
+        // Demandes restées sans réponse, par membre : les plus fiables d'abord, sinon des membres muets prendraient
+        // toutes les places
+        QHash<QString, int> failures;
+        // « Je ne l'ai pas » : plus sollicité avant cette date, même s'il dit l'avoir de nouveau
+        QHash<QString, qint64> refusedUntil;
+        // Fiches contradictoires (cf. contested) : une seule source à la fois, et les fiches que ses morceaux démentent
+        QString sole;
+        qint64 soleSince = 0;
+        QList<Files::FileInfo> refuted;
         int sinceAnnounce = 0; // morceaux reçus depuis la dernière annonce de notre progression
         qint64 announcedAt = 0;
     };
