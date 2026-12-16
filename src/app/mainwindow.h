@@ -40,7 +40,6 @@ class QListWidget;
 class QListWidgetItem;
 class QLabel;
 class QMenu;
-class QMessageBox;
 class QLineEdit;
 class QPushButton;
 class QStackedWidget;
@@ -295,7 +294,6 @@ private:
     int m_unread = 0; // toutes conversations confondues
 
     TerminalSharing *m_sharing = nullptr;
-    QPointer<QMessageBox> m_termPrompt; // « Ouvrir la console de … ? »
     QAction *m_termShareAct = nullptr, *m_termCtlAct = nullptr, *m_termStopAct = nullptr;
 
     ChatView *m_chat = nullptr;

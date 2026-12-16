@@ -239,8 +239,9 @@ bool TerminalSession::spawnShell(QString *error)
             raw->wake.wait(lock, [raw] { return raw->stopping || !raw->toPty.empty(); });
             if (raw->stopping)
                 return;
-            const std::string data = std::move(raw->toPty);
-            raw->toPty.clear();
+            // Par petits morceaux : le reste peut encore être abandonné (dropPendingKeys)
+            const std::string data = raw->toPty.substr(0, 4096);
+            raw->toPty.erase(0, data.size());
             lock.unlock();
             DWORD written = 0;
             for (size_t done = 0; done < data.size(); done += written)
@@ -271,6 +272,22 @@ void TerminalSession::writePty(const QByteArray &data)
         m_shell->toPty.append(data.constData(), size_t(data.size()));
     }
     m_shell->wake.notify_one();
+}
+
+qsizetype TerminalSession::pendingKeys() const
+{
+    if (!m_shell)
+        return 0;
+    std::lock_guard<std::mutex> lock(m_shell->mutex);
+    return qsizetype(m_shell->toPty.size());
+}
+
+void TerminalSession::dropPendingKeys()
+{
+    if (!m_shell)
+        return;
+    std::lock_guard<std::mutex> lock(m_shell->mutex);
+    m_shell->toPty.clear();
 }
 
 void TerminalSession::resizePty(int cols, int rows)

@@ -13,12 +13,14 @@
 
 #include <cerrno>
 #include <csignal>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <memory>
 #include <pwd.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
 #include <vector>
 #ifdef Q_OS_MACOS
@@ -262,6 +264,27 @@ void TerminalSession::writePty(const QByteArray &data)
         return;
     m_shell->toPty += data;
     m_shell->flushWrites();
+}
+
+qsizetype TerminalSession::pendingKeys() const
+{
+    return m_shell ? m_shell->toPty.size() : 0;
+}
+
+void TerminalSession::dropPendingKeys()
+{
+    if (!m_shell)
+        return;
+    m_shell->toPty.clear();
+    m_shell->writeNotifier->setEnabled(false);
+    // Celles que le pseudo-terminal garde pour le shell : en route, puis prêtes à être lues
+    ::tcflush(m_shell->master, TCOFLUSH);
+    const char *name = ::ptsname(m_shell->master);
+    const int slave = name ? ::open(name, O_RDWR | O_NOCTTY | O_CLOEXEC) : -1;
+    if (slave >= 0) {
+        ::tcflush(slave, TCIFLUSH);
+        ::close(slave);
+    }
 }
 
 void TerminalSession::resizePty(int cols, int rows)

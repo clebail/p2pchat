@@ -1,5 +1,7 @@
 #pragma once
+#include <QHash>
 #include <QJsonObject>
+#include <QList>
 #include <QObject>
 
 #include <functional>
@@ -53,6 +55,7 @@ private:
     void onPeerLost(const QString &onion);
     void onPeerReady(const QString &onion);
     void onAllClosed();
+    bool tooManyOffers(const QString &from);
     bool startSession(bool host, const Offer &offer);
 
     GroupNode &m_node;
@@ -61,5 +64,6 @@ private:
     int m_offerTimeoutMs = 120000;
     TerminalSession *m_term = nullptr; // une seule console partagée à la fois
     Offer m_offer;                     // proposition envoyée, en attente de réponse
+    QHash<QString, QList<qint64>> m_offersFrom; // propositions reçues récemment, pas acceptées
     Offer m_incoming;                  // proposition reçue, en attente de notre réponse
 };

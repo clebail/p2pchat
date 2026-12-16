@@ -26,7 +26,7 @@ macx {
 INCLUDEPATH += $$PWD/terminal
 SOURCES += $$PWD/terminal/terminalsession.cpp $$PWD/terminal/terminalsharing.cpp
 HEADERS += $$PWD/terminal/terminalsession.h $$PWD/terminal/terminalsharing.h $$PWD/terminal/terminalclient.h \
-           $$PWD/terminal/terminalframe.h
+           $$PWD/terminal/terminalframe.h $$PWD/terminal/terminalfilter.h
 unix {
     SOURCES += $$PWD/terminal/terminalsession_unix.cpp $$PWD/terminal/terminalclient_unix.cpp
     linux:!android: LIBS += -lutil   # forkpty (glibc < 2.34) ; macOS : dans la libc

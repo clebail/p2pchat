@@ -8,6 +8,7 @@
 #include "mainwindow.h"
 #include "package.h"
 #include "phone.h"
+#include "terminalsharing.h"
 #include "theme.h"
 
 #include <QApplication>
@@ -117,6 +118,20 @@ private slots:
         QVERIFY(!action(menu, "Quitter la conversation…")->isVisible());
         QVERIFY(action(menu, "Supprimer la conversation…")->isVisible());
         QVERIFY(action(menu, "Changer d'avatar…")->isEnabled());
+    }
+
+    // Proposition de console, ouverte sans prévenir par un autre membre : Entrée refuse ; retirée, elle se ferme
+    void consoleOfferIsRefusedByDefault()
+    {
+        auto *sharing = m_window->findChild<TerminalSharing *>();
+        QVERIFY(sharing);
+        const auto box = [&] { return m_window->findChild<QMessageBox *>(); };
+        emit sharing->offerReceived("m.onion", "Mallory", true);
+        QVERIFY(box() && box()->isVisible());
+        QVERIFY(box()->defaultButton());
+        QCOMPARE(box()->buttonRole(box()->defaultButton()), QMessageBox::RejectRole);
+        emit sharing->offerWithdrawn();
+        QTRY_VERIFY(!box());
     }
 
     // Une action désactivée doit se voir : texte nettement plus clair (le style de l'application l'imposait

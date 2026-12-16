@@ -4,7 +4,17 @@
 #include "groupnode.h"
 #include "terminalsession.h"
 
+#include <QDateTime>
 #include <QTimer>
+
+namespace {
+
+constexpr int MaxSidLength = 64; // les nôtres : 24 caractères
+// Un membre qui propose, annule et recommence : au-delà, refusé sans poser la question
+constexpr int MaxOffers = 3;
+constexpr qint64 OffersWindowMs = 5 * 60 * 1000;
+
+} // namespace
 
 TerminalSharing::TerminalSharing(GroupNode &node, std::function<QString(const QString &)> nickOf, QObject *parent)
     : QObject(parent), m_node(node), m_nickOf(std::move(nickOf)),
@@ -50,6 +60,7 @@ void TerminalSharing::answer(bool accept)
         emit systemMessage(tr("%1 n'est plus en ligne : console non ouverte.").arg(m_nickOf(offer.onion)));
         return;
     }
+    m_offersFrom.remove(offer.onion);
     if (startSession(false, offer))
         m_node.sendTo(offer.onion, {{"t", "term-accept"}, {"sid", offer.sid}});
 }
@@ -70,6 +81,22 @@ void TerminalSharing::toggleControl()
 {
     if (m_term && m_term->role() == TerminalSession::Host)
         m_term->setControl(!m_term->control());
+}
+
+bool TerminalSharing::tooManyOffers(const QString &from)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (auto it = m_offersFrom.begin(); it != m_offersFrom.end();) {
+        QList<qint64> &times = it.value();
+        while (!times.isEmpty() && qAbs(now - times.first()) > OffersWindowMs)
+            times.removeFirst();
+        it = times.isEmpty() ? m_offersFrom.erase(it) : std::next(it);
+    }
+    QList<qint64> &times = m_offersFrom[from];
+    if (times.size() >= MaxOffers)
+        return true;
+    times << now;
+    return false;
 }
 
 bool TerminalSharing::startSession(bool host, const Offer &offer)
@@ -98,7 +125,7 @@ void TerminalSharing::onMessage(const QString &from, const QJsonObject &o)
 {
     const QString type = o.value("t").toString();
     const QString sid = o.value("sid").toString();
-    if (sid.isEmpty())
+    if (sid.isEmpty() || sid.size() > MaxSidLength)
         return;
 
     if (type == "term-offer") {
@@ -106,7 +133,18 @@ void TerminalSharing::onMessage(const QString &from, const QJsonObject &o)
             m_node.sendTo(from, {{"t", "term-refuse"}, {"sid", sid}, {"busy", true}});
             return;
         }
+        if (tooManyOffers(from)) {
+            m_node.sendTo(from, {{"t", "term-refuse"}, {"sid", sid}});
+            return;
+        }
         m_incoming = {sid, from, o.value("ctl").toBool()};
+        // Son auteur l'annule au bout de m_offerTimeoutMs ; s'il ne le fait pas, elle ne bloque pas les autres
+        QTimer::singleShot(m_offerTimeoutMs + m_offerTimeoutMs / 4, this, [this, sid, from] {
+            if (m_incoming.sid != sid || m_incoming.onion != from)
+                return;
+            m_incoming = {};
+            emit offerWithdrawn();
+        });
         emit offerReceived(from, m_nickOf(from), m_incoming.control);
         return;
     }

@@ -2974,6 +2974,10 @@ Without another device, they are lost. Continue?</translation>
         <source>impossible de lancer %1 (erreur %2)</source>
         <translation>cannot start %1 (error %2)</translation>
     </message>
+    <message>
+        <source>%1 ne suit plus l&apos;affichage : la console continue sans l&apos;attendre.</source>
+        <translation>%1 has stopped keeping up with the display: the console carries on without waiting.</translation>
+    </message>
 </context>
 <context>
     <name>TerminalSharing</name>

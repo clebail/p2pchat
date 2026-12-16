@@ -696,10 +696,6 @@ void MainWindow::setupTerminalSharing(Conversation *c)
     connect(sharing, &TerminalSharing::systemMessage, c, &Conversation::appendSystem);
     connect(sharing, &TerminalSharing::offerReceived, this,
             [this, c](const QString &, const QString &nick, bool control) { askTerminalOffer(c, nick, control); });
-    connect(sharing, &TerminalSharing::offerWithdrawn, this, [this] {
-        if (m_termPrompt)
-            m_termPrompt->close();
-    });
 }
 
 void MainWindow::shareTerminal()
@@ -758,11 +754,12 @@ void MainWindow::askTerminalOffer(Conversation *c, const QString &nick, bool con
                                                : tr("En lecture seule : vous verrez ce qui s'affiche, sans pouvoir taper.")),
         QMessageBox::NoButton, this);
     QPushButton *accept = box->addButton(tr("Ouvrir la console"), QMessageBox::AcceptRole);
-    box->addButton(tr("Refuser"), QMessageBox::RejectRole);
+    // Elle s'ouvre sans prévenir, peut-être en pleine frappe : Entrée n'ouvre pas la console
+    box->setDefaultButton(box->addButton(tr("Refuser"), QMessageBox::RejectRole));
     box->setAttribute(Qt::WA_DeleteOnClose);
-    m_termPrompt = box;
     // Fermée aussi quand la proposition est retirée : answer() n'a alors plus d'effet
     TerminalSharing *sharing = m_sharings.value(c); // celle de la conversation qui propose
+    connect(sharing, &TerminalSharing::offerWithdrawn, box, &QWidget::close);
     connect(box, &QMessageBox::finished, sharing, [sharing, box, accept] { sharing->answer(box->clickedButton() == accept); });
     box->open();
     if (!isVisible() || !isActiveWindow()) {

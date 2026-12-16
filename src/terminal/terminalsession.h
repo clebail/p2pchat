@@ -1,4 +1,7 @@
 #pragma once
+#include "terminalfilter.h"
+
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QObject>
 #include <QStringList>
@@ -34,6 +37,10 @@ class QLocalSocket;
 // Coupure de la liaison : la session reste ouverte jusqu'à 2 minutes. L'hôte continue de
 // travailler normalement et garde le dernier mégaoctet d'affichage ; les frappes de l'invité
 // sont ignorées pendant la coupure.
+//
+// L'autre membre peut être malveillant : chaque côté vérifie lui-même ce qu'il reçoit. Ce que l'hôte fait
+// afficher chez l'invité est filtré (terminalfilter.h) ; un invité qui ne lit plus, ou qui redemande sans cesse
+// l'affichage, ne fige pas la console de l'hôte et ne remplit pas sa mémoire.
 class TerminalSession : public QObject
 {
     Q_OBJECT
@@ -77,13 +84,19 @@ private:
     static bool launchTerminal(const QStringList &clientArgs, QString *error);
     bool spawnShell(QString *error);
     void writePty(const QByteArray &data);
+    qsizetype pendingKeys() const; // frappes que le shell n'a pas encore prises
+    void dropPendingKeys();
     void resizePty(int cols, int rows);
     void setShellOutputPaused(bool paused); // Tor ne suit pas : le shell attend
     bool shellOutputPaused() const;
     void stopShell();
     // Hôte, commun
     void onShellOutput(const QByteArray &data);
-    void flushRemote();
+    void flushRemote(bool all = false); // all : sans attendre que l'autre membre suive
+    void watchBackpressure();
+    bool remoteLate(qint64 limit) const; // l'autre membre (Tor) ne suit pas
+    bool localLate(qint64 limit) const;  // la fenêtre de terminal ne suit pas
+    void onLocalWritten();
     void applySize();
     void receiveOutput(qint64 offset, const QByteArray &data, bool gap); // invité
 
@@ -101,7 +114,9 @@ private:
 
     struct Shell; // pseudo-terminal du shell (hôte), défini par chaque système
     std::shared_ptr<Shell> m_shell;
-    QTimer m_flushTimer, m_backpressureTimer;
+    QTimer m_flushTimer, m_backpressureTimer, m_resizeTimer;
+    QElapsedTimer m_pausedSince;
+    bool m_guestStalled = false; // l'invité ne suit plus depuis longtemps : on ne l'attend plus
 
     // Liaison avec l'autre membre
     bool m_linkUp = true;
@@ -114,6 +129,8 @@ private:
     // Invité
     qint64 m_received = 0;       // octets d'affichage reçus sans trou
     bool m_resumeRequested = false;
+    bool m_windowBehind = false; // la fenêtre ne suit pas : affichage redemandé quand elle aura rattrapé
+    TerminalFilter m_filter;
     int m_lastCols = 0, m_lastRows = 0;
     std::function<qint64()> m_backlog;
     int m_localCols = 0, m_localRows = 0, m_remoteCols = 0, m_remoteRows = 0;

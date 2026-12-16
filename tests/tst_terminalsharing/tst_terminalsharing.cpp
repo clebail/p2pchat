@@ -205,6 +205,62 @@ private slots:
         QTRY_VERIFY(contains(m_a->messages, "a refusé")); // A n'attend pas indéfiniment
         QVERIFY(m_a->sharing->canShare());
     }
+
+    // ---------------------------------------------------------------- Autre membre malveillant
+
+    // Proposer, annuler, proposer… : la question ne revient pas sans fin
+    void repeatedOffersAreSilenced()
+    {
+        for (int i = 0; i < 40; ++i) {
+            const QString sid = QStringLiteral("sid-%1").arg(i);
+            m_a->node->sendTo(m_b->onion, {{"t", "term-offer"}, {"sid", sid}, {"ctl", true}});
+            m_a->node->sendTo(m_b->onion, {{"t", "term-end"}, {"sid", sid}});
+        }
+        m_a->node->sendTo(m_b->onion, {{"t", "term-resume"}, {"sid", "repere"}}); // B répond « term-end »
+        QSignalSpy replies(m_a->node.get(), &GroupNode::terminalMessage);
+        QTRY_VERIFY(std::any_of(replies.cbegin(), replies.cend(), [](const QVariantList &v) {
+            return v.at(1).toJsonObject().value("sid") == "repere";
+        }));
+        QVERIFY2(m_b->offers.size() <= 3, qPrintable(QString::number(m_b->offers.size())));
+        QVERIFY2(m_b->messages.size() <= 4, qPrintable(QString::number(m_b->messages.size())));
+    }
+
+    // Une proposition acceptée remet le compte à zéro : un usage normal n'est pas gêné
+    void acceptedOffersAreNotCounted()
+    {
+        for (int i = 0; i < 6; ++i) {
+            QVERIFY(m_a->sharing->propose(m_b->onion, false));
+            QTRY_COMPARE(m_b->offers.size(), i + 1);
+            m_b->sharing->answer(true);
+            QTRY_VERIFY(m_a->sharing->session() && m_b->sharing->session());
+            m_a->sharing->stop();
+            QTRY_VERIFY(!m_a->sharing->session() && !m_b->sharing->session());
+        }
+    }
+
+    // Identifiant démesuré : ni retenu, ni renvoyé
+    void oversizedSessionIdIsIgnored()
+    {
+        QSignalSpy replies(m_a->node.get(), &GroupNode::terminalMessage);
+        const QString sid(200000, 'x');
+        m_a->node->sendTo(m_b->onion, {{"t", "term-offer"}, {"sid", sid}, {"ctl", true}});
+        m_a->node->sendTo(m_b->onion, {{"t", "term-resume"}, {"sid", sid}});
+        QTest::qWait(500);
+        QCOMPARE(m_b->offers.size(), 0);
+        QCOMPARE(replies.count(), 0);
+        QVERIFY(m_b->sharing->canShare());
+    }
+
+    // Proposition laissée sans suite par son auteur : elle ne bloque pas indéfiniment celles des autres
+    void abandonedOfferExpiresAtTheReceiver()
+    {
+        m_b->sharing->setOfferTimeoutMs(200);
+        m_a->node->sendTo(m_b->onion, {{"t", "term-offer"}, {"sid", "oubli"}, {"ctl", false}});
+        QTRY_COMPARE(m_b->offers.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(m_b->withdrawn, 1, 3000);
+        QVERIFY(m_a->sharing->propose(m_b->onion, false)); // la suivante est bien posée
+        QTRY_COMPARE(m_b->offers.size(), 2);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestTerminalSharing)

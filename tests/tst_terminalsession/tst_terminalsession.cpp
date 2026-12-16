@@ -3,6 +3,9 @@
 #include "terminalsession.h"
 
 #include <QFile>
+#include <QJsonObject>
+#include <QLocalSocket>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -54,6 +57,23 @@ private:
         return p;
     }
 
+    static QJsonObject data(const QByteArray &bytes, double offset = -1)
+    {
+        QJsonObject o{{"t", "term-data"}, {"sid", "sid-1"},
+                      {"d", QString::fromLatin1(bytes.toBase64(QByteArray::Base64UrlEncoding))}};
+        if (offset >= 0)
+            o["o"] = offset;
+        return o;
+    }
+    static qint64 shown(const QJsonObject &o)
+    {
+        return QByteArray::fromBase64(o.value("d").toString().toLatin1(), QByteArray::Base64UrlEncoding).size();
+    }
+    static std::unique_ptr<TerminalSession> alone(TerminalSession::Role role, bool control)
+    {
+        return std::make_unique<TerminalSession>(role, "sid-1", QString(56, 'm') + ".onion", "Mallory", control);
+    }
+
 private slots:
     // Trames du socket local : relues telles qu'écrites, même arrivées par morceaux ; une longueur démesurée fait
     // abandonner le flux (la console ne garde pas en mémoire ce qu'on lui annonce)
@@ -103,6 +123,10 @@ private slots:
                 "  *partagée*) w=hote ;;\n"
                 "  *) w=invite ;;\n"
                 "esac\n"
+                // Fenêtre jouée par le test lui-même : il lui faut seulement l'adresse du socket
+                "if [ -e \"$FAKE_DIR/$w.manual\" ]; then\n"
+                "  printf %s \"$3\" > \"$FAKE_DIR/$w.tmp\"; mv \"$FAKE_DIR/$w.tmp\" \"$FAKE_DIR/$w.sock\"; exit\n"
+                "fi\n"
                 "sh \"$FAKE_DIR/$w.in\" | \"$@\" > \"$FAKE_DIR/$w.txt\" 2>&1\n");
         f.close();
         QVERIFY(f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
@@ -182,6 +206,177 @@ private slots:
         QTRY_COMPARE(p.guestEnded->count(), 1); // l'invité est prévenu
         QTest::qWait(200);
         QCOMPARE(p.hostEnded->count(), 1); // une seule fois
+    }
+
+    // ---------------------------------------------------------------- Autre membre malveillant
+
+    // L'invité redemande sans cesse tout l'affichage : quelques octets de sa part n'en mettent pas un mégaoctet en file
+    void replayRequestsDoNotPileUp()
+    {
+        setKeys("hote", "sleep 1; printf 'seq 1 120000; echo fin-$((40+2))\\n'; sleep 20\n");
+        auto host = alone(TerminalSession::Host, false);
+        qint64 queued = 0; // rien ne part : il ne lit pas
+        connect(host.get(), &TerminalSession::sendToPeer, this, [&](const QJsonObject &o) { queued += shown(o); });
+        QString error;
+        QVERIFY2(host->start(&error), qPrintable(error));
+        QTRY_VERIFY_WITH_TIMEOUT(screen("hote").contains("fin-42"), 15000);
+        queued = 0;
+        host->setBacklogProbe([&] { return queued; });
+        for (int i = 0; i < 100; ++i)
+            host->handlePeerMessage({{"t", "term-resume"}, {"sid", "sid-1"}, {"o", 0}});
+        QTest::qWait(500);
+        QVERIFY2(queued < 1024 * 1024, qPrintable(QStringLiteral("%1 octets en file").arg(queued)));
+        // Dès qu'il lit, la suite lui parvient
+        const qint64 before = queued;
+        host->setBacklogProbe([] { return qint64(0); });
+        QTRY_VERIFY(queued > before);
+        host->end("fin");
+    }
+
+    // L'invité ne lit plus rien : la console de l'hôte continue
+    void stalledGuestDoesNotFreezeTheHost()
+    {
+        setKeys("hote", "sleep 1; printf 'seq 1 60000; echo fin-$((40+2))\\n'; sleep 40\n");
+        auto host = alone(TerminalSession::Host, false);
+        host->setBacklogProbe([] { return qint64(100) * 1024 * 1024; });
+        QString error;
+        QVERIFY2(host->start(&error), qPrintable(error));
+        QTRY_VERIFY_WITH_TIMEOUT(screen("hote").contains("fin-42"), 25000);
+        host->end("fin");
+    }
+
+    // L'invité annonce une fenêtre minuscule : l'écran de l'hôte reste utilisable
+    void tinyGuestWindowIsNotFollowed()
+    {
+        setKeys("hote", "sleep 2; printf 'echo taille $(stty size) fin\\n'; sleep 10\n");
+        auto host = alone(TerminalSession::Host, false);
+        QString error;
+        QVERIFY2(host->start(&error), qPrintable(error));
+        host->handlePeerMessage({{"t", "term-resize"}, {"sid", "sid-1"}, {"c", 1}, {"r", 1}});
+        const QRegularExpression re("taille (\\d+) (\\d+) fin");
+        QTRY_VERIFY_WITH_TIMEOUT(re.match(screen("hote").remove('\r').remove('\n')).hasMatch(), 10000);
+        const auto m = re.match(screen("hote").remove('\r').remove('\n'));
+        QVERIFY2(m.captured(1).toInt() >= 10 && m.captured(2).toInt() >= 40, qPrintable(m.captured(0)));
+        host->end("fin");
+    }
+
+    // La main retirée, ce que l'invité avait tapé d'avance, pas encore lu par le shell, n'est plus exécuté
+    void queuedKeysAreDroppedWithControl_data()
+    {
+        QTest::addColumn<int>("lines"); // avant la commande
+        QTest::newRow("gardées par le pseudo-terminal") << 0;
+        QTest::newRow("gardées par P2P Chat") << 150000;
+    }
+    void queuedKeysAreDroppedWithControl()
+    {
+        QFETCH(int, lines);
+        setKeys("hote", "sleep 1; printf 'sleep 4\\n'; sleep 15\n");
+        auto host = alone(TerminalSession::Host, true);
+        QString error;
+        QVERIFY2(host->start(&error), qPrintable(error));
+        QTRY_VERIFY_WITH_TIMEOUT(screen("hote").contains("sleep 4"), 10000);
+        QTest::qWait(300);
+        for (int i = 0; i < lines; i += 15000)
+            host->handlePeerMessage(data(QByteArray(":\n").repeated(15000)));
+        host->handlePeerMessage(data("echo intrus-$((1+1))\n"));
+        QTest::qWait(300);
+        host->setControl(false);
+        QTest::qWait(8000);
+        QVERIFY(!screen("hote").contains("intrus-2"));
+        host->end("fin");
+    }
+
+    // L'hôte choisit ce qui s'affiche chez l'invité, pas ce que fait son terminal : presse-papiers, fichiers,
+    // notifications, protocoles propres à un terminal. Couleurs, titres et texte passent.
+    void hostileDisplayIsFiltered()
+    {
+        setKeys("invite", "sleep 15\n");
+        auto guest = alone(TerminalSession::Guest, false);
+        QString error;
+        QVERIFY2(guest->start(&error), qPrintable(error));
+        const QByteArray stream =
+            "\033[1;31mrouge\033[0m \u00e9t\u00e9 \u201dguillemets\u201d\r\n"
+            "\033]0;titre permis\007\033]11;#102030\033\\"
+            "\033]8;;https://exemple.org/\033\\lien\033]8;;\033\\"
+            "\033]8;;file:///etc/passwd\007piege\033]8;;\007"
+            "\033]52;c;Y3VybCBtYWw=\007"
+            "\033\n]52;c;Y3VybCBtYWw=\007"      // contrôle au milieu de l'introducteur
+            "\033\033]52;c;Y3VybCBtYWw=\033\\" // échappement doublé
+            "\302\23552;c;Y3VybCBtYWw=\302\234" // introducteur sur 8 bits (U+009D)
+            "\033[1\033]52;c;Y3VybCBtYWw=\007"  // dans une autre séquence
+            "\033Ptmux;\033\033]52;c;Y3VybCBtYWw=\007\033\\"
+            "\033_Gf=100,t=f;L2V0Yy9wYXNzd2Q=\033\\" // image lue dans un fichier (kitty)
+            "\033]1337;File=inline=0:Y3VybCBtYWw=\007"
+            "\033]777;notify;P2P Chat;Y3VybCBtYWw=\007"
+            "apres";
+        qint64 at = 0;
+        for (const char c : stream) // un octet par message : aucune coupure ne doit aider
+            guest->handlePeerMessage(data(QByteArray(1, c), double(at++)));
+        QTRY_VERIFY_WITH_TIMEOUT(screen("invite").contains("apres"), 10000);
+        const QString s = screen("invite");
+        QVERIFY(s.contains("\033[1;31mrouge\033[0m \u00e9t\u00e9 \u201dguillemets\u201d"));
+        QVERIFY(s.contains("\033]0;titre permis\007"));
+        QVERIFY(s.contains("\033]11;#102030"));
+        QVERIFY(s.contains("https://exemple.org/") && s.contains("lien") && s.contains("piege"));
+        for (const char *bad : {"Y3VybCBtYWw", "L2V0Yy9wYXNzd2Q", "file:///", "tmux;"})
+            QVERIFY2(!s.contains(bad), bad);
+        guest->end("fin");
+    }
+
+    // Positions absurdes : ni débordement, ni affichage figé
+    void absurdOffsetsAreIgnored()
+    {
+        setKeys("invite", "sleep 10\n");
+        auto guest = alone(TerminalSession::Guest, false);
+        QString error;
+        QVERIFY2(guest->start(&error), qPrintable(error));
+        for (const double o : {1e300, 9.3e18, 9.2e18}) {
+            guest->handlePeerMessage(data("x", o));
+            guest->handlePeerMessage({{"t", "term-data"}, {"sid", "sid-1"}, {"o", o}, {"gap", true}});
+        }
+        guest->handlePeerMessage(data("toujours-la", 0));
+        QTRY_VERIFY_WITH_TIMEOUT(screen("invite").contains("toujours-la"), 5000);
+        guest->end("fin");
+    }
+
+    // L'hôte déverse plus vite que la fenêtre de l'invité n'affiche : la mémoire reste bornée, et la suite est
+    // redemandée quand la fenêtre suit de nouveau
+    void slowWindowDoesNotFillMemory()
+    {
+        QFile manual(m_dir.filePath("invite.manual"));
+        QVERIFY(manual.open(QIODevice::WriteOnly));
+        manual.close();
+        auto guest = alone(TerminalSession::Guest, false);
+        QList<qint64> resumes;
+        connect(guest.get(), &TerminalSession::sendToPeer, this, [&](const QJsonObject &o) {
+            if (o.value("t") == "term-resume")
+                resumes << qint64(o.value("o").toDouble());
+        });
+        QString error;
+        const bool started = guest->start(&error);
+        QFile sock(m_dir.filePath("invite.sock"));
+        QTRY_VERIFY(sock.exists());
+        manual.remove();
+        QVERIFY2(started, qPrintable(error));
+        QVERIFY(sock.open(QIODevice::ReadOnly));
+        QLocalSocket window;
+        window.setReadBufferSize(1024); // elle ne lit presque rien
+        window.connectToServer(QString::fromUtf8(sock.readAll()));
+        sock.remove();
+        QTRY_COMPARE(guest->findChildren<QLocalSocket *>().size(), 1);
+        QLocalSocket *out = guest->findChildren<QLocalSocket *>().first();
+        const QByteArray chunk(32 * 1024, 'x');
+        qint64 at = 0;
+        for (int i = 0; i < 1000; ++i, at += chunk.size())
+            guest->handlePeerMessage(data(chunk, double(at)));
+        QVERIFY2(out->bytesToWrite() < 8 * 1024 * 1024, qPrintable(QString::number(out->bytesToWrite())));
+        resumes.clear();
+        window.setReadBufferSize(0);
+        connect(&window, &QLocalSocket::readyRead, &window, [&] { window.readAll(); });
+        window.readAll();
+        QTRY_COMPARE(resumes.size(), 1);
+        QVERIFY(resumes.first() > 0 && resumes.first() < at);
+        guest->end("fin");
     }
 };
 
