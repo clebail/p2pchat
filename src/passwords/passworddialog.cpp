@@ -600,9 +600,14 @@ void PasswordDialog::showDetail()
     m_password->setText(!any || entry.password.isEmpty() ? QString()
                         : m_showPassword->isChecked() ? entry.password
                                                       : QString(10, QChar(0x2022)));
-    m_login->setToolTip(entry.login);
+    // Écrits peut-être par un autre membre : jamais interprétés comme du HTML (une image, au besoin
+    // sur un partage réseau, serait chargée au survol)
+    const auto plain = [](const QString &s) {
+        return s.isEmpty() ? QString() : QStringLiteral("<span>%1</span>").arg(s.toHtmlEscaped());
+    };
+    m_login->setToolTip(plain(entry.login));
     m_url->setText(entry.url);
-    m_url->setToolTip(entry.url);
+    m_url->setToolTip(plain(entry.url));
     m_notes->setPlainText(entry.notes);
     m_notes->setVisible(!entry.notes.isEmpty());
     QString edited;

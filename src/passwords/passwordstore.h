@@ -42,10 +42,13 @@ namespace Passwords {
 
 inline QString personal() { return QStringLiteral("self"); } // le coffre de nos postes
 constexpr int DefaultLogN = 16;                // scrypt : 64 Mo, une fraction de seconde
-constexpr int MaxEntries = 2000;               // par coffre (l'inventaire tient dans une trame)
+constexpr int MaxEntries = 2000;               // par coffre
+constexpr int MaxRecords = 3500;               // avec les entrées effacées (l'inventaire tient dans une trame)
+constexpr qint64 MaxVaultBytes = 8 * 1024 * 1024; // entrées chiffrées d'un coffre
 constexpr int MaxSealedBytes = 24 * 1024;      // une entrée chiffrée
 constexpr int MaxDevices = 256;
-constexpr int MaxEnvelopes = 2048;
+constexpr int MaxEnvelopes = 2048;             // par lot reçu
+constexpr int MaxEnvelopesPerSigner = 256;     // par coffre : un membre ne prend pas la place des autres
 constexpr int MaxBatchBytes = 160 * 1024;      // un lot (une trame fait 256 Ko au plus)
 
 struct Entry
@@ -149,6 +152,8 @@ private:
     bool acceptDevice(const QJsonObject &o);
     bool acceptEnvelope(const QJsonObject &o);
     bool acceptRecord(const QJsonObject &o);
+    bool makeRoomForEnvelope(const QString &vault, const QString &by, int generation);
+    bool makeRoomForRecord(const QString &vault, const QString &id, qint64 ts, const QByteArray &sealed);
 
     // Meilleure clé d'un coffre : génération la plus haute, puis la plus ancienne. referenceKey : parmi toutes celles
     // qu'on connaît ; writingKey : parmi celles qu'on détient et dont l'enveloppe est bien signée par un poste connu.

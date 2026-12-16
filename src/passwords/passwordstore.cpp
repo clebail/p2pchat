@@ -19,6 +19,7 @@ namespace {
 
 constexpr qint64 MaxAheadMs = 24 * 3600 * 1000; // une date plus d'un jour en avance est refusée
 constexpr int MaxIdLength = 128;
+constexpr int InventoryEnvelopes = 900; // par inventaire : 160 octets environ chacune
 constexpr int MaxEnvelopeBytes = 32 + 12 + 32 + 16 + 64; // clé éphémère, nonce, clé, tag (et de la marge)
 
 bool isId(const QString &s)
@@ -90,6 +91,21 @@ void wipe(QByteArray &b)
 int jsonSize(const QJsonObject &o)
 {
     return int(QJsonDocument(o).toJson(QJsonDocument::Compact).size());
+}
+
+// Ce qu'on garde et fait suivre : les seuls champs signés (cf. Protocol::canonical)
+enum class Kind { Device, Envelope, Entry };
+QJsonObject canonical(const QJsonObject &o, Kind kind)
+{
+    switch (kind) {
+    case Kind::Device:
+        return Protocol::canonical(o, {"d", "ts"}, {"k", "s"});
+    case Kind::Envelope:
+        return Protocol::canonical(o, {"v", "i", "g", "c", "to", "by"}, {"pk", "e", "s"});
+    case Kind::Entry:
+        break;
+    }
+    return Protocol::canonical(o, {"v", "i", "ts", "k", "a"}, {"d", "s"});
 }
 
 } // namespace
@@ -394,8 +410,6 @@ QJsonObject Store::prepare(const QString &vault, const QString &keyId, Entry &en
         entry.id = newId();
     else if (!isId(entry.id))
         return {};
-    if (!m_records.value(vault).contains(entry.id) && m_records.value(vault).size() >= MaxEntries)
-        return {};
     entry.title = entry.title.left(200);
     entry.url = entry.url.left(2000);
     entry.login = entry.login.left(500);
@@ -670,10 +684,12 @@ void Store::maintain()
             ref = writingKey(vault);
         }
         // Un poste qui l'avait n'y a plus droit (délié, membre parti ou exclu) : nouvelle clé, une génération de
-        // plus que toutes celles connues ; ce qu'il a déjà reçu reste lu, la suite non
+        // plus que toutes celles connues ; ce qu'il a déjà reçu reste lu, la suite non. Celui qui l'a remise
+        // l'avait aussi, même s'il n'a jamais dit l'avoir reçue
         bool revoked = false;
         for (const Envelope &e : std::as_const(m_envelopes))
-            revoked = revoked || (e.vault == vault && e.keyId == ref && !m_dir.allowed(vault, e.to));
+            revoked = revoked || (e.vault == vault && e.keyId == ref
+                                  && (!m_dir.allowed(vault, e.to) || !m_dir.allowed(vault, e.by)));
         if (revoked && createKey(vault, highestGeneration(vault) + 1, kv))
             ref = writingKey(vault);
         // Remise aux postes qui y ont droit et ne l'ont pas (ou pas pour leur clé actuelle)
@@ -731,9 +747,21 @@ bool Store::acceptDevice(const QJsonObject &o)
     const QByteArray signer = onion == me ? Ed25519::publicKey(m_dir.ownSigningSeed()) : m_dir.signingKey(onion);
     if (!relevant || !Ed25519::verify(signer, deviceSigned(onion, pub, ts), Protocol::fromB64(o.value("s"))))
         return false;
-    if (m_devices.contains(onion) ? ts <= m_devices.value(onion).ts : m_devices.size() >= MaxDevices)
+    if (m_devices.contains(onion) && ts <= m_devices.value(onion).ts)
         return false;
-    m_devices.insert(onion, {onion, pub, ts, o});
+    if (!m_devices.contains(onion) && m_devices.size() >= MaxDevices) {
+        // Ceux qui n'ont plus droit à aucun coffre laissent la place
+        const QStringList vaults = m_dir.vaults();
+        for (auto it = m_devices.begin(); it != m_devices.end();) {
+            const bool useful = std::any_of(vaults.cbegin(), vaults.cend(),
+                                            [&](const QString &v) { return m_dir.allowed(v, it.key()); });
+            it = useful ? std::next(it) : m_devices.erase(it);
+        }
+        // Nos propres postes passent toujours : les membres de conversations ne leur prennent pas leur place
+        if (m_devices.size() >= MaxDevices && !m_dir.allowed(personal(), onion))
+            return false;
+    }
+    m_devices.insert(onion, {onion, pub, ts, canonical(o, Kind::Device)});
     return true;
 }
 
@@ -766,11 +794,66 @@ bool Store::acceptEnvelope(const QJsonObject &o)
         const QByteArray current = m_devices.value(to).pub;
         if (m_envelopes.value(id).pub == current || pub != current)
             return false;
-    } else if (m_envelopes.size() >= MaxEnvelopes) {
+    } else if (!makeRoomForEnvelope(vault, by, generation)) {
         return false;
     }
     m_keyInfo.insert(k, {generation, created});
-    m_envelopes.insert(id, {vault, keyId, to, by, generation, created, pub, sealed, o});
+    m_envelopes.insert(id, {vault, keyId, to, by, generation, created, pub, sealed, canonical(o, Kind::Envelope)});
+    return true;
+}
+
+bool Store::makeRoomForEnvelope(const QString &vault, const QString &by, int generation)
+{
+    // Pleine pour ce signataire dans ce coffre : sa plus ancienne génération part, si plus aucune entrée n'en dépend
+    QSet<QString> used{writingKey(vault)};
+    QStringList theirs;
+    for (auto it = m_envelopes.cbegin(); it != m_envelopes.cend(); ++it)
+        if (it->vault == vault && it->by == by)
+            theirs << it.key();
+    if (theirs.size() < MaxEnvelopesPerSigner)
+        return true;
+    for (const Record &r : m_records.value(vault))
+        if (!r.sealed.isEmpty())
+            used.insert(r.keyId);
+    QString oldest;
+    for (const QString &id : std::as_const(theirs)) {
+        const Envelope &e = m_envelopes[id];
+        if (!used.contains(e.keyId) && e.generation < generation
+            && (oldest.isEmpty() || e.generation < m_envelopes[oldest].generation))
+            oldest = id;
+    }
+    if (oldest.isEmpty())
+        return by == m_dir.ownDevice(); // les nôtres passent toujours : une clé à changer l'est
+    m_envelopes.remove(oldest);
+    return true;
+}
+
+bool Store::makeRoomForRecord(const QString &vault, const QString &id, qint64 ts, const QByteArray &sealed)
+{
+    const QMap<QString, Record> &records = m_records[vault];
+    qint64 bytes = sealed.size();
+    int live = 0;
+    QString oldest; // entrée effacée depuis le plus longtemps
+    for (auto it = records.cbegin(); it != records.cend(); ++it) {
+        if (it.key() == id)
+            continue;
+        bytes += it->sealed.size();
+        live += it->sealed.isEmpty() ? 0 : 1;
+        if (it->sealed.isEmpty() && (oldest.isEmpty() || it->ts < records[oldest].ts))
+            oldest = it.key();
+    }
+    // Effacer, ou remplacer par moins gros, passe toujours
+    const bool known = records.contains(id);
+    if (!sealed.isEmpty() && bytes > MaxVaultBytes && (!known || sealed.size() > records[id].sealed.size()))
+        return false;
+    if (known ? !sealed.isEmpty() && records[id].sealed.isEmpty() && live >= MaxEntries
+              : !sealed.isEmpty() && live >= MaxEntries)
+        return false;
+    if (known || records.size() < MaxRecords)
+        return true;
+    if (oldest.isEmpty() || (sealed.isEmpty() && records[oldest].ts >= ts))
+        return false;
+    m_records[vault].remove(oldest);
     return true;
 }
 
@@ -794,15 +877,12 @@ bool Store::acceptRecord(const QJsonObject &o)
     const QByteArray signer = author == me ? Ed25519::publicKey(m_dir.ownSigningSeed()) : m_dir.signingKey(author);
     if (!Ed25519::verify(signer, recordSigned(vault, id, ts, keyId, sealed, author), Protocol::fromB64(o.value("s"))))
         return false;
-    const QMap<QString, Record> &records = m_records[vault];
-    if (records.contains(id)) {
-        const Record &known = records.value(id);
-        if (!newer(ts, sealed, known.ts, known.sealed))
-            return false;
-    } else if (records.size() >= MaxEntries) {
+    if (const auto known = m_records[vault].constFind(id);
+        known != m_records[vault].cend() && !newer(ts, sealed, known->ts, known->sealed))
         return false;
-    }
-    m_records[vault].insert(id, {vault, id, keyId, author, ts, sealed, o});
+    if (!makeRoomForRecord(vault, id, ts, sealed))
+        return false;
+    m_records[vault].insert(id, {vault, id, keyId, author, ts, sealed, canonical(o, Kind::Entry)});
     return true;
 }
 
@@ -827,7 +907,21 @@ QList<QJsonObject> Store::inventory(const QStringList &vaults) const
     for (auto it = m_envelopes.cbegin(); it != m_envelopes.cend(); ++it)
         if (scope.contains(it.value().vault))
             kv.insert(it.key(), hash16(it.value().pub));
-    QList<QJsonObject> out{{{"dv", dv}, {"kv", kv}}};
+    // En plusieurs inventaires au besoin (une trame fait 256 Ko au plus), chacun disant de quelle enveloppe à quelle
+    // autre il va : celles-là seulement sont comparées. Les versions précédentes l'ignorent, et renvoient le reste
+    QList<QJsonObject> out;
+    const QStringList ids = kv.keys(); // triés, comme les comparera l'autre
+    for (qsizetype i = 0; i == 0 || i < ids.size(); i += InventoryEnvelopes) {
+        QJsonObject part;
+        for (const QString &id : ids.mid(i, InventoryEnvelopes))
+            part.insert(id, kv.value(id));
+        QJsonObject inventory{{"dv", dv}, {"kv", part}};
+        if (i > 0)
+            inventory.insert("kf", ids.at(i));
+        if (i + InventoryEnvelopes < ids.size())
+            inventory.insert("kt", ids.at(i + InventoryEnvelopes)); // exclue
+        out << inventory;
+    }
     for (const QString &vault : scope) {
         if (!m_dir.vaults().contains(vault))
             continue;
@@ -878,9 +972,10 @@ QList<QJsonObject> Store::answer(const QJsonObject &inventory, const QString &pe
             if (Protocol::jsonInteger(theirs.value(d.onion)) < d.ts && shareVault(d.onion, peer, {}))
                 dv.append(d.record);
         const QJsonObject theirKeys = inventory.value("kv").toObject();
+        const QString from = inventory.value("kf").toString(), to = inventory.value("kt").toString();
         for (auto it = m_envelopes.cbegin(); it != m_envelopes.cend(); ++it) {
             const Envelope &e = it.value();
-            if (!m_dir.allowed(e.vault, peer))
+            if (!m_dir.allowed(e.vault, peer) || it.key() < from || (!to.isEmpty() && it.key() >= to))
                 continue;
             const QString known = theirKeys.value(it.key()).toString();
             // Il n'en a pas, ou une autre, alors que la nôtre va avec la clé actuelle du poste
@@ -910,7 +1005,7 @@ bool Store::merge(const QJsonObject &batch, QJsonObject *fresh)
                      records = batch.value("en").toArray();
     for (int i = 0; i < devices.size() && i < MaxDevices; ++i)
         if (acceptDevice(devices.at(i).toObject()))
-            dv.append(devices.at(i));
+            dv.append(canonical(devices.at(i).toObject(), Kind::Device));
     // Dans l'ordre des générations : une génération n'est acceptée qu'après la précédente (cf. acceptEnvelope)
     QList<QJsonObject> sorted;
     for (int i = 0; i < envelopes.size() && i < MaxEnvelopes; ++i)
@@ -920,10 +1015,10 @@ bool Store::merge(const QJsonObject &batch, QJsonObject *fresh)
     });
     for (const QJsonObject &o : std::as_const(sorted))
         if (acceptEnvelope(o))
-            kv.append(o);
-    for (int i = 0; i < records.size() && i < MaxEntries; ++i)
+            kv.append(canonical(o, Kind::Envelope));
+    for (int i = 0; i < records.size() && i < MaxRecords; ++i)
         if (acceptRecord(records.at(i).toObject()))
-            en.append(records.at(i));
+            en.append(canonical(records.at(i).toObject(), Kind::Entry));
     if (fresh)
         *fresh = QJsonObject{{"dv", dv}, {"kv", kv}, {"en", en}};
     if (dv.isEmpty() && kv.isEmpty() && en.isEmpty())

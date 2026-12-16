@@ -188,6 +188,25 @@ private:
         return {};
     }
 
+    // Coffre « g » créé par le premier, dont chacun a reçu la clé
+    void sharedVault(const QList<Device *> &devices)
+    {
+        for (Device *d : devices)
+            m_world.groups["g"].insert(d->dir.onion);
+        for (Device *d : devices)
+            QVERIFY(d->store->setMasterPassword("phrase"));
+        QVERIFY(devices.first()->store->createVault("g"));
+        for (Device *d : devices.mid(1))
+            meet(*devices.first(), *d, {"g"});
+        for (Device *d : devices)
+            QVERIFY(d->store->canRead("g"));
+    }
+
+    QByteArray publicKeyOf(const Device &d) const
+    {
+        return Protocol::fromB64(fileOf(d).value("device").toObject().value("pub"));
+    }
+
 private slots:
     void init()
     {
@@ -855,6 +874,184 @@ private slots:
         m_world.personOf.remove(b.dir.onion); // délié
         a.store->maintain();
         QVERIFY(recordOf(*a.store, e.id).value("k").toString() != before);
+    }
+
+    // ---- Pentest : Mallory (m), membre de la conversation, détient la clé du coffre partagé et fabrique des lots
+
+    void hiddenKeyHolderLosesTheNextKey()
+    {
+        // Elle remet aux autres une clé de sa fabrication, sans avoir jamais annoncé de clé de poste : rien ne dit
+        // qu'elle la détient, sauf qu'elle l'a remise. Exclue, la clé change quand même
+        Device &a = device('a', "alice"), &b = device('b', "bob"), &m = device('m', "mallory");
+        m_world.groups["g"] = {m.dir.onion};
+        sharedVault({&a, &b});
+        Entry wifi = entry("Wifi", "maison");
+        QVERIFY(a.store->put("g", wifi));
+        const QByteArray key(32, 'm');
+        const QString keyId(16, 'f');
+        QJsonArray kv;
+        for (Device *to : {&a, &b})
+            kv.append(forgedEnvelope("g", keyId, 2, m_now, to->dir.onion, publicKeyOf(*to), key, m.dir.onion, m.dir.seed));
+        for (Device *to : {&a, &b})
+            QVERIFY(to->store->merge({{"kv", kv}}));
+        QCOMPARE(recordOf(*a.store, wifi.id, "g").value("k").toString(), keyId); // suivie : elle en a le droit
+        m_world.groups["g"].remove(m.dir.onion);
+        a.store->maintain();
+        QVERIFY(recordOf(*a.store, wifi.id, "g").value("k").toString() != keyId);
+        meet(a, b, {"g"});
+        QCOMPARE(titles(*b.store, "g"), QStringList{"Wifi=maison"});
+    }
+
+    void uselessEnvelopesCannotBlockKeys()
+    {
+        // Elle remplit les enveloppes : son exclusion change quand même la clé, et nos postes restent servis
+        Device &a = device('a', "alice"), &b = device('b', "bob"), &m = device('m', "mallory");
+        sharedVault({&a, &b, &m});
+        Entry wifi = entry("Wifi", "maison");
+        QVERIFY(a.store->put("g", wifi));
+        const QString before = recordOf(*a.store, wifi.id, "g").value("k").toString();
+        QJsonArray kv;
+        for (int i = 0; i < Passwords::MaxEnvelopes + 100; ++i)
+            kv.append(forgedEnvelope("g", QString::number(i, 16).rightJustified(16, '0'), 1, m_now + i, m.dir.onion,
+                                     publicKeyOf(m), QByteArray(32, 'x'), m.dir.onion, m.dir.seed));
+        for (int i = 0; i < kv.size(); i += 500) {
+            QJsonArray part;
+            for (int k = i; k < kv.size() && k < i + 500; ++k)
+                part.append(kv.at(k));
+            a.store->merge({{"kv", part}});
+        }
+        Device &phone = device('p', "alice");
+        QVERIFY(phone.store->setMasterPassword("phrase"));
+        Entry mine = entry("Banque", "à moi");
+        QVERIFY(a.store->put(Passwords::personal(), mine));
+        meet(a, phone);
+        QCOMPARE(titles(*phone.store), QStringList{"Banque=à moi"});
+        m_world.groups["g"].remove(m.dir.onion);
+        a.store->maintain();
+        QVERIFY(recordOf(*a.store, wifi.id, "g").value("k").toString() != before);
+        meet(a, b, {"g"});
+        QCOMPARE(titles(*b.store, "g"), QStringList{"Wifi=maison"});
+    }
+
+    void manyEnvelopesStillFitInFrames()
+    {
+        // Elle et ses faux membres multiplient les enveloppes : l'inventaire part toujours, et reste juste
+        Device &a = device('a', "alice"), &b = device('b', "bob");
+        m_world.groups["g"] = {};
+        sharedVault({&a, &b});
+        const QString vault(64, 'e'); // un vrai identifiant de groupe, plus long
+        m_world.groups[vault] = {a.dir.onion, b.dir.onion};
+        const QByteArray pub = X25519::publicKey(X25519::generatePrivate());
+        for (int s = 0; s < 12; ++s) {
+            const QString onion = QString(54, 'f') + QString::number(s).rightJustified(2, '0') + ".onion";
+            const QByteArray seed = Ed25519::generateSeed();
+            m_world.signingKeys.insert(onion, Ed25519::publicKey(seed));
+            m_world.groups[vault].insert(onion);
+            QJsonArray kv;
+            for (int i = 0; i < 170; ++i)
+                kv.append(forgedEnvelope(vault, QString::number(s * 1000 + i, 16).rightJustified(16, '0'), 1, m_now, onion,
+                                         pub, QByteArray(32, 'x'), onion, seed));
+            QVERIFY(a.store->merge({{"kv", kv}}));
+        }
+        for (const QJsonObject &inv : a.store->inventory())
+            QVERIFY(QJsonDocument(inv).toJson(QJsonDocument::Compact).size() < 240 * 1024);
+        meet(a, b, {vault});
+        for (const QJsonObject &inv : b.store->inventory({vault})) // tout est passé : plus rien à renvoyer
+            for (const QJsonObject &batch : a.store->answer(inv, b.dir.onion))
+                QVERIFY(a.store->visibleTo(batch, b.dir.onion, {vault}).isEmpty());
+    }
+
+    void departedDevicesLeaveRoom()
+    {
+        // Des membres inventés annoncent une clé de poste et s'en vont : un nouveau poste est servi quand même
+        Device &a = device('a', "alice"), &m = device('m', "mallory");
+        sharedVault({&a, &m});
+        const QSet<QString> real = m_world.groups["g"];
+        for (int batch = 0; batch < 10; ++batch) {
+            QJsonArray dv;
+            for (int i = 0; i < 30; ++i) {
+                const QString onion = QStringLiteral("faux%1").arg(batch * 30 + i);
+                const QByteArray seed = Ed25519::generateSeed(), pub = X25519::publicKey(X25519::generatePrivate());
+                const QByteArray ts = QByteArray::number(m_now);
+                m_world.signingKeys.insert(onion, Ed25519::publicKey(seed));
+                m_world.groups["g"].insert(onion);
+                const QByteArray sig = Ed25519::sign(seed, Crypto::pack({"p2pchat-pw-device-v1", onion.toUtf8(), pub, ts}));
+                dv.append(QJsonObject{{"d", onion}, {"k", Protocol::toB64(pub)}, {"ts", double(m_now)},
+                                      {"s", Protocol::toB64(sig)}});
+            }
+            a.store->merge({{"dv", dv}});
+            m_world.groups["g"] = real;
+        }
+        Device &phone = device('p', "alice");
+        QVERIFY(phone.store->setMasterPassword("phrase"));
+        Entry mine = entry("Banque", "à moi");
+        QVERIFY(a.store->put(Passwords::personal(), mine));
+        meet(a, phone);
+        QCOMPARE(titles(*phone.store), QStringList{"Banque=à moi"});
+    }
+
+    void unsignedFieldsAreNotKept()
+    {
+        Device &a = device('a', "alice"), &m = device('m', "mallory");
+        sharedVault({&a, &m});
+        const QString junk(50000, '!');
+        QJsonObject r = signedRecord(m.dir, QString(16, 'a'), m_now, QString(16, 'b'), QByteArray(100, 'x'), "g");
+        r.insert("x", junk);
+        r.insert("s", r.value("s").toString() + junk);
+        QJsonObject e = forgedEnvelope("g", QString(16, 'c'), 1, m_now, m.dir.onion, publicKeyOf(m), QByteArray(32, 'x'),
+                                       m.dir.onion, m.dir.seed);
+        e.insert("x", junk);
+        QJsonObject fresh;
+        QVERIFY(a.store->merge({{"en", QJsonArray{r}}, {"kv", QJsonArray{e}}}, &fresh));
+        QCOMPARE(fresh.value("en").toArray().size(), 1);
+        QCOMPARE(fresh.value("kv").toArray().size(), 1);
+        QVERIFY(QJsonDocument(fresh).toJson().size() < 10000);
+        QVERIFY(QFileInfo(pathOf(a)).size() < 50000);
+    }
+
+    void fullVaultIsBoundedAndRecovers()
+    {
+        // Elle remplit le coffre d'entrées énormes, puis les efface : il reste borné, et accepte de nouvelles entrées
+        Device &a = device('a', "alice"), &m = device('m', "mallory");
+        sharedVault({&a, &m});
+        const auto fill = [&](int count, int size) {
+            for (int i = 0; i < count; i += 100) {
+                QJsonArray en;
+                for (int k = i; k < i + 100; ++k)
+                    en.append(signedRecord(m.dir, QString::number(k, 16).rightJustified(16, '0'), ++m_now,
+                                           QString(16, 'b'), QByteArray(size, 'x'), "g"));
+                a.store->merge({{"en", en}});
+            }
+        };
+        fill(1000, 20000);
+        QVERIFY2(QFileInfo(pathOf(a)).size() < 16 * 1024 * 1024, QByteArray::number(QFileInfo(pathOf(a)).size()));
+        fill(5000, 0);
+        Entry wifi = entry("Wifi", "maison");
+        QVERIFY(a.store->put("g", wifi));
+        QCOMPARE(titles(*a.store, "g"), QStringList{"Wifi=maison"});
+        for (const QJsonObject &inv : a.store->inventory({"g"})) // tient dans une trame
+            QVERIFY(QJsonDocument(inv).toJson(QJsonDocument::Compact).size() < 240 * 1024);
+    }
+
+    void strangersCannotWriteElsewhere()
+    {
+        // Ni dans notre coffre personnel, ni au nom d'un autre, ni en rejouant une version effacée
+        Device &a = device('a', "alice"), &m = device('m', "mallory");
+        sharedVault({&a, &m});
+        Entry wifi = entry("Wifi", "maison");
+        QVERIFY(a.store->put("g", wifi));
+        const QJsonObject old = recordOf(*a.store, wifi.id, "g");
+        QVERIFY(a.store->remove("g", wifi.id));
+        const QJsonObject personal = signedRecord(m.dir, QString(16, 'a'), m_now, QString(16, 'b'), QByteArray(9, 'x'));
+        QJsonObject forged = signedRecord(m.dir, QString(16, 'a'), m_now, QString(16, 'b'), QByteArray(9, 'x'), "g");
+        forged.insert("a", a.dir.onion);
+        QJsonObject moved = old; // celle du coffre partagé, dans le personnel
+        moved.insert("v", Passwords::personal());
+        const QJsonObject envelope = forgedEnvelope(Passwords::personal(), QString(16, 'c'), 2, m_now, a.dir.onion,
+                                                    publicKeyOf(a), QByteArray(32, 'x'), m.dir.onion, m.dir.seed);
+        QVERIFY(!a.store->merge({{"en", QJsonArray{personal, forged, old, moved}}, {"kv", QJsonArray{envelope}}}));
+        QVERIFY(titles(*a.store, "g").isEmpty());
+        QVERIFY(m.store->visibleTo({{"en", QJsonArray{personal}}}, m.dir.onion, {"g"}).isEmpty());
     }
 };
 
