@@ -55,6 +55,10 @@ public:
     void setSecretGroups(const QList<QList<QByteArray>> &groups);
     int secretGroup() const { return m_group; }
     void setNickname(const QString &nick) { m_nick = nick; } // avant le hello
+    // Sortante, seulement pour vérifier qui répond à cette adresse : l'appelé se présente le premier, et nous
+    // raccrochons sans le faire (ready() : son identité est vérifiée). Jamais prête de son côté, elle ne remplace pas
+    // la connexion en service
+    void setIdentityCheck() { m_identityCheck = true; }
     static QByteArray secretTag(const QByteArray &secret, const QByteArray &ephemeralPublic);
     // Trame binaire : type (premier octet, jamais « { ») puis contenu brut. Seulement si peerVersion() >= 10.
     void sendBinary(quint8 type, const QByteArray &payload);
@@ -88,6 +92,7 @@ private:
     // (cf. fail) : nul ensuite
     QPointer<QTcpSocket> m_socket;
     bool m_outgoing;
+    bool m_identityCheck = false;
     QList<QList<QByteArray>> m_groups; // secrets par conversation, du plus récent au plus ancien
     QList<QByteArray> m_psks;          // ceux de la conversation retenue (ou de l'unique)
     int m_group = -1, m_pskIndex = -1;

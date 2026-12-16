@@ -170,7 +170,9 @@ of the Android-specific code (JNI, Java, manifest); no tests run there. The APK 
   is bound to its group in the same way and expires after a day (`Governance::createLeave`). A record's id is `~`
   followed by the SHA-256 of its content, attachments included (`Protocol::Message::assignContentId`): nobody can
   reuse it for another record, nor strip an image while relaying. Older versions see an ordinary id; their random ones
-  are still accepted. What one member can make the others keep over 30 days is bounded (`GroupNode::Limits`), and fields
+  are still accepted. What one member can make the others keep over 30 days is bounded (`GroupNode::Limits`); members whose key is
+  not confirmed, which anyone can make up, share one limit, so each member who calls us is called back once to confirm
+  it (`GroupNode::confirmByCallback`). Fields
   we do not know are dropped from received records (`Protocol::Message::knownFields`). Device certificates may carry a vouch `v`
   from another device of the same person (`Person::vouch`); once one of a person's devices is unlinked, new
   devices of that person need one (`GroupNode::vouchedHere`).

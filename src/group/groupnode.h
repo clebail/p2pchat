@@ -62,7 +62,9 @@ public:
     };
 
     // Ce qu'un autre membre peut nous faire garder, sur la fenêtre de synchronisation (30 jours). Pas par minute : le
-    // rattrapage de quelqu'un qui revient d'une longue absence arrive d'un coup. Les jeux ont les leurs (cf. Apps)
+    // rattrapage de quelqu'un qui revient d'une longue absence arrive d'un coup. Les jeux ont les leurs (cf. Apps).
+    // Par auteur, ou pour tous ceux dont la clé n'est pas confirmée (cf. GroupStore::pinKey) : un membre en invente
+    // autant qu'il veut
     struct Limits
     {
         int records = 10000;                  // messages, réactions et modifications
@@ -231,7 +233,8 @@ signals:
     // Clé annoncée par un autre membre démentie par une connexion que nous avons composée : remplacée
     void keyReplaced(const QString &onion, const QString &nick);
     void invalidMessage(const QString &author);                       // signature invalide
-    void sendingLimited(const QString &onion, const QString &nick);   // limite atteinte (cf. Limits), dit une fois
+    // Limite atteinte (cf. Limits), dit une fois ; vides : celle, commune, des membres non confirmés
+    void sendingLimited(const QString &onion, const QString &nick);
     void stateChanged();                                              // connexions, membres, erreurs
     void typingChanged();
     void fileChanged(const QString &fileId); // téléchargement commencé, progression, fin, en attente
@@ -262,6 +265,12 @@ private:
     PeerConnection *newConnection(QTcpSocket *socket, bool outgoing);
     void wire(PeerConnection *c); // signaux de la connexion vers nous
     void dial(const QString &onion);
+    // Relié par un appel de sa part : on appelle une fois son adresse, pour voir qui y répond (cf.
+    // PeerConnection::setIdentityCheck). Tor garantit l'adresse jointe, donc sa clé (cf. pinKey) ; une adresse
+    // inventée ne répondra jamais
+    void confirmByCallback(const QString &onion);
+    // Conversation pleine : un membre qui se connecte vraiment prend la place d'un autre, jamais joint ni vu ici
+    bool replaceUnseenMember(const QString &onion, const QString &nick);
     void onClosed(PeerConnection *c, const QString &reason);
     void announceDropLater(const QString &onion, const QString &reason);
     void setActive(PeerConnection *c);
@@ -292,6 +301,7 @@ private:
     void addMessage(const QJsonObject &msg, bool mine, Trust trust, bool save);
     // Enregistrements gardés d'un auteur (cf. Limits) : place pour un de plus ? puis compté une fois accepté
     bool withinLimits(const QJsonObject &record);
+    QString limitedAs(const QString &author) const; // lui-même, ou vide : non confirmé, limite commune
     void countRecord(const QJsonObject &record, bool mine, bool loaded); // loaded : relu de l'historique
     void appendToHistoryFile(const QJsonObject &record, bool mine);
     qint64 syncCutoff() const;
@@ -386,6 +396,8 @@ private:
     Limits m_limits;
     QHash<QString, Usage> m_usage, m_autoFiles; // par auteur : enregistrements, fichiers pris sans demander
     QSet<QString> m_notAutomatic;               // fichiers au-delà de Limits::autoFiles
+    QHash<QString, PeerConnection *> m_checks;  // appels de vérification (cf. confirmByCallback)
+    QSet<QString> m_seen;                       // se sont connectés depuis le démarrage (cf. replaceUnseenMember)
     QSet<QString> m_limited;                    // déjà annoncés (sendingLimited)
     QSet<QString> m_seenIds;                      // anti-doublon des messages relayés
     QSet<QString> m_identityWarned;               // avertissements d'identité déjà émis

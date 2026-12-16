@@ -54,6 +54,32 @@ class TestHostilePeer : public GroupHarness
         return QTest::qWaitFor([&] { return countId(to.added, Protocol::Message::id(last)) == 1; }, 120000);
     }
 
+    struct Fake
+    {
+        QString onion;
+        QByteArray seed;
+    };
+    // from présente à to des membres inventés, dont il a les clés
+    static QList<Fake> introduce(Peer &from, Peer &to, int first, int count)
+    {
+        QList<Fake> fakes;
+        QJsonArray list;
+        for (int i = first; i < first + count; ++i) {
+            const Fake f{fakeOnion(i), Ed25519::generateSeed()};
+            fakes << f;
+            list.append(QJsonObject{{"o", f.onion}, {"n", "faux"}, {"k", Protocol::toB64(Ed25519::publicKey(f.seed))}});
+        }
+        from.node->sendTo(to.onion, {{"t", "members"}, {"m", list}});
+        return fakes;
+    }
+    static int pinnedFakes(Peer &p, int count)
+    {
+        int pinned = 0;
+        for (int i = 0; i < count; ++i)
+            pinned += p.store->pinnedKey(fakeOnion(i)).isEmpty() ? 0 : 1;
+        return pinned;
+    }
+
     static QByteArray frame(const QByteArray &payload)
     {
         QByteArray size(4, '\0');
@@ -456,6 +482,145 @@ private slots:
         QCOMPARE(c.node->fileState(ids[3]).kind, GroupNode::FileState::NotDownloaded);
         c.node->download(ids[2]); // sur un clic : toujours possible
         QTRY_COMPARE(c.node->fileState(ids[2]).kind, GroupNode::FileState::Complete);
+    }
+
+    // ---- Faux membres : M en invente autant qu'il veut, et signe à leur place
+
+    void fakeMembersShareOneLimit()
+    {
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        GroupNode::Limits limits;
+        limits.records = 20;
+        c.node->setLimits(limits);
+        const QString group = m.node->groupId();
+        const QList<Fake> fakes = introduce(m, c, 0, 20);
+        for (const Fake &f : fakes)
+            for (int i = 0; i < limits.records; ++i) {
+                QJsonObject r = Protocol::Message::create(f.seed, f.onion, "faux", "x", nowMs());
+                Protocol::Message::bindToGroup(r, f.seed, group);
+                m.node->sendTo(c.onion, r);
+            }
+        QVERIFY(drained(m, c));
+        const auto kept = std::count_if(c.added.cbegin(), c.added.cend(),
+                                        [](const QJsonObject &r) { return r.value("n").toString() == "faux"; });
+        QVERIFY2(kept <= limits.records, qPrintable(QStringLiteral("%1 messages gardés").arg(kept)));
+        a.node->sendTo(c.onion, signedMessage(a, QString(24, 'd'), "moi, je peux", group)); // pas touché
+        QTRY_COMPARE(countId(c.added, QString(24, 'd')), 1);
+    }
+
+    void fakeMembersCannotCycle()
+    {
+        // Présentés, partis, remplacés par d'autres : chacun laisse sa clé dans le trousseau
+        mesh();
+        Peer &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        const int batches = 20, size = 20;
+        for (int b = 0; b < batches; ++b)
+            for (const Fake &f : introduce(m, c, b * size, size))
+                m.node->sendTo(c.onion, Governance::createLeave(f.seed, f.onion, m.node->groupId(), nowMs()));
+        QVERIFY(drained(m, c));
+        const int pinned = pinnedFakes(c, batches * size);
+        QVERIFY2(pinned <= 128, qPrintable(QStringLiteral("%1 clés retenues").arg(pinned)));
+        QVERIFY(linked(m, c));
+    }
+
+    void impostorsCannotFillKeyring()
+    {
+        // M se connecte sous des adresses inventées (il a le secret), sans passer par la liste des membres
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        const int count = 200;
+        for (int i = 0; i < count; ++i) {
+            auto *s = new QTcpSocket;
+            s->setProxy(QNetworkProxy::NoProxy);
+            s->connectToHost(QHostAddress::LocalHost, c.node->port());
+            PeerConnection p(s, true, m.store->secret(), "faux", fakeOnion(i), Ed25519::generateSeed());
+            QSignalSpy closed(&p, &PeerConnection::closed);
+            QSignalSpy ready(&p, &PeerConnection::ready);
+            QTRY_VERIFY(ready.count() + closed.count() > 0);
+            QTest::qWait(1);
+        }
+        QTest::qWait(200);
+        const int pinned = pinnedFakes(c, count);
+        QVERIFY2(pinned <= 128, qPrintable(QStringLiteral("%1 clés retenues").arg(pinned)));
+        QVERIFY(linked(a, c)); // les vrais membres ne sont pas touchés
+    }
+
+    void callerIsConfirmedByCallback()
+    {
+        // B a appelé A : A l'appelle une fois à son tour, et sait alors que l'adresse est bien la sienne
+        Peer &a = peer('a'), &b = peer('b');
+        a.node->createGroup();
+        a.node->setOnline(a.onion);
+        QCOMPARE(b.node->join(invitation(a)), GroupNode::JoinResult::Joined);
+        b.node->setOnline(b.onion);
+        QTRY_VERIFY(linked(a, b));
+        QSignalSpy lostA(a.node.get(), &GroupNode::peerLost), readyA(a.node.get(), &GroupNode::peerReady);
+        QStringList fromA, fromB; // écrits pendant la vérification
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < 400) {
+            fromA << Protocol::Message::id(a.node->sendMessage("de A"));
+            fromB << Protocol::Message::id(b.node->sendMessage("de B"));
+            QTest::qWait(10);
+        }
+        QTRY_VERIFY(a.store->isKeyConfirmed(b.onion));
+        QTRY_VERIFY(linked(a, b));
+        qsizetype missing = 0;
+        for (const QString &id : std::as_const(fromA))
+            missing += countId(b.added, id) != 1;
+        for (const QString &id : std::as_const(fromB))
+            missing += countId(a.added, id) != 1;
+        QCOMPARE(missing, 0);
+        QCOMPARE(lostA.count() + readyA.count(), 0); // la connexion en service n'a pas bougé
+        QVERIFY(a.system.filter("hors ligne").isEmpty() && b.system.filter("hors ligne").isEmpty());
+
+        // Un imposteur, qui a le secret mais pas l'adresse qu'il annonce, ne l'est jamais
+        auto *s = new QTcpSocket;
+        s->setProxy(QNetworkProxy::NoProxy);
+        s->connectToHost(QHostAddress::LocalHost, a.node->port());
+        PeerConnection p(s, true, b.store->secret(), "faux", fakeOnion(1), Ed25519::generateSeed());
+        QTRY_VERIFY(a.node->isConnected(fakeOnion(1)));
+        QTest::qWait(500);
+        QVERIFY(!a.store->isKeyConfirmed(fakeOnion(1)));
+    }
+
+    void impostorIsUnmaskedByCallback()
+    {
+        // M se présente à A, le premier, sous l'adresse de D, qu'il ne tient pas : en la vérifiant, A tombe sur D
+        Peer &a = peer('a'), &d = peer('d');
+        a.node->createGroup();
+        a.node->setOnline(a.onion);
+        d.store->setSecret(a.store->secret());
+        d.node->setOnline(d.onion);
+        auto *s = new QTcpSocket;
+        s->setProxy(QNetworkProxy::NoProxy);
+        s->connectToHost(QHostAddress::LocalHost, a.node->port());
+        PeerConnection p(s, true, a.store->secret(), "faux D", d.onion, Ed25519::generateSeed());
+        QSignalSpy closed(&p, &PeerConnection::closed);
+        QTRY_VERIFY(a.store->isKeyConfirmed(d.onion));
+        QCOMPARE(a.store->pinnedKey(d.onion), d.store->identityKey());
+        QTRY_COMPARE(closed.count(), 1);
+        QVERIFY(!a.system.filter("clé remplacée").isEmpty());
+    }
+
+    void newcomerEntersDespiteFakeMembers()
+    {
+        // La conversation est pleine de faux membres : un vrai invité entre quand même
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        introduce(m, c, 0, GroupStore::MaxMembers);
+        introduce(m, a, 0, GroupStore::MaxMembers);
+        QVERIFY(drained(m, c) && drained(m, a));
+        QCOMPARE(c.store->members().size(), GroupStore::MaxMembers);
+        Peer &d = peer('d');
+        QCOMPARE(d.node->join(invitation(c)), GroupNode::JoinResult::Joined);
+        d.node->setOnline(d.onion);
+        QTRY_VERIFY(linked(c, d));
+        QTRY_VERIFY(c.store->isMember(d.onion));
     }
 
     // ---- Un inconnu : il n'a que l'adresse, pas le secret

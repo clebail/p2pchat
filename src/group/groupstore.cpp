@@ -535,6 +535,48 @@ bool GroupStore::isKeyConfirmed(const QString &onion) const
     return readObject(m_settings, "keyringConfirmed").contains(onion);
 }
 
+bool GroupStore::makeRoomForProposedKey(const QSet<QString> &keep)
+{
+    QJsonObject seen = readObject(m_settings, key("firstSeen"));
+    const QJsonObject confirmed = readObject(m_settings, "keyringConfirmed");
+    int proposed = 0;
+    QString latest;
+    qint64 latestAt = -1;
+    for (auto it = seen.constBegin(); it != seen.constEnd(); ++it) {
+        if (confirmed.contains(it.key()))
+            continue;
+        ++proposed;
+        const qint64 at = Protocol::jsonInteger(it.value());
+        if (at >= latestAt && !keep.contains(it.key()) && !isVerified(it.key()) && !isMyDevice(it.key())) {
+            latest = it.key();
+            latestAt = at;
+        }
+    }
+    if (proposed < MaxProposedKeys)
+        return true;
+    if (latest.isEmpty())
+        return false;
+    seen.remove(latest);
+    writeObject(m_settings, key("firstSeen"), seen);
+    // Le trousseau est commun : la clé n'est oubliée que si aucune autre conversation ne connaît ce membre
+    QStringList others{QString()};
+    for (const QString &id : m_settings.value("conversations/order").toStringList())
+        others << "conversations/" + id + '/';
+    for (const QString &prefix : std::as_const(others))
+        if (prefix != m_prefix && readObject(m_settings, prefix + "firstSeen").contains(latest))
+            return true;
+    for (const char *section : {"keyring", "boundSince", "leaveBound"}) {
+        QJsonObject o = readObject(m_settings, QLatin1String(section));
+        if (o.contains(latest)) {
+            o.remove(latest);
+            writeObject(m_settings, QLatin1String(section), o);
+        }
+    }
+    m_settings.remove(onionKey("devices", latest));
+    m_settings.remove(onionKey("avatars", latest));
+    return true;
+}
+
 GroupStore::Pin GroupStore::pinKey(const QString &onion, const QByteArray &pub, qint64 nowMs, bool confirmed)
 {
     if (pub.size() != 32 || !isValidOnion(onion))

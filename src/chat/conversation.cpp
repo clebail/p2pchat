@@ -158,7 +158,10 @@ void Conversation::connectNode()
         appendSystem(tr("⚠ Message attribué à « %1 » rejeté : signature invalide.").arg(author));
     });
     connect(n, &GroupNode::sendingLimited, this, [this](const QString &, const QString &nick) {
-        appendSystem(tr("⚠ %1 a atteint la limite d'envoi sur 30 jours : ses nouveaux messages sont refusés.").arg(nick));
+        appendSystem(nick.isEmpty()
+                         ? tr("⚠ Les membres que ce poste n'a jamais pu joindre ont atteint leur limite d'envoi commune "
+                              "sur 30 jours : leurs nouveaux messages sont refusés.")
+                         : tr("⚠ %1 a atteint la limite d'envoi sur 30 jours : ses nouveaux messages sont refusés.").arg(nick));
     });
     connect(n, &GroupNode::memberExcluded, this, [this](const QString &, const QString &nick, const QString &by) {
         appendSystem(tr("%1 ne fait plus partie du groupe (exclusion par %2).").arg(nick, by));

@@ -123,7 +123,8 @@ void PeerConnection::onConnected()
 void PeerConnection::sendKeyFrame()
 {
     QByteArray frame = Magic + m_kx.publicKey();
-    if (m_psks.size() > 1) // sinon : trame des versions précédentes
+    // Un seul secret : trame des versions précédentes, sauf si notre hello, qui le désignerait, ne doit pas suivre
+    if (m_psks.size() > 1 || m_identityCheck)
         for (const QByteArray &psk : std::as_const(m_psks))
             frame += secretTag(psk, m_kx.publicKey());
     sendFrame(frame);
@@ -251,6 +252,10 @@ void PeerConnection::handleFrame(const QByteArray &frame)
             sendKeyFrame(); // la nôtre, avec les étiquettes de la conversation retenue
         if (!m_channel.init(m_dh, m_psks.at(m_pskIndex), ourPub, peerPub)) {
             fail(tr("échange de clés impossible"));
+            return;
+        }
+        if (m_identityCheck) {
+            qInfo().noquote() << "[peer] clé reçue, attente de son hello pour vérifier qui répond";
             return;
         }
         qInfo().noquote() << "[peer] clé reçue, envoi du hello";

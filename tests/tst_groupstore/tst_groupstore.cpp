@@ -527,6 +527,42 @@ private slots:
         QCOMPARE(GroupStore(*m_settings, id).secret(), QByteArray("ancien secret"));
         QCOMPARE(GroupStore(*m_settings, id).members().size(), 1);
     }
+
+    void proposedKeysAreBounded()
+    {
+        const auto onionOf = [](int i) {
+            QString o(56, 'z');
+            o[0] = QChar('a' + i / 26);
+            o[1] = QChar('a' + i % 26);
+            return o + ".onion";
+        };
+        const QByteArray key(32, 'k');
+        GroupStore x(*m_settings, "x"), y(*m_settings, "y");
+        m_settings->setValue("conversations/order", QStringList{"x", "y"});
+        for (int i = 0; i < GroupStore::MaxProposedKeys; ++i) {
+            QVERIFY(x.makeRoomForProposedKey({}));
+            QCOMPARE(x.pinKey(onionOf(i), key, 1000 + i), GroupStore::Pin::Pinned);
+        }
+        // Pleine : le dernier venu cède sa place, pas les anciens
+        const int last = GroupStore::MaxProposedKeys - 1;
+        QVERIFY(x.makeRoomForProposedKey({}));
+        QVERIFY(x.pinnedKey(onionOf(last)).isEmpty());
+        QCOMPARE(x.pinnedKey(onionOf(0)), key);
+        QCOMPARE(x.pinKey(onionOf(200), key, 5000), GroupStore::Pin::Pinned);
+        // Gardé (membre), ou confirmé (il ne compte plus) : c'est le précédent qui part
+        QVERIFY(x.makeRoomForProposedKey({onionOf(200)}));
+        QCOMPARE(x.pinnedKey(onionOf(200)), key);
+        QVERIFY(x.pinnedKey(onionOf(last - 1)).isEmpty());
+        // Connu d'une autre conversation : sa clé reste
+        QCOMPARE(y.pinKey(onionOf(201), key, 6000), GroupStore::Pin::Pinned);
+        QCOMPARE(x.pinKey(onionOf(201), key, 6000), GroupStore::Pin::Pinned);
+        QVERIFY(x.makeRoomForProposedKey({}));
+        QCOMPARE(x.firstSeen(onionOf(201)), qint64(0));
+        QCOMPARE(y.pinnedKey(onionOf(201)), key);
+        // Une conversation a sa propre borne
+        QVERIFY(y.makeRoomForProposedKey({}));
+        QCOMPARE(y.pinnedKey(onionOf(201)), key);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestGroupStore)

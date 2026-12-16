@@ -78,7 +78,7 @@ GroupNode::GroupNode(GroupStore &group, const QString &historyPath, const Timing
 GroupNode::~GroupNode()
 {
     // Les connexions sont nos enfants : pas de signal closed vers un objet à moitié détruit
-    const QList<PeerConnection *> all = m_active.values() + m_attempts.values() + m_pending;
+    const QList<PeerConnection *> all = m_active.values() + m_attempts.values() + m_pending + m_checks.values();
     for (PeerConnection *c : all)
         c->disconnect(this);
 }
@@ -142,6 +142,15 @@ bool GroupNode::mergeMember(const QString &onion, const QString &nick)
 
 bool GroupNode::pinKey(const QString &onion, const QByteArray &key, bool confirmed)
 {
+    if (!confirmed && key.size() == 32 && isValidOnion(onion) && m_group.pinnedKey(onion).isEmpty()) {
+        QSet<QString> keep{onion};
+        for (const Member &m : m_group.members())
+            keep.insert(m.onion);
+        for (const Governance::Record &r : std::as_const(m_chain))
+            keep.insert(r.author);
+        if (!m_group.makeRoomForProposedKey(keep))
+            return false;
+    }
     const GroupStore::Pin pin = m_group.pinKey(onion, key, now(), confirmed);
     if (pin == GroupStore::Pin::Replaced) {
         qWarning().noquote() << "[identité] clé annoncée fausse, remplacée pour" << onion.left(8);
@@ -403,11 +412,16 @@ static qint64 recordSize(const QJsonObject &record)
     return QJsonDocument(record).toJson(QJsonDocument::Compact).size();
 }
 
+QString GroupNode::limitedAs(const QString &author) const
+{
+    return m_group.isKeyConfirmed(author) || m_group.isVerified(author) ? author : QString();
+}
+
 bool GroupNode::withinLimits(const QJsonObject &record)
 {
-    const QString author = record.value("a").toString();
-    if (m_group.isMyDevice(author))
+    if (m_group.isMyDevice(record.value("a").toString()))
         return true;
+    const QString author = limitedAs(record.value("a").toString());
     Usage &usage = m_usage[author];
     const auto room = [&] {
         return usage.items.size() < m_limits.records && usage.bytes + recordSize(record) <= m_limits.bytes;
@@ -432,7 +446,7 @@ void GroupNode::countRecord(const QJsonObject &record, bool mine, bool loaded)
         return;
     // Reçu à l'instant avec une date plus vieille que la fenêtre (c'est l'auteur qui la déclare) : compté aujourd'hui,
     // sinon il échapperait à la limite
-    m_usage[record.value("a").toString()].add(old ? now() : ts, recordSize(record));
+    m_usage[limitedAs(record.value("a").toString())].add(old ? now() : ts, recordSize(record));
 }
 
 void GroupNode::addMessage(const QJsonObject &msg, bool mine, Trust trust, bool save)
@@ -607,6 +621,55 @@ void GroupNode::dial(const QString &onion)
     m_attempts.insert(onion, newConnection(s, true));
 }
 
+void GroupNode::confirmByCallback(const QString &onion)
+{
+    if (m_group.isKeyConfirmed(onion))
+        return;
+    QTimer::singleShot(m_timing.redialDelayMs, this, [this, onion] {
+        // Toujours là : sinon, le rappel habituel s'en charge
+        if (!m_dialer || !m_active.contains(onion) || m_checks.contains(onion) || m_group.isKeyConfirmed(onion))
+            return;
+        QTcpSocket *socket = m_dialer(onion);
+        if (!socket)
+            return;
+        auto *c = new PeerConnection(socket, true, m_group.secret(), m_group.nickname(), m_ownOnion,
+                                     m_group.identitySeed(), this);
+        c->setSecrets(m_group.acceptedSecrets(now()));
+        c->setIdentityCheck();
+        m_checks.insert(onion, c);
+        connect(c, &PeerConnection::closed, this, [this, c, onion] {
+            m_checks.remove(onion);
+            c->deleteLater();
+        });
+        connect(c, &PeerConnection::ready, this, [this, c, onion] {
+            const QByteArray key = c->peerIdentityKey();
+            const bool genuine = c->peerOnion() == onion;
+            c->close();
+            if (!genuine || !pinKey(onion, key, true))
+                return;
+            // Celui qui s'est connecté sous cette adresse n'avait pas la bonne clé : un imposteur
+            if (PeerConnection *active = m_active.value(onion); active && active->peerIdentityKey() != key)
+                active->close();
+        });
+    });
+}
+
+bool GroupNode::replaceUnseenMember(const QString &onion, const QString &nick)
+{
+    QList<Member> members = m_group.members();
+    if (members.size() < GroupStore::MaxMembers || m_group.isMember(onion))
+        return false;
+    for (qsizetype i = members.size() - 1; i >= 0; --i) { // les derniers présentés d'abord
+        const QString other = members[i].onion;
+        if (m_group.isKeyConfirmed(other) || m_seen.contains(other) || m_group.isMyDevice(other) || isAdmin(other))
+            continue;
+        members.removeAt(i);
+        m_group.setMembers(members);
+        return mergeMember(onion, nick);
+    }
+    return false;
+}
+
 void GroupNode::onClosed(PeerConnection *c, const QString &reason)
 {
     c->deleteLater();
@@ -727,7 +790,10 @@ void GroupNode::setActive(PeerConnection *c)
     m_lastError.remove(onion);
     m_backoff.remove(onion);
 
-    const bool isNew = mergeMember(onion, c->peerNickname());
+    const bool isNew = mergeMember(onion, c->peerNickname()) || replaceUnseenMember(onion, c->peerNickname());
+    m_seen.insert(onion);
+    if (dialed.isEmpty())
+        confirmByCallback(onion);
     if (isNew)
         emit memberAdded(onion, c->peerNickname(), true);
     else if (!wasOnline)
@@ -784,10 +850,11 @@ void GroupNode::broadcast(const QJsonObject &obj, PeerConnection *except, int mi
 
 void GroupNode::closeAll()
 {
-    const QList<PeerConnection *> all = m_active.values() + m_attempts.values() + m_pending;
+    const QList<PeerConnection *> all = m_active.values() + m_attempts.values() + m_pending + m_checks.values();
     m_active.clear();
     m_attempts.clear();
     m_pending.clear();
+    m_checks.clear();
     m_dropped.clear();
     m_backoff.clear();
     m_peerPresence.clear();
@@ -1236,7 +1303,7 @@ bool GroupNode::acceptGameRecord(const QJsonObject &r, bool mine, bool save)
     // Pas plus de Apps::MaxRecentPerAuthor par auteur et par jeu sur la fenêtre de synchronisation, ni de
     // Apps::MaxRecentAllGames tous jeux confondus (les nôtres : sans borne). Les dates sorties de la fenêtre ne sont
     // retirées qu'à la borne atteinte
-    const QString author = r.value("a").toString();
+    const QString author = limitedAs(r.value("a").toString());
     const QString perGame = Apps::game(r) + QLatin1Char('\n') + author;
     const qint64 ts = Protocol::Message::timestamp(r);
     const auto full = [this, ts](QList<qint64> &recent, int max) {

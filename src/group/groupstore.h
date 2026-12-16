@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -29,6 +30,8 @@ class GroupStore
 {
 public:
     static constexpr int MaxMembers = 32; // maillage complet : au-delà, ce n'est plus raisonnable
+    // Clés seulement proposées (cf. pinKey) retenues dans une conversation : un membre en invente autant qu'il veut
+    static constexpr int MaxProposedKeys = 128;
 
     // Clé de la configuration à chiffrer ; sealPrivate chiffre celles qui sont encore en clair (coffre ouvert :
     // nouvelle installation, migration)
@@ -132,6 +135,9 @@ public:
     QByteArray pinnedKey(const QString &onion) const;
     bool isKeyConfirmed(const QString &onion) const;
     Pin pinKey(const QString &onion, const QByteArray &pub, qint64 nowMs, bool confirmed = false);
+    // Place pour une clé proposée de plus ? À la borne, oublie la dernière venue, hors de keep (membres, auteurs de la
+    // gouvernance) : un flot de faux membres se chasse lui-même, sans toucher aux anciens. false : aucune à oublier
+    bool makeRoomForProposedKey(const QSet<QString> &keep);
     // Vu pour la première fois dans une version qui lie ses enregistrements à leur conversation (cf.
     // Protocol::Message::bindToGroup) : ses enregistrements plus récents sans ce lien sont refusés. 0 : jamais vu
     qint64 boundSince(const QString &onion) const;

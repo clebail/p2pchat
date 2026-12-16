@@ -95,7 +95,7 @@ void GroupNode::noteFileAnnounce(const QJsonObject &msg, bool mine)
     bool automatic = ts >= cutoff && info->size <= Files::AutoDownloadBytes;
     const QString author = msg.value("a").toString();
     if (automatic && !known && !m_group.isMyDevice(author)) {
-        Usage &usage = m_autoFiles[author];
+        Usage &usage = m_autoFiles[limitedAs(author)];
         if (usage.bytes + info->size > m_limits.autoFiles)
             usage.dropBefore(cutoff);
         automatic = usage.bytes + info->size <= m_limits.autoFiles;
