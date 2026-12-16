@@ -3,6 +3,7 @@
 #include "edits.h"
 #include "gamerecord.h"
 #include "governance.h"
+#include "history.h"
 #include "protocol.h"
 #include "reactions.h"
 
@@ -303,6 +304,144 @@ private slots:
         QVERIFY(drained(m, c));
         QCOMPARE(countId(c.added, Protocol::Message::id(real)), 1);
         QCOMPARE(int(c.system.count("message falsifié " + a.nick)), 1);
+    }
+
+    void floodIsBounded_data()
+    {
+        QTest::addColumn<int>("records");
+        QTest::addColumn<qint64>("bytes");
+        QTest::addColumn<qint64>("age"); // date déclarée : récente, ou hors de la fenêtre de synchronisation
+        QTest::newRow("nombre") << 20 << qint64(1 << 30) << qint64(0);
+        QTest::newRow("nombre, vieille date") << 20 << qint64(1 << 30) << 2 * History::SyncWindowMs;
+        QTest::newRow("volume") << 1000 << qint64(20 * 1024) << qint64(0);
+    }
+
+    void floodIsBounded()
+    {
+        QFETCH(int, records);
+        QFETCH(qint64, bytes);
+        QFETCH(qint64, age);
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        GroupNode::Limits limits;
+        limits.records = records;
+        limits.bytes = bytes;
+        c.node->setLimits(limits);
+        const QByteArray seed = m.store->identitySeed();
+        const QString group = m.node->groupId();
+        const auto send = [&](QJsonObject r, bool bySync) {
+            Protocol::Message::bindToGroup(r, seed, group);
+            if (bySync)
+                sync(m, c, r);
+            else
+                m.node->sendTo(c.onion, r);
+        };
+        for (int i = 0; i < 60; ++i) {
+            const qint64 ts = nowMs() - age;
+            send(Protocol::Message::create(seed, m.onion, m.nick, QString(1000, 'x'), ts), i % 2);
+            send(Reactions::create(seed, m.onion, QString::number(i), Reactions::Allowed.first(), true, ts), i % 2);
+            send(Edits::create(seed, m.onion, QString::number(i), QString(1000, 'y'), false, ts), i % 2);
+        }
+        QTRY_VERIFY(c.system.contains("limite " + m.nick));
+        // Les autres ne sont pas touchés
+        a.node->sendTo(c.onion, signedMessage(a, QString(24, 'd'), "moi, je peux", group));
+        QTRY_COMPARE(countId(c.added, QString(24, 'd')), 1);
+        QTest::qWait(500);
+        QCOMPARE(int(c.system.count("limite " + m.nick)), 1); // dit une fois
+        QFile history(m_dir->filePath("c.jsonl"));
+        QVERIFY(history.open(QIODevice::ReadOnly));
+        const QByteArray kept = history.readAll();
+        QVERIFY2(kept.count('\n') <= records + 1, qPrintable(QString::number(kept.count('\n'))));
+        QVERIFY2(kept.size() < 2 * bytes + 4096, qPrintable(QString::number(kept.size()))); // chiffré : un tiers de plus
+    }
+
+    void limitsSurviveRestart()
+    {
+        // L'historique relu redonne le compte, sans y mettre les messages sortis de la fenêtre
+        mesh();
+        Peer &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        const QString group = m.node->groupId();
+        const auto send = [&](const QString &id, qint64 ts) {
+            QJsonObject r = signedMessage(m, id, "x", group);
+            r.insert("ts", double(ts));
+            r.insert("s", Protocol::toB64(Ed25519::sign(m.store->identitySeed(), Protocol::Message::signingBytes(r))));
+            m.node->sendTo(c.onion, r);
+        };
+        for (int i = 0; i < 5; ++i) {
+            send(QStringLiteral("vieux%1").arg(i), nowMs() - 2 * History::SyncWindowMs);
+            send(QStringLiteral("recent%1").arg(i), nowMs());
+        }
+        QTRY_COMPARE(c.added.size(), 10);
+        c.node->closeAll();
+        start(c, 'c');
+        GroupNode::Limits limits;
+        limits.records = 7; // 5 récents, donc encore 2
+        c.node->setLimits(limits);
+        c.node->loadHistory();
+        c.node->setOnline(c.onion);
+        QTRY_VERIFY(linked(m, c));
+        for (int i = 0; i < 3; ++i)
+            send(QStringLiteral("apres%1").arg(i), nowMs());
+        QTRY_VERIFY(c.system.contains("limite " + m.nick));
+        QCOMPARE(countId(c.added, "apres0"), 1);
+        QCOMPARE(countId(c.added, "apres1"), 1);
+        QCOMPARE(countId(c.added, "apres2"), 0);
+    }
+
+    void oversizedTextAndUnknownFieldsAreDropped()
+    {
+        mesh();
+        Peer &a = peer('a'), &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), a.node->groupId());
+        const QString group = a.node->groupId(), tooLong(24, 'a'), longest(24, 'b');
+        m.node->sendTo(c.onion, signedMessage(m, tooLong, QString(Protocol::MaxTextLength + 1, 'x'), group));
+        sync(m, c, signedMessage(m, tooLong, QString(Protocol::MaxTextLength + 1, 'x'), group));
+        m.node->sendTo(c.onion, signedMessage(m, longest, QString(Protocol::MaxTextLength, 'x'), group));
+        // M gonfle le message de A en le relayant
+        QJsonObject real = Protocol::Message::create(a.store->identitySeed(), a.onion, a.nick, "court", nowMs());
+        Protocol::Message::bindToGroup(real, a.store->identitySeed(), group);
+        QJsonObject padded = real;
+        padded.insert("zz", QString(200 * 1024, 'z'));
+        m.node->sendTo(c.onion, padded);
+        QVERIFY(drained(m, c));
+        QCOMPARE(countId(c.added, tooLong), 0);
+        QCOMPARE(countId(c.added, longest), 1);
+        const QString id = Protocol::Message::id(real);
+        QCOMPARE(countId(c.added, id), 1);
+        for (const QJsonObject &r : c.added)
+            QVERIFY(!r.contains("zz"));
+        QVERIFY(m.node->sendMessage(QString(Protocol::MaxTextLength + 1, 'x')).isEmpty()); // ni envoyé
+    }
+
+    void automaticDownloadsAreBounded()
+    {
+        mesh();
+        Peer &m = peer('b'), &c = peer('c');
+        QTRY_COMPARE(c.node->groupId(), m.node->groupId());
+        GroupNode::Limits limits;
+        limits.autoFiles = 25000;
+        c.node->setLimits(limits);
+        QStringList ids;
+        for (int i = 0; i < 4; ++i) {
+            const QString path = m_dir->filePath(QStringLiteral("f%1.bin").arg(i));
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(10000, char('a' + i)));
+            f.close();
+            const QJsonObject sent = m.node->sendFile(path, {}, {});
+            QVERIFY(!sent.isEmpty());
+            ids << m.node->verifiedFile(sent, true)->id();
+            QTRY_COMPARE(countId(c.added, Protocol::Message::id(sent)), 1);
+        }
+        QTRY_COMPARE(c.node->fileState(ids[1]).kind, GroupNode::FileState::Complete);
+        QTRY_COMPARE(c.node->fileState(ids[0]).kind, GroupNode::FileState::Complete);
+        QTest::qWait(300);
+        QCOMPARE(c.node->fileState(ids[2]).kind, GroupNode::FileState::NotDownloaded);
+        QCOMPARE(c.node->fileState(ids[3]).kind, GroupNode::FileState::NotDownloaded);
+        c.node->download(ids[2]); // sur un clic : toujours possible
+        QTRY_COMPARE(c.node->fileState(ids[2]).kind, GroupNode::FileState::Complete);
     }
 
     void gameLimitHoldsAcrossNames()

@@ -85,13 +85,29 @@ void GroupNode::noteFileAnnounce(const QJsonObject &msg, bool mine)
     if (!info)
         return;
     const QString id = info->id();
+    const bool known = m_fileInfos.contains(id);
     m_fileInfos.insert(id, *info);
-    if (mine || m_files->has(id) || m_downloads.contains(id))
+    if (mine)
         return;
-    // Petit fichier récent, ou téléchargement interrompu : on le (re)prend sans attendre de clic
-    const bool recent = Protocol::Message::timestamp(msg) >= now() - Files::RetentionMs;
+    // Petit fichier récent, ou téléchargement interrompu : on le (re)prend sans attendre de clic. Compté à son auteur
+    // même déjà là : au démarrage, l'historique relu redonne le compte
+    const qint64 ts = Protocol::Message::timestamp(msg), cutoff = now() - Files::RetentionMs;
+    bool automatic = ts >= cutoff && info->size <= Files::AutoDownloadBytes;
+    const QString author = msg.value("a").toString();
+    if (automatic && !known && !m_group.isMyDevice(author)) {
+        Usage &usage = m_autoFiles[author];
+        if (usage.bytes + info->size > m_limits.autoFiles)
+            usage.dropBefore(cutoff);
+        automatic = usage.bytes + info->size <= m_limits.autoFiles;
+        if (automatic)
+            usage.add(ts, info->size);
+        else
+            m_notAutomatic.insert(id); // annoncé de nouveau : toujours sur un clic
+    }
+    if (m_files->has(id) || m_downloads.contains(id))
+        return;
     const bool interrupted = m_files->received(id).count(true) > 0;
-    if (interrupted || (recent && info->size <= Files::AutoDownloadBytes))
+    if (interrupted || (automatic && !m_notAutomatic.contains(id)))
         download(id);
 }
 

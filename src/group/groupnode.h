@@ -61,6 +61,15 @@ public:
         qint64 fileBacklogBytes = 64 * 1024;   // morceau envoyé seulement si la connexion a écoulé son retard
     };
 
+    // Ce qu'un autre membre peut nous faire garder, sur la fenêtre de synchronisation (30 jours). Pas par minute : le
+    // rattrapage de quelqu'un qui revient d'une longue absence arrive d'un coup. Les jeux ont les leurs (cf. Apps)
+    struct Limits
+    {
+        int records = 10000;                  // messages, réactions et modifications
+        qint64 bytes = 200LL * 1024 * 1024;     // leur taille, images comprises
+        qint64 autoFiles = 200LL * 1024 * 1024; // petits fichiers pris sans demander ; au-delà, sur un clic
+    };
+
     GroupNode(GroupStore &group, const QString &historyPath, const Timing &timing, QObject *parent = nullptr);
     GroupNode(GroupStore &group, const QString &historyPath, QObject *parent = nullptr)
         : GroupNode(group, historyPath, Timing{}, parent)
@@ -205,6 +214,7 @@ public:
     QStringList typingMembers() const;             // onions des membres en train d'écrire
     int binaryChunksReceived() const { return m_binaryChunks; } // morceaux reçus en trame binaire (tests)
     void setAdvertisedVersion(int version) { m_advertisedVersion = version; } // tests : version précédente
+    void setLimits(const Limits &limits) { m_limits = limits; }              // tests
 
 signals:
     // À afficher : message chargé, reçu (direct ou synchronisation) ou envoyé
@@ -221,6 +231,7 @@ signals:
     // Clé annoncée par un autre membre démentie par une connexion que nous avons composée : remplacée
     void keyReplaced(const QString &onion, const QString &nick);
     void invalidMessage(const QString &author);                       // signature invalide
+    void sendingLimited(const QString &onion, const QString &nick);   // limite atteinte (cf. Limits), dit une fois
     void stateChanged();                                              // connexions, membres, erreurs
     void typingChanged();
     void fileChanged(const QString &fileId); // téléchargement commencé, progression, fin, en attente
@@ -279,6 +290,9 @@ private:
 
     // Historique et synchronisation (cf. history.h)
     void addMessage(const QJsonObject &msg, bool mine, Trust trust, bool save);
+    // Enregistrements gardés d'un auteur (cf. Limits) : place pour un de plus ? puis compté une fois accepté
+    bool withinLimits(const QJsonObject &record);
+    void countRecord(const QJsonObject &record, bool mine, bool loaded); // loaded : relu de l'historique
     void appendToHistoryFile(const QJsonObject &record, bool mine);
     qint64 syncCutoff() const;
     void sendInventories(const QList<PeerConnection *> &peers) const; // cf. History::SplitVersion
@@ -362,6 +376,17 @@ private:
     QHash<QString, QSet<QString>> m_peerPresence; // membre connecté -> membres qu'il voit en ligne
     QHash<QString, QString> m_quietDrops;         // coupure directe non annoncée (joignable via un autre)
     QList<Governance::Record> m_chain;            // gouvernance vérifiée
+    struct Usage
+    {
+        QList<QPair<qint64, qint64>> items; // date, taille
+        qint64 bytes = 0;
+        void add(qint64 ts, qint64 size);
+        void dropBefore(qint64 cutoff);
+    };
+    Limits m_limits;
+    QHash<QString, Usage> m_usage, m_autoFiles; // par auteur : enregistrements, fichiers pris sans demander
+    QSet<QString> m_notAutomatic;               // fichiers au-delà de Limits::autoFiles
+    QSet<QString> m_limited;                    // déjà annoncés (sendingLimited)
     QSet<QString> m_seenIds;                      // anti-doublon des messages relayés
     QSet<QString> m_identityWarned;               // avertissements d'identité déjà émis
     History::Store m_store;                       // historique signé : id -> message ou réaction

@@ -170,6 +170,8 @@ protected:
                 [pp](const QString &name, const QString &by) { pp->system << "nom " + name + " par " + by; });
         connect(p.node.get(), &GroupNode::memberLeft, this,
                 [pp](const QString &, const QString &nick) { pp->system << "parti " + nick; });
+        connect(p.node.get(), &GroupNode::sendingLimited, this,
+                [pp](const QString &, const QString &nick) { pp->system << "limite " + nick; });
     }
 
     static Invitation invitation(Peer &p)

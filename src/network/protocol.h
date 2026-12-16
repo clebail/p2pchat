@@ -98,6 +98,9 @@ bool hasContentId(const QJsonObject &record);
 // Identifiant conforme au contenu, et chaque pièce jointe présente bien signée. Toujours vrai pour un ancien
 // identifiant : rien ne permet d'en juger
 bool isIntact(const QJsonObject &record, const QByteArray &authorKey);
+// Sans les champs que nous ne connaissons pas : rien ne les signe, et un relais en ajouterait au message d'un autre
+// (des centaines de Ko, gardés, relayés, et comptés à son auteur)
+QJsonObject knownFields(const QJsonObject &record);
 // Lien à la conversation (version 18) : "sg", signature par l'auteur de (identifiant, identifiant du groupe), à
 // côté de "s" (que les versions précédentes vérifient sans la connaître). Sans lui, un membre de deux
 // conversations pourrait recopier dans l'une un message, une réaction ou une modification signés pour l'autre.

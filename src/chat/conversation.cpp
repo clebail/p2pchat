@@ -157,6 +157,9 @@ void Conversation::connectNode()
     connect(n, &GroupNode::invalidMessage, this, [this](const QString &author) {
         appendSystem(tr("⚠ Message attribué à « %1 » rejeté : signature invalide.").arg(author));
     });
+    connect(n, &GroupNode::sendingLimited, this, [this](const QString &, const QString &nick) {
+        appendSystem(tr("⚠ %1 a atteint la limite d'envoi sur 30 jours : ses nouveaux messages sont refusés.").arg(nick));
+    });
     connect(n, &GroupNode::memberExcluded, this, [this](const QString &, const QString &nick, const QString &by) {
         appendSystem(tr("%1 ne fait plus partie du groupe (exclusion par %2).").arg(nick, by));
     });

@@ -313,6 +313,10 @@
         <translation>New group secret (renewed by %1): previous invitation codes no longer work.</translation>
     </message>
     <message>
+        <source>⚠ %1 a atteint la limite d&apos;envoi sur 30 jours : ses nouveaux messages sont refusés.</source>
+        <translation>⚠ %1 has reached the 30-day sending limit: their new messages are refused.</translation>
+    </message>
+    <message>
         <source>%1 a quitté le groupe.</source>
         <translation>%1 left the group.</translation>
     </message>

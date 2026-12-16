@@ -3,6 +3,7 @@
 #include "crypto.h"
 #include "filestore.h"
 
+#include <QSet>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QJsonArray>
@@ -196,6 +197,22 @@ QString contentId(const QJsonObject &o)
 }
 
 } // namespace
+
+QJsonObject Protocol::Message::knownFields(const QJsonObject &record)
+{
+    static const QSet<QString> known{"t",  "id", "nc", "a",  "n",  "x",  "ts", "s",   "r",  "sr", "img", "si", "f",
+                                     "sf", "sg", "m",  "re", "on", "ed", "del", "gm", "rd", "k",  "d"};
+    static const QSet<QString> knownFile{"n", "z", "m", "h", "c"};
+    const auto keep = [](QJsonObject o, const QSet<QString> &names) {
+        for (auto it = o.begin(); it != o.end();)
+            it = names.contains(it.key()) ? std::next(it) : o.erase(it);
+        return o;
+    };
+    QJsonObject out = keep(record, known);
+    if (out.contains("f"))
+        out.insert("f", keep(out.value("f").toObject(), knownFile));
+    return out;
+}
 
 void Protocol::Message::assignContentId(QJsonObject &record)
 {

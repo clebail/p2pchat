@@ -10,6 +10,7 @@
 
 #include <QDebug>
 #include <QFile>
+#include <QJsonDocument>
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QTcpSocket>
@@ -335,6 +336,7 @@ void GroupNode::loadHistory()
         } else if (trust == Trust::Verified && !Protocol::Message::id(row.msg).isEmpty()) {
             // Les plus anciens (non affichés) restent disponibles pour la synchronisation
             m_store.insert(Protocol::Message::id(row.msg), History::stored(row.msg, row.mine));
+            countRecord(row.msg, row.mine, true);
             noteFileAnnounce(row.msg, row.mine);
         }
     }
@@ -354,6 +356,10 @@ void GroupNode::clearHistory()
     m_gamesClearedAt = ++m_gamesRevision;
     m_files->clear(); // fichiers reçus et envoyés : effacés avec la conversation
     m_fileInfos.clear();
+    m_usage.clear();
+    m_autoFiles.clear();
+    m_notAutomatic.clear();
+    m_limited.clear();
     m_downloads.clear();
     m_group.setClearedBefore(now());
     emit historyCleared();
@@ -375,12 +381,67 @@ QList<Reactions::Summary> GroupNode::reactionSummary(const QString &id) const
     return id.isEmpty() ? QList<Reactions::Summary>() : m_reactions.summary(id);
 }
 
+void GroupNode::Usage::add(qint64 ts, qint64 size)
+{
+    items.append({ts, size});
+    bytes += size;
+}
+
+void GroupNode::Usage::dropBefore(qint64 cutoff)
+{
+    const auto old = std::remove_if(items.begin(), items.end(), [&](const QPair<qint64, qint64> &i) {
+        if (i.first >= cutoff)
+            return false;
+        bytes -= i.second;
+        return true;
+    });
+    items.erase(old, items.end());
+}
+
+static qint64 recordSize(const QJsonObject &record)
+{
+    return QJsonDocument(record).toJson(QJsonDocument::Compact).size();
+}
+
+bool GroupNode::withinLimits(const QJsonObject &record)
+{
+    const QString author = record.value("a").toString();
+    if (m_group.isMyDevice(author))
+        return true;
+    Usage &usage = m_usage[author];
+    const auto room = [&] {
+        return usage.items.size() < m_limits.records && usage.bytes + recordSize(record) <= m_limits.bytes;
+    };
+    if (room())
+        return true;
+    usage.dropBefore(syncCutoff()); // seulement à la limite atteinte
+    if (room())
+        return true;
+    if (!m_limited.contains(author)) {
+        m_limited.insert(author);
+        emit sendingLimited(author, m_group.nickOf(author));
+    }
+    return false;
+}
+
+void GroupNode::countRecord(const QJsonObject &record, bool mine, bool loaded)
+{
+    const qint64 ts = Protocol::Message::timestamp(record);
+    const bool old = ts < syncCutoff();
+    if (mine || (loaded && old))
+        return;
+    // Reçu à l'instant avec une date plus vieille que la fenêtre (c'est l'auteur qui la déclare) : compté aujourd'hui,
+    // sinon il échapperait à la limite
+    m_usage[record.value("a").toString()].add(old ? now() : ts, recordSize(record));
+}
+
 void GroupNode::addMessage(const QJsonObject &msg, bool mine, Trust trust, bool save)
 {
     const QString id = Protocol::Message::id(msg);
     if (!id.isEmpty() && trust == Trust::Verified) { // seuls les messages authentiques sont resynchronisés
         m_store.insert(id, History::stored(msg, mine));
         m_seenIds.insert(id);
+        countRecord(msg, mine, !save);
         noteFileAnnounce(msg, mine);
     }
     emit messageAdded(msg, mine, trust);
@@ -404,7 +465,8 @@ void GroupNode::appendToHistoryFile(const QJsonObject &record, bool mine)
 
 QJsonObject GroupNode::sendMessage(const QString &text, const Protocol::Message::Extras &extras)
 {
-    if ((text.isEmpty() && extras.image.isEmpty() && extras.file.isEmpty()) || !canSend())
+    if ((text.isEmpty() && extras.image.isEmpty() && extras.file.isEmpty()) || !canSend()
+        || text.size() > Protocol::MaxTextLength)
         return {};
     QJsonObject msg = Protocol::Message::create(m_group.identitySeed(), m_ownOnion, m_group.nickname(), text, now(),
                                                 extras);
@@ -857,7 +919,7 @@ void GroupNode::receiveSync(PeerConnection *from, const QJsonArray &messages)
     QList<QJsonObject> accepted, received;
     const qint64 cutoff = syncCutoff();
     for (const QJsonValue &v : messages) {
-        const QJsonObject m = v.toObject();
+        const QJsonObject m = Protocol::Message::knownFields(v.toObject());
         const QString id = Protocol::Message::id(m);
         if (!Protocol::Message::wellFormed(m, now()) || m_store.contains(id) || Protocol::Message::timestamp(m) < cutoff)
             continue;
@@ -884,6 +946,8 @@ void GroupNode::receiveSync(PeerConnection *from, const QJsonArray &messages)
             qWarning().noquote() << "[synchro] message rejeté, signature invalide :" << id;
             continue;
         }
+        if (!mine && (m.value("x").toString().size() > Protocol::MaxTextLength || !withinLimits(m)))
+            continue;
         addMessage(m, mine, Trust::Verified, true);
         accepted.append(m);
         if (!mine)
@@ -900,9 +964,11 @@ void GroupNode::receiveSync(PeerConnection *from, const QJsonArray &messages)
 
 // ---------------------------------------------------------------- Messages reçus
 
-void GroupNode::onReceived(PeerConnection *c, const QJsonObject &o)
+void GroupNode::onReceived(PeerConnection *c, const QJsonObject &received)
 {
-    const QString type = o.value("t").toString();
+    const QString type = received.value("t").toString();
+    static const QSet<QString> records{"msg", "react", "edit", "game"}; // gardés et relayés
+    const QJsonObject o = records.contains(type) ? Protocol::Message::knownFields(received) : received;
     if (type.startsWith(QLatin1String("term-"))) {
         emit terminalMessage(c->peerOnion(), o);
     } else if (type.startsWith(QLatin1String("pw-"))) {
@@ -928,15 +994,15 @@ void GroupNode::onReceived(PeerConnection *c, const QJsonObject &o)
         if (!Protocol::Message::wellFormed(o, now()) || m_store.contains(id) || !verifyReaction(o, false)
             || !boundHere(o))
             return;
-        acceptReaction(o, false, true);
-        broadcast(o, c, Reactions::Version); // relais, comme les messages
+        if (acceptReaction(o, false, true))
+            broadcast(o, c, Reactions::Version); // relais, comme les messages
     } else if (type == "edit") {
         const QString id = Protocol::Message::id(o);
         if (!Protocol::Message::wellFormed(o, now()) || m_store.contains(id) || !Edits::verify(o, authorKey(o, false))
             || !boundHere(o))
             return;
-        acceptEdit(o, false, true);
-        broadcast(o, c, Edits::Version); // relais, comme les messages
+        if (acceptEdit(o, false, true))
+            broadcast(o, c, Edits::Version); // relais, comme les messages
     } else if (type == "game") {
         const QString id = Protocol::Message::id(o);
         // Pas plus vieux que ce qu'on synchronise (30 jours, historique vidé) : comme par « sync »
@@ -1046,6 +1112,8 @@ void GroupNode::onChatMessage(PeerConnection *c, const QJsonObject &o)
         emit invalidMessage(Protocol::cleanNick(o.value("n").toString()));
         return;
     }
+    if (o.value("x").toString().size() > Protocol::MaxTextLength || !withinLimits(o))
+        return; // aucune version ne laisse écrire plus long
     // Retenu seulement une fois vérifié : sinon un faux ferait ignorer le vrai, qui porte le même identifiant
     if (m_seenIds.size() > MaxSeenIds)
         m_seenIds.clear();
@@ -1097,10 +1165,11 @@ bool GroupNode::verifyReaction(const QJsonObject &r, bool mine) const
 bool GroupNode::acceptReaction(const QJsonObject &r, bool mine, bool save)
 {
     const QString id = Protocol::Message::id(r);
-    if (id.isEmpty() || m_store.contains(id))
+    if (id.isEmpty() || m_store.contains(id) || (save && !mine && !withinLimits(r)))
         return false;
     m_store.insert(id, History::stored(r, mine)); // synchronisée comme les messages
     m_seenIds.insert(id);
+    countRecord(r, mine, !save);
     if (m_reactions.apply(r, mine))
         emit reactionsChanged(Reactions::target(r));
     if (save)
@@ -1264,10 +1333,11 @@ QStringList GroupNode::editors(const QJsonObject &msg) const
 bool GroupNode::acceptEdit(const QJsonObject &r, bool mine, bool save)
 {
     const QString id = Protocol::Message::id(r);
-    if (id.isEmpty() || m_store.contains(id))
+    if (id.isEmpty() || m_store.contains(id) || (save && !mine && !withinLimits(r)))
         return false;
     m_store.insert(id, History::stored(r, mine)); // synchronisée comme les messages
     m_seenIds.insert(id);
+    countRecord(r, mine, !save);
     if (m_edits.apply(r))
         emit messageEdited(Edits::target(r));
     if (save)
