@@ -8,6 +8,8 @@
 #include <QTcpSocket>
 #include <QtEndian>
 
+#include <algorithm>
+
 #ifdef Q_OS_WIN
 #  include <winsock2.h>
 #else
@@ -22,6 +24,7 @@ static const QByteArray TagContext("p2pchat-secret-tag-v1");
 static constexpr int TagBytes = 8;
 static constexpr int MaxSecrets = 4; // le secret actuel et quelques précédents
 static constexpr int LingerMs = 10000; // fermeture : temps laissé au socket pour envoyer ce qui reste
+static constexpr int MaxStrangerLinger = 16; // sockets dans ce cas dont le correspondant ne s'est pas authentifié
 
 namespace {
 
@@ -36,6 +39,22 @@ void shutdownWrite(QTcpSocket *socket)
 #else
     ::shutdown(int(fd), SHUT_WR);
 #endif
+}
+
+// Socket fermé avant l'authentification : le correspondant est peut-être un inconnu, qui ne raccrochera pas. Au-delà de
+// MaxStrangerLinger, le plus ancien est coupé, sinon quelques centaines de connexions épuiseraient nos descripteurs
+void lingerForStranger(QTcpSocket *socket)
+{
+    static QList<QPointer<QTcpSocket>> lingering; // de la plus ancienne à la plus récente
+    lingering.erase(std::remove_if(lingering.begin(), lingering.end(), [](const auto &s) { return s.isNull(); }),
+                    lingering.end());
+    while (lingering.size() >= MaxStrangerLinger) {
+        const QPointer<QTcpSocket> oldest = lingering.takeFirst();
+        oldest->abort();
+        if (oldest)
+            oldest->deleteLater();
+    }
+    lingering << socket;
 }
 
 } // namespace
@@ -361,6 +380,7 @@ void PeerConnection::fail(const QString &reason)
     if (m_state == Closed)
         return;
     qInfo().noquote() << "[peer] fermeture :" << reason << "(état" << m_state << ")";
+    const State before = m_state;
     m_state = Closed;
     m_handshakeTimer.stop();
     m_pingTimer.stop();
@@ -378,10 +398,12 @@ void PeerConnection::fail(const QString &reason)
     connect(socket, &QAbstractSocket::disconnected, socket, &QObject::deleteLater);
     connect(socket, &QAbstractSocket::errorOccurred, socket, &QObject::deleteLater);
     QTimer::singleShot(LingerMs, socket, &QObject::deleteLater); // correspondant muet : on n'attend pas plus
-    if (socket->state() != QAbstractSocket::ConnectedState) {
+    if (socket->state() != QAbstractSocket::ConnectedState || before == Connecting || before == WaitPeerKey) {
         socket->abort();
-        socket->deleteLater(); // pas (ou plus) connecté : rien à envoyer ni à attendre
+        socket->deleteLater(); // pas (ou plus) connecté, ou clés pas échangées : rien à envoyer ni à attendre
     } else {
+        if (before == WaitHello)
+            lingerForStranger(socket);
         connect(socket, &QIODevice::readyRead, socket, [socket] { socket->readAll(); });
         connect(socket, &QIODevice::bytesWritten, socket, [socket] {
             if (socket->bytesToWrite() == 0)

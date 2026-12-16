@@ -10,6 +10,12 @@
 #include <QBuffer>
 #include <QImage>
 #include <QJsonArray>
+#include <QTcpServer>
+#include <QtEndian>
+
+#include <atomic>
+#include <thread>
+#include <vector>
 
 // Pentest : un membre authentique mais hostile (M) envoie des trames fabriquées à de vrais nœuds, en local et sans
 // Tor. Chaque test énonce la propriété qui doit tenir malgré l'attaque.
@@ -47,6 +53,14 @@ class TestHostilePeer : public GroupHarness
         from.node->sendTo(to.onion, last);
         return QTest::qWaitFor([&] { return countId(to.added, Protocol::Message::id(last)) == 1; }, 120000);
     }
+
+    static QByteArray frame(const QByteArray &payload)
+    {
+        QByteArray size(4, '\0');
+        qToBigEndian<quint32>(quint32(payload.size()), size.data());
+        return size + payload;
+    }
+    static QByteArray keyFrame(const QByteArray &key) { return frame("P2PCHAT1" + key); } // cf. PeerConnection
 
     static void sync(Peer &from, Peer &to, const QJsonObject &record)
     {
@@ -442,6 +456,121 @@ private slots:
         QCOMPARE(c.node->fileState(ids[3]).kind, GroupNode::FileState::NotDownloaded);
         c.node->download(ids[2]); // sur un clic : toujours possible
         QTRY_COMPARE(c.node->fileState(ids[2]).kind, GroupNode::FileState::Complete);
+    }
+
+    // ---- Un inconnu : il n'a que l'adresse, pas le secret
+
+    void strangerCannotHoldSockets_data()
+    {
+        QTest::addColumn<QByteArray>("sent");
+        QTest::newRow("muet") << QByteArray();
+        QTest::newRow("n'importe quoi") << frame("GET / HTTP/1.1");
+        QTest::newRow("trame trop grande") << QByteArray(64, char(0xff));
+        QTest::newRow("clé, sans suite") << keyFrame(KeyExchange().publicKey());
+        QTest::newRow("clé, faux hello") << keyFrame(KeyExchange().publicKey()) + frame(QByteArray(200, 'x'));
+    }
+
+    void strangerCannotHoldSockets()
+    {
+        // Il ouvre des connexions et n'en ferme aucune : leur nombre, donc celui de nos descripteurs, reste borné (16
+        // dont la conversation n'est pas connue, 16 chez elle, 16 en cours de fermeture)
+        QFETCH(QByteArray, sent);
+        Peer &a = peer('a');
+        a.node->createGroup();
+        a.node->setOnline(a.onion);
+        // Dans un fil sans boucle d'événements : il ne voit pas que nous raccrochons, et ne raccroche donc jamais
+        const quint16 port = a.node->port();
+        std::atomic<int> connected{0};
+        std::atomic<bool> stop{false};
+        std::thread stranger([&] {
+            std::vector<std::unique_ptr<QTcpSocket>> clients;
+            for (int i = 0; i < 200; ++i) {
+                clients.push_back(std::make_unique<QTcpSocket>());
+                clients.back()->setProxy(QNetworkProxy::NoProxy);
+                clients.back()->connectToHost(QHostAddress::LocalHost, port);
+                if (!clients.back()->waitForConnected(5000))
+                    continue;
+                clients.back()->write(sent);
+                clients.back()->flush();
+                ++connected;
+            }
+            while (!stop)
+                QThread::msleep(10);
+        });
+        const bool all = QTest::qWaitFor([&] { return connected == 200; }, 20000);
+        QTest::qWait(500);
+        const auto held = a.node->findChildren<QTcpSocket *>().size();
+        stop = true;
+        stranger.join();
+        QVERIFY(all);
+        QVERIFY2(held <= 48, qPrintable(QStringLiteral("%1 sockets tenus ouverts").arg(held)));
+        // Et un membre entre toujours
+        Peer &b = peer('b');
+        QCOMPARE(b.node->join(invitation(a)), GroupNode::JoinResult::Joined);
+        b.node->setOnline(b.onion);
+        QTRY_VERIFY(linked(a, b));
+    }
+
+    void strangerIsNeverAdmitted()
+    {
+        Peer &a = peer('a');
+        a.node->createGroup();
+        a.node->setOnline(a.onion);
+        QSignalSpy ready(a.node.get(), &GroupNode::peerReady);
+        // Clés faibles : le secret partagé ne dépendrait plus de la nôtre
+        QByteArray one(32, '\0'), minusOne(32, char(0xff));
+        one[0] = 1;
+        minusOne[0] = char(0xec);
+        minusOne[31] = 0x7f;
+        QList<QByteArray> openings{keyFrame(QByteArray(32, '\0')), keyFrame(one), keyFrame(minusOne),
+                                   keyFrame(KeyExchange().publicKey() + QByteArray(8, 'e')),   // étiquette inventée
+                                   keyFrame(KeyExchange().publicKey() + QByteArray(800, 'e')), // trop d'étiquettes
+                                   keyFrame(KeyExchange().publicKey() + "abc"), frame({}), frame("P2PCHAT1")};
+        for (const QByteArray &opening : std::as_const(openings)) {
+            QTcpSocket s;
+            s.setProxy(QNetworkProxy::NoProxy);
+            s.connectToHost(QHostAddress::LocalHost, a.node->port());
+            QVERIFY(s.waitForConnected(5000));
+            s.write(opening);
+            // Tout ce qu'il répond lui est renvoyé, clé et hello chiffré compris
+            connect(&s, &QTcpSocket::readyRead, &s, [&s] { s.write(s.readAll()); });
+            QTest::qWait(50);
+            s.write(frame(QByteArray(64, 'h')));
+            QTRY_COMPARE(s.state(), QAbstractSocket::UnconnectedState);
+        }
+        QCOMPARE(ready.count(), 0);
+        QVERIFY(a.store->members().isEmpty());
+    }
+
+    void echoIsNotAPeer()
+    {
+        // C appelle A, mais tombe sur un miroir : sa propre clé et son propre hello, bien signé, lui reviennent
+        QTcpServer mirror;
+        mirror.setProxy(QNetworkProxy::NoProxy);
+        QVERIFY(mirror.listen(QHostAddress::LocalHost));
+        int echoed = 0;
+        connect(&mirror, &QTcpServer::newConnection, &mirror, [&] {
+            while (QTcpSocket *s = mirror.nextPendingConnection())
+                connect(s, &QTcpSocket::readyRead, s, [s, &echoed] {
+                    ++echoed;
+                    s->write(s->readAll());
+                });
+        });
+        Peer &a = peer('a'), &c = peer('c');
+        a.node->createGroup();
+        c.node->setDialer([&](const QString &) {
+            auto *s = new QTcpSocket;
+            s->setProxy(QNetworkProxy::NoProxy);
+            s->connectToHost(QHostAddress::LocalHost, mirror.serverPort());
+            return s;
+        });
+        QSignalSpy ready(c.node.get(), &GroupNode::peerReady);
+        QCOMPARE(c.node->join(invitation(a)), GroupNode::JoinResult::Joined);
+        c.node->setOnline(c.onion);
+        QTRY_VERIFY(echoed >= 1);
+        QTest::qWait(300);
+        QCOMPARE(ready.count(), 0);
+        QVERIFY(!c.node->isConnected(a.onion));
     }
 
     void gameLimitHoldsAcrossNames()
