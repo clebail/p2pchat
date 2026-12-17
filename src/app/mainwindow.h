@@ -8,6 +8,7 @@
 #include "groupnode.h"
 #include "groupstore.h"
 #include "invitation.h"
+#include "nodetransport.h"
 #include "browserbridge.h"
 #include "browserhost.h"
 #include "passwordsync.h"
@@ -28,6 +29,9 @@ class Library;
 }
 namespace Passwords {
 class PasswordDialog;
+}
+namespace FolderSync {
+class FolderDialog;
 }
 
 #include <functional>
@@ -192,6 +196,10 @@ private:
     void setupPasswordSync(Conversation *c); // son coffre partagé, entre ses membres
     void setupBrowserBridge();               // l'extension de navigateur (cf. browserbridge.h)
     void setupBrowserExtension();            // déclarée au navigateur, déposée dans un dossier, expliquée
+    // Dossiers synchronisés entre nos postes (⋮ → Mes postes → Dossiers synchronisés…, cf. syncengine.h) : le moteur,
+    // dès que l'adresse de ce poste est connue (l'index d'un dossier y est lié)
+    void setupFolderSync();
+    void showFolders();
     QString deviceOnion() const; // notre adresse : celle de Tor, ou la dernière connue (avant qu'il soit prêt)
     bool hasOtherDevices() const;
     // Groupe d'une conversation : celui de sa gouvernance, ou, pas encore arrivée, celui du code d'invitation
@@ -278,6 +286,10 @@ private:
     QPointer<Passwords::PasswordDialog> m_pwDialog;
     Passwords::BrowserBridge *m_browserBridge = nullptr;
     QTimer *m_pwLock = nullptr; // le coffre se verrouille un peu après la fermeture de sa fenêtre
+    std::unique_ptr<FolderSync::Engine> m_folderSync;
+    std::unique_ptr<FolderSync::NodeTransport> m_folderTransport; // détruit avant le moteur
+    QPointer<FolderSync::FolderDialog> m_folderDialog;
+    QSet<QString> m_folderOffersShown; // offres déjà signalées (poste + dossier)
     QTimer *m_syncCheck = nullptr; // conversations rejointes ici : nos postes prévenus (regroupé)
     QTimer *m_draftSave = nullptr;   // brouillon enregistré un peu après la dernière frappe
     QTimer *m_syncPublish = nullptr; // lus ici, mode de notification changé : nos postes prévenus (regroupé)

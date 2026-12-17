@@ -361,6 +361,9 @@ const char Prelude[] = R"JS(
         }
     });
 
+)JS"
+// MSVC : au plus 16 Ko par chaîne littérale (C2026) ; les morceaux sont recollés par le compilateur
+R"JS(
     // Récursions natives : le moteur ne surveille sa pile (C++) qu'à l'entrée d'une fonction JavaScript. Une chaîne
     // d'appels natifs (un Proxy dans un Proxy, un accesseur natif qui se relit, join qui rappelle toString…) déborde
     // sans qu'il le voie, et toute l'application plante. Ce qui suit les borne ; ce qui reste, le disjoncteur le
@@ -482,6 +485,77 @@ const char Prelude[] = R"JS(
         defineProperty(w[0], w[1], { writable: true, configurable: true, value: shim });
     });
     defineProperty(Function.prototype, "bind", { writable: true, configurable: true, value: wrappers.bind });
+
+    // JSON.stringify : sa récursion native ne s'interrompt pas (ni budget, ni arrêt) et coûte le carré de la
+    // profondeur (Qt 5, Qt 6 sous macOS : des secondes pour 40 000 niveaux, l'application figée). La valeur est
+    // d'abord recopiée ici, en JavaScript, donc sous la garde : toJSON puis le remplaçant appelés une fois chacun,
+    // comme le ferait le natif, et au plus maxJsonDepth niveaux. Le natif n'écrit plus qu'une copie simple, sans
+    // prototype (rien d'hérité, toJSON compris, n'y est relu)
+    var nativeStringify = JSON.stringify, maxJsonDepth = 256, booleanValue = Boolean.prototype.valueOf;
+    var BoxedNumber = Number, BoxedString = String, BoxedBoolean = Boolean;
+    function own(target, key, value) {
+        var d = constant(value);
+        d.writable = true;
+        d.configurable = true;
+        defineProperty(target, key, d);
+    }
+    function jsonCopy(holder, key, value, replacer, names, depth) {
+        if (value !== null && (typeof value === "object" || typeof value === "function")) {
+            var toJSON = value.toJSON;
+            if (typeof toJSON === "function")
+                value = callOf(toJSON, value, key);
+        }
+        if (replacer)
+            value = callOf(replacer, holder, key, value);
+        if (value === null || typeof value !== "object")
+            return typeof value === "function" || typeof value === "symbol" ? undefined : value;
+        if (value instanceof BoxedNumber)
+            return +value;
+        if (value instanceof BoxedString)
+            return toText(value);
+        if (value instanceof BoxedBoolean)
+            return callOf(booleanValue, value);
+        if (depth >= maxJsonDepth)
+            throw new RangeError("JSON : valeur trop imbriquée (plus de " + maxJsonDepth + " niveaux)");
+        var out, i;
+        if (isArray(value)) {
+            out = [];
+            setPrototypeOf(out, null);
+            for (i = 0; i < value.length; ++i)
+                own(out, i, jsonCopy(value, toText(i), value[i], replacer, names, depth + 1));
+        } else {
+            out = create(null);
+            var k = names || keys(value);
+            for (i = 0; i < k.length; ++i) {
+                var v = jsonCopy(value, k[i], value[k[i]], replacer, names, depth + 1);
+                if (v !== undefined)
+                    own(out, k[i], v);
+            }
+        }
+        return out;
+    }
+    var safeStringify = function stringify(value, replacer, space) {
+        var f = typeof replacer === "function" ? replacer : undefined, names;
+        if (!f && isArray(replacer)) { // liste de noms : seulement ceux-là, dans son ordre, sans doublon
+            names = [];
+            var seenName = create(null);
+            for (var i = 0; i < replacer.length; ++i) {
+                var n = replacer[i], name = undefined;
+                if (typeof n === "string" || typeof n === "number" || n instanceof BoxedString || n instanceof BoxedNumber)
+                    name = toText(n);
+                if (name !== undefined && !seenName[name]) {
+                    seenName[name] = true;
+                    own(names, names.length, name);
+                }
+            }
+        }
+        var holder = create(null);
+        own(holder, "", value);
+        return applyOf(nativeStringify, null, [jsonCopy(holder, "", value, f, names, 0), undefined, space]);
+    };
+    defineProperty(JSON, "stringify", { writable: true, configurable: true, value: safeStringify });
+    if (JSON.stringify !== safeStringify)
+        throw new Error("JSON.stringify ne peut pas être remplacé");
     delete g.eval;
     if (typeof g.eval !== "undefined")
         throw new Error("eval ne peut pas être retiré");

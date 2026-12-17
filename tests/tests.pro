@@ -29,6 +29,10 @@ TESTS = \
     tst_torservice \
     tst_spellchecker \
     tst_filestore \
+    tst_folderindex \
+    tst_folderscanner \
+    tst_foldersync \
+    tst_folderdialog \
     tst_governance \
     tst_script \
     tst_groupnode \

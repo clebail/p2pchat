@@ -33,12 +33,16 @@ QString cleanNick(const QString &nick);
 // 19 : jeux (enregistrements « game », cf. gamerecord.h)
 // 20 : deux inventaires de synchronisation, messages et enregistrements des apps (cf. History::SplitVersion)
 // 21 : annonce de départ liée à sa conversation (cf. Governance::createLeave)
-constexpr int Version = 21;
+// 22 : synchronisation de dossiers entre nos postes (« self-fs-… », trames FolderHashesFrame et FolderBlockFrame ;
+//      cf. syncengine.h)
+constexpr int Version = 22;
 constexpr int GroupBindingVersion = 18;
 constexpr int FilesVersion = 9;
 constexpr int BinaryVersion = 10;
 // Types de trames binaires (cf. PeerConnection::sendBinary)
 constexpr quint8 FileChunkFrame = 0x01; // empreinte du fichier (32 octets), rang (4 octets), données
+constexpr quint8 FolderHashesFrame = 0x02; // dossier synchronisé : liste d'empreintes demandée (cf. syncengine.h)
+constexpr quint8 FolderBlockFrame = 0x03;  // dossier synchronisé : morceau demandé (cf. syncengine.h)
 constexpr int MinVersion = 4;
 
 // Ce qu'un pair de cette version ne voit pas (pour l'avertir dans l'état des membres) ; vide s'il est à jour

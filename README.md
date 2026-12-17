@@ -11,7 +11,8 @@ A small group messenger written in Qt 6 / C++ for Linux, macOS and Windows, with
 - **shared console**: open your console to another member so they can watch, or even type,
   commands that run on your computer;
 - **password manager**: your logins synchronized between your devices, vaults shared with a conversation, and a
-  Chrome extension to fill them in.
+  Chrome extension to fill them in;
+- **synchronized folders**: folders kept the same on your devices, in the manner of Syncthing.
 
 Building from source, running the tests and finding your way around the code: see
 [DEVELOPMENT.md](DEVELOPMENT.md).
@@ -356,6 +357,33 @@ with no server; and, if you wish, a vault shared with a conversation.
   or changed afterwards no longer reaches them. What they had already received, they keep (change those passwords
   if needed).
 
+### 📁 Synchronized folders
+
+Folders kept the same on your linked devices (⋮ → *My devices* → *Synchronized folders…*), in the manner of
+Syncthing: what changes on one reaches the others, over Tor, device to device, with no server. Meant for documents
+(a few GB): Tor is slower than a local network. Not yet on Android.
+
+- **Sharing**: *Add a folder…*, choose it and the devices to share it with; each of them is told and accepts it
+  (*Accept…*), choosing where to keep it. Files already in the accepting folder are added to the others'.
+- **Types**: *send and receive*; *send only* (changes from the other devices are not applied here); *receive only*
+  (changes made here are not sent, and give way to the next version).
+- **Nothing is lost**: a file deleted or replaced by another device is kept for 30 days in `.p2pchat-versions/`, at
+  the folder's root. A file changed on two devices at once (a conflict): the most recent wins, and the other is
+  kept beside it as `name.sync-conflict-<date>-<device>.ext`, which reaches the other devices like any new file. A
+  change beats a deletion.
+- **Not synchronized**: links (never followed), empty folders, names that would not be valid on every system
+  (forbidden by Windows, two names differing only by case…), and files listed in `.p2pchat-ignore` at the folder's
+  root (one rule per line, like `.gitignore`: `*.log`, `/drafts`, `cache/`, `!keep.log`; this device only), plus
+  system and office lock files. The window lists what was left aside and why.
+- **Safety**: a folder whose root has lost its `.p2pchat-folder` marker (an unmounted disk) is left alone, so it does
+  not look emptied; a file changed here is never replaced before being seen; a received file is written aside and
+  put in place only once complete and checked.
+- **State**: the window shows each folder's state (scanning, up to date, files to fetch, failures, paused, conflict
+  copies) and what could not be applied (retried later). Changes made here are seen within seconds: the folders
+  are watched (on Windows, and beyond 2000 subfolders, they are scanned every minute instead), and scanned again
+  every 10 minutes anyway; *Scan* looks at once. Reading large changed files happens in the background. *Stop
+  synchronizing…* keeps the files.
+
 ### Everything else
 
 - **Spell checking** (⋮ → *Spell checking*): unknown words are underlined in red in the input field, once the
@@ -557,4 +585,5 @@ or `%APPDATA%\p2pchat\` (Windows); on Android, everything is in the application'
 the key of your onion service, so your onion address: Tor receives it at startup and never writes it to disk.
 Conversations are in the application's data folder (`~/.local/share/p2pchat/p2pchat/`, `~/Library/Application Support/p2pchat/p2pchat/`…): one
 `conversations/<id>/` subfolder per conversation, with its history and files; `tor/` only holds Tor's cache;
-`passwords.json` is the password vault (entries encrypted, this device's key sealed by its master password). `chrome-extension/` is the browser extension put there by ⋯ → *Chrome extension…*.
+`passwords.json` is the password vault (entries encrypted, this device's key sealed by its master password);
+`folders/` holds the list of synchronized folders and their indexes (encrypted with the at-rest key). `chrome-extension/` is the browser extension put there by ⋯ → *Chrome extension…*.

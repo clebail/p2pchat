@@ -204,6 +204,8 @@ MainWindow::~MainWindow()
         c->node().disconnect(this);
     }
     m_sync.reset();
+    m_folderTransport.reset(); // avant le moteur, et avant le groupe de nos postes
+    m_folderSync.reset();
     delete m_browserBridge; // avant le coffre
     m_browserBridge = nullptr;
     qDeleteAll(m_pwSyncs); // avant le coffre et les groupes qu'elles utilisent
@@ -758,6 +760,7 @@ void MainWindow::startTor()
             c->node().setOnline(onion);
         if (m_selfNode)
             m_selfNode->setOnline(onion);
+        setupFolderSync(); // premier lancement : l'adresse de ce poste est maintenant connue
         if (Conversation *c = conversationById(m_inviteFor)) {
             m_inviteFor.clear();
             showConversation(c);

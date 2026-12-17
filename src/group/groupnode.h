@@ -146,6 +146,7 @@ public:
     int playerCount() const; // personnes de la conversation, nous compris
     void typing();                                       // au plus toutes les Timing::typingSendMs
     void sendTo(const QString &onion, const QJsonObject &obj); // console partagée
+    void sendBinaryTo(const QString &onion, quint8 type, const QByteArray &payload); // dossiers synchronisés
 
     // ---- Gouvernance (cf. governance.h) : administrateurs, exclusions, renouvellement du secret
     QString groupId() const;                     // vide : pas encore de gouvernance
@@ -260,6 +261,8 @@ signals:
     void passwordMessage(const QString &onion, const QJsonObject &obj); // « pw- » : coffre partagé (passwordsync.h)
     // Synchronisation entre nos postes (type « self-… », cf. devicesync.h) : seulement d'un de nos postes
     void selfMessage(const QString &onion, const QJsonObject &obj);
+    // Trames binaires des dossiers synchronisés (FolderHashesFrame, FolderBlockFrame) : seulement d'un de nos postes
+    void selfBinary(const QString &onion, quint8 type, const QByteArray &payload);
 
 private:
     PeerConnection *newConnection(QTcpSocket *socket, bool outgoing);

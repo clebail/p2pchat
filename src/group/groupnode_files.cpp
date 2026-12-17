@@ -358,6 +358,11 @@ void GroupNode::onFileChunk(PeerConnection *c, const QJsonObject &o)
 
 void GroupNode::onBinary(PeerConnection *c, quint8 type, const QByteArray &payload)
 {
+    if (type == Protocol::FolderHashesFrame || type == Protocol::FolderBlockFrame) {
+        if (m_group.isMyDevice(c->peerOnion())) // dossiers synchronisés entre nos postes (cf. syncengine.h)
+            emit selfBinary(c->peerOnion(), type, payload);
+        return;
+    }
     if (type != Protocol::FileChunkFrame || payload.size() < 36)
         return; // type inconnu (version plus récente) : ignoré
     ++m_binaryChunks;

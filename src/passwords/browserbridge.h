@@ -67,6 +67,7 @@ private:
     Hooks m_hooks;
     QLocalServer *m_server;
     QHash<QLocalSocket *, QString> m_origins; // annoncées par l'intermédiaire
+    QHash<QLocalSocket *, qint64> m_unsent;   // réponses écrites, pas encore parties (cf. MaxUnread)
     bool m_asking = false;                     // une demande d'association attend sa réponse
 };
 

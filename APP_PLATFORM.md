@@ -124,8 +124,12 @@ A package is third-party code, inside an app that holds identity keys and can sh
   the constructors of generators and async functions: code made at run time would escape the source check) are
   removed; `join`, the `toString` of arrays and objects, and `bind` go through a JavaScript function, hence through
   the check; a line of the source, and a regular expression made from a text, have at most 500 opening parentheses
-  (`Script::MaxGroups`); the thread of the daily games has an 8 MB stack everywhere (512 KB by default on macOS, 1 MB
-  on Windows), and the garbage collector of Qt 6.4 a 32 MB mark stack (it stopped the application on a long chain of
+  (`Script::MaxGroups`); `JSON.stringify` (the game's own, and the one that turns a call's result into JSON) first
+  copies the value in JavaScript, under the watchdog, at most 256 levels deep (`toJSON` and the replacer called once
+  each, as the native one does): the native one, quadratic in the depth and never interrupted, only writes that
+  plain copy; the thread of the daily games has an 8 MB stack everywhere (512 KB by default on macOS, 1 MB on
+  Windows), the main thread too (linked with an 8 MB stack on Windows: Qt 5 bounds JavaScript calls by their
+  number, not by the room left on the stack), and the garbage collector of Qt 6.4 a 32 MB mark stack (it stopped the application on a long chain of
   closures). Wrapping every native function would close the rest, but costs too much (four times slower calls, and
   Qt 6.11 allocates `arguments` at each one).
 - **Breaker** (`Apps::Breaker`), for what remains (`o.toString = String.prototype.charCodeAt; String(o)`, a `length`
@@ -201,9 +205,7 @@ A package is third-party code, inside an app that holds identity keys and can sh
 - **Rerolls**: a `free` game only exists once it is published, so a player can drop a game that starts badly and
   draw another. Accepted, like the declared chrono.
 - **One crash per hostile package**: some native recursions are only caught by the breaker, after the crash (see
-  the sandbox). With Qt 5, `JSON.stringify` of a deeply nested value (the result of a call included) freezes the
-  application, quadratic in the depth: whoever kills it then gets the package disabled at the next start. Only a
-  separate process would contain them all, and Android does not allow one.
+  the sandbox). Only a separate process would contain them all, and Android does not allow one.
 - **Cocoban's levels** are the original Sokoban levels (Thinking Rabbit): their rights are not ours, **to be checked
   before the app is distributed**. Levels of our own could replace them as another package.
 

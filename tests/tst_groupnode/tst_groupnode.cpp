@@ -11,6 +11,8 @@
 #include "governance.h"
 #include "invitation.h"
 #include "keystore.h"
+#include "folderfiles.h"
+#include "nodetransport.h"
 #include "passwordsync.h"
 #include "passwordtools.h"
 #include "peerconnection.h"
@@ -1992,6 +1994,68 @@ private slots:
         QCOMPARE(a.store->nickname(), QString("Nouveau pseudo"));
         QVERIFY(!a.store->hideNotificationText());
         QVERIFY(!ha.left.contains(g2));
+    }
+
+    // Dossiers synchronisés entre nos postes, sur le groupe de nos postes (cf. foldersync/syncengine.h) : récupérés
+    // par de vraies connexions, dans les deux sens ; un autre membre du groupe n'y prend pas part
+    void foldersSyncBetweenMyDevices()
+    {
+        Peer &a = peer('a'), &e = peer('e'), &b = peer('b');
+        e.store->setPersonSeed(a.store->personSeed(), a.store->personSince());
+        e.store->setNickname(a.nick, a.store->nicknameTime());
+        a.node->createGroup();
+        a.node->setOnline(a.onion);
+        e.node->join(invitation(a));
+        e.node->setOnline(e.onion);
+        b.node->join(invitation(a));
+        b.node->setOnline(b.onion);
+        QTRY_VERIFY(linked(a, e));
+        QTRY_VERIFY(linked(a, b));
+        QTRY_VERIFY(a.store->isMyDevice(e.onion) && e.store->isMyDevice(a.onion));
+
+        const auto put = [](const QString &path, const QByteArray &content) {
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(content) == content.size();
+        };
+        const auto read = [](const QString &path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const QString rootA = m_dir->filePath("dossier-a"), rootE = m_dir->filePath("dossier-e");
+        QByteArray big;
+        for (int i = 0; i < 3; ++i)
+            big += QByteArray(FolderSync::BlockBytes, char('a' + i));
+        big += "fin";
+        QVERIFY(put(rootA + "/notes.txt", "bonjour"));
+        QVERIFY(put(rootA + "/photos/grand.bin", big));
+
+        FolderSync::NodeTransport ta(*a.store, *a.node, a.onion), te(*e.store, *e.node, e.onion),
+            tb(*b.store, *b.node, b.onion);
+        FolderSync::Engine ea(m_dir->filePath("a-dossiers"), Crypto::randomBytes(32), ta),
+            ee(m_dir->filePath("e-dossiers"), {}, te), eb(m_dir->filePath("b-dossiers"), {}, tb);
+        ta.attach(ea);
+        te.attach(ee);
+        tb.attach(eb);
+        const QString id = ea.addFolder(rootA, "Documents", FolderSync::FolderType::SendReceive, {e.onion, b.onion});
+        QVERIFY(!id.isEmpty());
+        QTRY_COMPARE(ee.offers().size(), 1);
+        QVERIFY(ee.acceptOffer(a.onion, id, rootE, FolderSync::FolderType::SendReceive));
+        QTRY_COMPARE(read(rootE + "/photos/grand.bin"), big);
+        QCOMPARE(read(rootE + "/notes.txt"), QByteArray("bonjour"));
+
+        // Dans l'autre sens, et une suppression
+        QVERIFY(put(rootE + "/notes.txt", "modifié sur e"));
+        QVERIFY(QFile::remove(rootE + "/photos/grand.bin"));
+        ee.rescan(id);
+        QTRY_COMPARE(read(rootA + "/notes.txt"), QByteArray("modifié sur e"));
+        QTRY_VERIFY(!QFile::exists(rootA + "/photos/grand.bin"));
+        QVERIFY(QDir(rootA + "/" + FolderSync::VersionsDirName).exists()); // gardés de côté
+
+        // b n'est pas un de nos postes : rien ne lui est proposé, et il n'obtient rien
+        QTest::qWait(300);
+        QVERIFY(eb.offers().isEmpty());
+        QVERIFY(!ea.remoteIndex(id, b.onion));
     }
 
     void directInvitation()

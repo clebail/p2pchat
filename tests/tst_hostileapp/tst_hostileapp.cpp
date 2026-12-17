@@ -74,10 +74,12 @@ void TestHostileApp::nativeRecursionsAreStopped_data()
     // Tableaux imbriqués : join rappelle toString, qui rappelle join…
     QTest::newRow("tableau en texte") << nested(Deep) + "return String(a).length;";
     QTest::newRow("tableau lancé") << nested(Deep) + "throw a;"; // l'appel protégé en fait un texte
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0) // Qt 5 : JSON.stringify gèle (quadratique), cf. APP_PLATFORM.md
+    // JSON.stringify natif : ni interruptible, ni linéaire (des secondes pour 40 000 niveaux sous Qt 5 et macOS)
     QTest::newRow("tableau rendu") << nested(Deep) + "return a;"; // l'application en fait du JSON
     QTest::newRow("tableau en JSON") << nested(40000) + "return JSON.stringify(a).length;";
-#endif
+    QTest::newRow("tableau par toJSON") << "var deep = function (n) { return n ? { toJSON: function () { return [deep(n - 1)]; } } : 1; }; "
+                                           "return JSON.stringify(deep(100000));";
+    QTest::newRow("tableau cyclique") << "var a = []; a.push(a); return JSON.stringify(a);";
     // Expressions régulières faites d'un texte : leur analyse est récursive
     QTest::newRow("RegExp") << "return new RegExp('('.repeat(200000) + ')'.repeat(200000)).test('');";
     QTest::newRow("match") << "return 'a'.match('('.repeat(200000) + ')'.repeat(200000));";
@@ -163,6 +165,43 @@ void TestHostileApp::wrappedFunctionsKeepTheirMeaning()
     const QJsonArray expected{"1,2,3-4", "1,2", "", "1,2,3", ",,1", "[object Null]", "[object Array]",
                               "[object Object]", 6, "abc", "g", "x", "i", true, true, 1, 2, "a_b_", 2};
     QCOMPARE(r, expected);
+
+    // JSON.stringify, recopié avant d'être écrit (cf. script.cpp) : le même texte que le natif
+    const QString json = R"JS(
+        var calls = 0;
+        var deep = [];
+        for (var i = 0; i < 200; ++i) deep = [deep];
+        var withToJSON = { a: { toJSON: function (key) { ++calls; return "clé " + key; } } };
+        var r = [
+            JSON.stringify({ b: 1, a: [1, "x", null, true, undefined, function () {}], c: undefined, d: { e: {} } }),
+            JSON.stringify([new Number(3), new String("s"), new Boolean(false), NaN, Infinity, -0]),
+            JSON.stringify(withToJSON),
+            JSON.stringify({ a: 1, b: { a: 2, c: 3 } }, ["a", "b"]),
+            JSON.stringify({ a: 1, b: [2, 3] }, function (k, v) { return typeof v === "number" ? v * 10 : v; }),
+            JSON.stringify({ a: [1] }, null, 2),
+            JSON.stringify(undefined) === undefined, JSON.stringify(function () {}) === undefined,
+            JSON.stringify("é\n\"q"), JSON.stringify(deep).length,
+            calls
+        ];
+        // Un toJSON hérité, posé par le jeu : appelé une fois par objet, pas de nouveau sur la copie
+        var seen = 0;
+        Object.defineProperty(Object.prototype, "toJSON", { configurable: true, value: function () { ++seen; return 7; } });
+        r.push(JSON.stringify({ x: 1 }), seen);
+        delete Object.prototype.toJSON;
+        return r;)JS";
+    const std::optional<QJsonValue> j = run(s, json);
+    QVERIFY2(j, qPrintable(s.error()));
+    const QJsonArray expectedJson{R"({"b":1,"a":[1,"x",null,true,null,null],"d":{"e":{}}})",
+                                  R"([3,"s",false,null,null,0])",
+                                  R"({"a":"clé a"})",
+                                  R"({"a":1,"b":{"a":2}})",
+                                  R"({"a":10,"b":[20,30]})",
+                                  "{\n  \"a\": [\n    1\n  ]\n}",
+                                  true, true,
+                                  "\"é\\n\\\"q\"", 402,
+                                  1,
+                                  "7", 1};
+    QCOMPARE(j->toArray(), expectedJson);
 }
 
 void TestHostileApp::breakerDisablesAfterACrash()

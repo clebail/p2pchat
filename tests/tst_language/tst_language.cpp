@@ -1,5 +1,6 @@
 #include "filestore.h"
 #include "language.h"
+#include "syncpath.h"
 
 #include <QFile>
 #include <QLocale>
@@ -123,6 +124,9 @@ private slots:
                  QString("3 messages received while you were away"));
         QCOMPARE(Files::formatSize(1536), QString("1.5 KB")); // traduit, et nombre à l'anglaise
         QCOMPARE(Files::formatSize(10), QString("10 bytes"));
+        QString why; // synchronisation de dossiers : raisons de refus (contexte FolderSync::Texts)
+        FolderSync::checkPath("../x", &why);
+        QCOMPARE(why, QString("“.” or “..” in the path"));
     }
 };
 

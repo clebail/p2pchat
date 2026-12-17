@@ -3,6 +3,7 @@
 #include "composer.h"
 #include "conversation.h"
 #include "devicesync.h"
+#include "folderdialog.h"
 #include "groupnode.h"
 #include "groupstore.h"
 #include "mainwindow.h"
@@ -11,6 +12,7 @@
 #include "spellchecker.h"
 #include "switchboard.h"
 #include "touchmode.h"
+#include "vault.h"
 
 #include <QClipboard>
 #include <QCoreApplication>
@@ -74,6 +76,67 @@ void MainWindow::setupDeviceSync()
             m_passwords->lock();
     });
     setupBrowserBridge();
+    setupFolderSync();
+}
+
+// ---------------------------------------------------------------- Dossiers synchronisés
+
+void MainWindow::setupFolderSync()
+{
+#ifndef Q_OS_ANDROID // plus tard sur Android (choix des dossiers, accès aux fichiers)
+    const QString onion = deviceOnion();
+    if (m_folderSync || onion.isEmpty() || !m_selfNode)
+        return;
+    const Vault *vault = Vault::current();
+    m_folderTransport = std::make_unique<FolderSync::NodeTransport>(*m_selfStore, *m_selfNode, onion);
+    m_folderSync = std::make_unique<FolderSync::Engine>(dataDir() + "/folders",
+                                                        vault ? vault->key("folders") : QByteArray(),
+                                                        *m_folderTransport);
+    m_folderTransport->attach(*m_folderSync);
+    m_folderSync->setBackgroundScans(true); // un gros fichier relu ne fige pas la fenêtre
+    m_folderSync->setWatching(true);
+    // Un dossier proposé par un autre de nos postes : signalé une fois
+    connect(m_folderSync.get(), &FolderSync::Engine::offersChanged, this, [this] {
+        for (const FolderSync::Offer &o : m_folderSync->offers()) {
+            const QString key = o.device + QLatin1Char('/') + o.folderId;
+            if (m_folderOffersShown.contains(key))
+                continue;
+            m_folderOffersShown.insert(key);
+            if (!m_folderDialog)
+                showNotice(tr("Dossier proposé"),
+                           tr("Un autre de vos postes vous propose de synchroniser le dossier « %1 ».\n\nPour "
+                              "l'accepter : ⋮ → Mes postes → Dossiers synchronisés…")
+                               .arg(o.label));
+        }
+    });
+    // Au démarrage, peu après (ensuite : surveillés, et parcourus régulièrement par le moteur)
+    QTimer::singleShot(5000, m_folderSync.get(), [this] {
+        for (const FolderSync::Folder &f : m_folderSync->folders())
+            if (!f.paused)
+                m_folderSync->rescan(f.id);
+    });
+#endif
+}
+
+void MainWindow::showFolders()
+{
+    if (m_folderDialog) {
+        m_folderDialog->raise();
+        m_folderDialog->activateWindow();
+        return;
+    }
+    if (!m_folderSync) {
+        PlainBox::information(this, tr("Dossiers synchronisés"),
+                              tr("Ce poste n'a pas encore d'adresse : attendez que Tor ait démarré."));
+        return;
+    }
+    FolderSync::FolderDialog::Hooks hooks;
+    hooks.devices = [this] { return m_selfStore->myDevices(); };
+    hooks.deviceName = [](const QString &onion) { return tr("Poste %1…").arg(onion.left(8)); };
+    hooks.online = [this](const QString &onion) { return m_selfNode->isConnected(onion); };
+    m_folderDialog = new FolderSync::FolderDialog(*m_folderSync, hooks, this);
+    m_folderDialog->setAttribute(Qt::WA_DeleteOnClose);
+    m_folderDialog->show();
 }
 
 // ---------------------------------------------------------------- Extension de navigateur

@@ -510,6 +510,12 @@ void GroupNode::sendTo(const QString &onion, const QJsonObject &obj)
         c->send(obj);
 }
 
+void GroupNode::sendBinaryTo(const QString &onion, quint8 type, const QByteArray &payload)
+{
+    if (PeerConnection *c = m_active.value(onion))
+        c->sendBinary(type, payload);
+}
+
 int GroupNode::peerVersion(const QString &onion) const
 {
     const PeerConnection *c = m_active.value(onion);

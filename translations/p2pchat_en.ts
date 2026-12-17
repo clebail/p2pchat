@@ -706,6 +706,469 @@
     </message>
 </context>
 <context>
+    <name>FolderSync::FolderDialog</name>
+    <message>
+        <source>Ajouter un dossier synchronisé</source>
+        <translation>Add a synchronized folder</translation>
+    </message>
+    <message>
+        <source>Accepter un dossier</source>
+        <translation>Accept a folder</translation>
+    </message>
+    <message>
+        <source>Réglages du dossier</source>
+        <translation>Folder settings</translation>
+    </message>
+    <message>
+        <source>Choisir…</source>
+        <translation>Choose…</translation>
+    </message>
+    <message>
+        <source>Dossier</source>
+        <translation>Folder</translation>
+    </message>
+    <message>
+        <source>Dossier sur ce poste :</source>
+        <translation>Folder on this device:</translation>
+    </message>
+    <message>
+        <source>le nom du dossier</source>
+        <translation>the folder&apos;s name</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Type :</source>
+        <translation>Type:</translation>
+    </message>
+    <message>
+        <source>Les changements faits ici partent vers vos autres postes, et les leurs arrivent ici.</source>
+        <translation>Changes made here go to your other devices, and theirs come here.</translation>
+    </message>
+    <message>
+        <source>Les changements faits ici partent vers vos autres postes ; les leurs ne sont pas appliqués ici.</source>
+        <translation>Changes made here go to your other devices; theirs are not applied here.</translation>
+    </message>
+    <message>
+        <source>Les changements de vos autres postes arrivent ici ; ceux faits ici ne sont pas envoyés, et cèdent à la version suivante (l&apos;ancienne est gardée 30 jours).</source>
+        <translation>Changes from your other devices come here; those made here are not sent, and give way to the next version (the old one is kept for 30 days).</translation>
+    </message>
+    <message>
+        <source>Partagé avec :</source>
+        <translation>Shared with:</translation>
+    </message>
+    <message>
+        <source>Les fichiers déjà dans ce dossier seront ajoutés à ceux des autres postes ; un fichier du même nom, mais différent, sera gardé sous un autre nom.</source>
+        <translation>Files already in this folder will be added to those of the other devices; a different file with the same name will be kept under another name.</translation>
+    </message>
+    <message>
+        <source>Envoi et réception</source>
+        <translation>Send and receive</translation>
+    </message>
+    <message>
+        <source>Envoi seul</source>
+        <translation>Send only</translation>
+    </message>
+    <message>
+        <source>Réception seule</source>
+        <translation>Receive only</translation>
+    </message>
+    <message>
+        <source>Dossiers synchronisés</source>
+        <translation>Synchronized folders</translation>
+    </message>
+    <message>
+        <source>Proposés par vos autres postes</source>
+        <translation>Offered by your other devices</translation>
+    </message>
+    <message>
+        <source>Accepter…</source>
+        <translation>Accept…</translation>
+    </message>
+    <message>
+        <source>Refuser</source>
+        <translation>Decline</translation>
+    </message>
+    <message>
+        <source>Ajouter un dossier…</source>
+        <translation>Add a folder…</translation>
+    </message>
+    <message>
+        <source>Réglages…</source>
+        <translation>Settings…</translation>
+    </message>
+    <message>
+        <source>Ouvrir</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>Analyser</source>
+        <translation>Scan</translation>
+    </message>
+    <message>
+        <source>Chercher tout de suite ce qui a changé dans le dossier</source>
+        <translation>Look for changes in the folder now</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pause</translation>
+    </message>
+    <message>
+        <source>Ne plus synchroniser…</source>
+        <translation>Stop synchronizing…</translation>
+    </message>
+    <message>
+        <source>Poste %1…</source>
+        <translation>Device %1…</translation>
+    </message>
+    <message>
+        <source>Aucun autre poste n&apos;est lié à votre compte. Pour synchroniser des dossiers, liez-en un : ⋮ → Mes postes → Lier un autre poste…</source>
+        <translation>No other device is linked to your account. To synchronize folders, link one: ⋮ → My devices → Link another device…</translation>
+    </message>
+    <message>
+        <source>Un dossier synchronisé reste le même sur vos postes : ce qui change sur l&apos;un gagne les autres, par Tor, de poste à poste. Un fichier supprimé ou remplacé est gardé 30 jours dans %1 ; en cas de conflit, les deux versions sont gardées.</source>
+        <translation>A synchronized folder stays the same on your devices: what changes on one reaches the others, over Tor, device to device. A deleted or replaced file is kept for 30 days in %1; in case of conflict, both versions are kept.</translation>
+    </message>
+    <message>
+        <source>« %1 », proposé par %2</source>
+        <translation>“%1”, offered by %2</translation>
+    </message>
+    <message>
+        <source>en pause</source>
+        <translation>paused</translation>
+    </message>
+    <message>
+        <source>⚠ %1</source>
+        <translation>⚠ %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>⚠ %n fichier(s) en échec</source>
+        <translation>
+            <numerusform>⚠ %n file failed</numerusform>
+            <numerusform>⚠ %n files failed</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n fichier(s) à récupérer</source>
+        <translation>
+            <numerusform>%n file to fetch</numerusform>
+            <numerusform>%n files to fetch</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>aucun poste en ligne</source>
+        <translation>no device online</translation>
+    </message>
+    <message>
+        <source>à jour</source>
+        <translation>up to date</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 · %2 · %n poste(s) en ligne sur %3</source>
+        <translation>
+            <numerusform>%1 · %2 · %n device online out of %3</numerusform>
+            <numerusform>%1 · %2 · %n devices online out of %3</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Reprendre</source>
+        <translation>Resume</translation>
+    </message>
+    <message numerus="yes">
+        <source>À récupérer : %n fichier(s), %1 Mo</source>
+        <translation>
+            <numerusform>To fetch: %n file, %1 MB</numerusform>
+            <numerusform>To fetch: %n files, %1 MB</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>… et %n autre(s)</source>
+        <translation>
+            <numerusform>… and %n other</numerusform>
+            <numerusform>… and %n others</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Pas appliqués (réessayés plus tard) :</source>
+        <translation>Not applied (tried again later):</translation>
+    </message>
+    <message>
+        <source>Laissés de côté ici :</source>
+        <translation>Left aside here:</translation>
+    </message>
+    <message numerus="yes">
+        <source>En cours d&apos;écriture : %n fichier(s), vus au prochain passage</source>
+        <translation>
+            <numerusform>Being written: %n file, seen next time</numerusform>
+            <numerusform>Being written: %n files, seen next time</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Aucun autre poste n&apos;est lié à votre compte. Liez-en un d&apos;abord : ⋮ → Mes postes → Lier un autre poste…</source>
+        <translation>No other device is linked to your account. Link one first: ⋮ → My devices → Link another device…</translation>
+    </message>
+    <message>
+        <source>Le dossier n&apos;a pas pu être ajouté : %1</source>
+        <translation>The folder could not be added: %1</translation>
+    </message>
+    <message>
+        <source>Dossier synchronisé</source>
+        <translation>Synchronized folder</translation>
+    </message>
+    <message>
+        <source>Le dossier n&apos;a pas pu être accepté : %1</source>
+        <translation>The folder could not be accepted: %1</translation>
+    </message>
+    <message>
+        <source>Ne plus synchroniser</source>
+        <translation>Stop synchronizing</translation>
+    </message>
+    <message>
+        <source>Ne plus synchroniser « %1 » ?
+
+Les fichiers restent dans le dossier, sur ce poste comme sur les autres ; ils ne sont simplement plus échangés depuis ce poste.</source>
+        <translation>Stop synchronizing “%1”?
+
+The files stay in the folder, on this device as on the others; they are simply no longer exchanged from this device.</translation>
+    </message>
+    <message>
+        <source>analyse en cours…</source>
+        <translation>scanning…</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n conflit(s)</source>
+        <translation>
+            <numerusform>%n conflict</numerusform>
+            <numerusform>%n conflicts</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>à comparer avec l&apos;original, puis à supprimer</source>
+        <translation>compare it with the original, then delete it</translation>
+    </message>
+    <message>
+        <source>Copies en conflit (modifiés sur deux postes à la fois) :</source>
+        <translation>Conflict copies (changed on two devices at once):</translation>
+    </message>
+</context>
+<context>
+    <name>FolderSync::Texts</name>
+    <message>
+        <source>chemin pas sous sa forme canonique</source>
+        <translation>path not in its canonical form</translation>
+    </message>
+    <message>
+        <source>version illisible</source>
+        <translation>unreadable version</translation>
+    </message>
+    <message>
+        <source>numéro illisible</source>
+        <translation>unreadable sequence number</translation>
+    </message>
+    <message>
+        <source>taille illisible</source>
+        <translation>unreadable size</translation>
+    </message>
+    <message>
+        <source>date illisible</source>
+        <translation>unreadable date</translation>
+    </message>
+    <message>
+        <source>nombre de morceaux faux</source>
+        <translation>wrong number of blocks</translation>
+    </message>
+    <message>
+        <source>empreinte de morceau illisible</source>
+        <translation>unreadable block hash</translation>
+    </message>
+    <message>
+        <source>index illisible</source>
+        <translation>unreadable index</translation>
+    </message>
+    <message>
+        <source>trop de fichiers dans l&apos;index</source>
+        <translation>too many files in the index</translation>
+    </message>
+    <message>
+        <source>index illisible (clé différente, ou fichier abîmé)</source>
+        <translation>unreadable index (different key, or damaged file)</translation>
+    </message>
+    <message>
+        <source>index d&apos;un autre dossier</source>
+        <translation>index of another folder</translation>
+    </message>
+    <message>
+        <source>impossible de créer le dossier</source>
+        <translation>cannot create the folder</translation>
+    </message>
+    <message>
+        <source>impossible d&apos;écrire dans le dossier</source>
+        <translation>cannot write in the folder</translation>
+    </message>
+    <message>
+        <source>dossier introuvable</source>
+        <translation>folder not found</translation>
+    </message>
+    <message>
+        <source>le dossier n&apos;a plus sa marque (%1) : démonté, ou remplacé ?</source>
+        <translation>the folder lost its marker (%1): unmounted, or replaced?</translation>
+    </message>
+    <message>
+        <source>dossier illisible</source>
+        <translation>unreadable folder</translation>
+    </message>
+    <message>
+        <source>lien symbolique (non suivi)</source>
+        <translation>symbolic link (not followed)</translation>
+    </message>
+    <message>
+        <source>nom pas en Unicode normalisé (NFC)</source>
+        <translation>name not in normalized Unicode (NFC)</translation>
+    </message>
+    <message>
+        <source>fichier spécial</source>
+        <translation>special file</translation>
+    </message>
+    <message>
+        <source>trop de fichiers dans le dossier</source>
+        <translation>too many files in the folder</translation>
+    </message>
+    <message>
+        <source>même nom qu&apos;un autre, à la casse près (ils s&apos;écraseraient sous Windows et macOS)</source>
+        <translation>same name as another one but for case (they would overwrite each other on Windows and macOS)</translation>
+    </message>
+    <message>
+        <source>fichier illisible</source>
+        <translation>unreadable file</translation>
+    </message>
+    <message>
+        <source>chemin vide</source>
+        <translation>empty path</translation>
+    </message>
+    <message>
+        <source>chemin trop long</source>
+        <translation>path too long</translation>
+    </message>
+    <message>
+        <source>chemin absolu</source>
+        <translation>absolute path</translation>
+    </message>
+    <message>
+        <source>barre oblique inverse dans le nom (séparateur sous Windows)</source>
+        <translation>backslash in the name (a separator on Windows)</translation>
+    </message>
+    <message>
+        <source>trop de sous-dossiers</source>
+        <translation>too many subfolders</translation>
+    </message>
+    <message>
+        <source>élément vide dans le chemin</source>
+        <translation>empty element in the path</translation>
+    </message>
+    <message>
+        <source>« . » ou « .. » dans le chemin</source>
+        <translation>“.” or “..” in the path</translation>
+    </message>
+    <message>
+        <source>nom trop long</source>
+        <translation>name too long</translation>
+    </message>
+    <message>
+        <source>caractère interdit dans le nom</source>
+        <translation>forbidden character in the name</translation>
+    </message>
+    <message>
+        <source>nom terminé par un point ou une espace (refusé par Windows)</source>
+        <translation>name ending with a dot or a space (refused by Windows)</translation>
+    </message>
+    <message>
+        <source>nom réservé par Windows</source>
+        <translation>name reserved by Windows</translation>
+    </message>
+    <message>
+        <source>nom réservé à P2P Chat</source>
+        <translation>name reserved for P2P Chat</translation>
+    </message>
+    <message>
+        <source>trop de dossiers synchronisés</source>
+        <translation>too many synchronized folders</translation>
+    </message>
+    <message>
+        <source>ce dossier est déjà synchronisé</source>
+        <translation>this folder is already synchronized</translation>
+    </message>
+    <message>
+        <source>ce dossier contient un dossier déjà synchronisé, ou est dans l&apos;un d&apos;eux</source>
+        <translation>this folder contains an already synchronized folder, or is inside one</translation>
+    </message>
+    <message>
+        <source>offre introuvable</source>
+        <translation>offer not found</translation>
+    </message>
+    <message>
+        <source>un dossier du chemin est un lien</source>
+        <translation>a folder in the path is a link</translation>
+    </message>
+    <message>
+        <source>un fichier porte le nom d&apos;un dossier du chemin</source>
+        <translation>a file has the name of a folder in the path</translation>
+    </message>
+    <message>
+        <source>un dossier du chemin porte le même nom, à la casse près</source>
+        <translation>a folder in the path has the same name, except for case</translation>
+    </message>
+    <message>
+        <source>ce n&apos;est pas un fichier ordinaire</source>
+        <translation>not a regular file</translation>
+    </message>
+    <message>
+        <source>impossible de créer %1</source>
+        <translation>cannot create %1</translation>
+    </message>
+    <message>
+        <source>impossible de mettre l&apos;ancienne version de côté</source>
+        <translation>cannot keep the old version aside</translation>
+    </message>
+    <message>
+        <source>un dossier porte ce nom</source>
+        <translation>a folder has this name</translation>
+    </message>
+    <message>
+        <source>même nom qu&apos;un autre fichier, à la casse près (ils s&apos;écraseraient sous Windows et macOS)</source>
+        <translation>same name as another file, except for case (they would overwrite each other on Windows and macOS)</translation>
+    </message>
+    <message>
+        <source>un dossier ou un lien porte ce nom</source>
+        <translation>a folder or a link has this name</translation>
+    </message>
+    <message>
+        <source>pas assez de place sur le disque</source>
+        <translation>not enough space on the disk</translation>
+    </message>
+    <message>
+        <source>aucun poste n&apos;a pu envoyer la liste des morceaux</source>
+        <translation>no device could send the list of blocks</translation>
+    </message>
+    <message>
+        <source>écriture impossible (disque plein ?)</source>
+        <translation>cannot write (disk full?)</translation>
+    </message>
+    <message>
+        <source>un morceau n&apos;a pu être reçu d&apos;aucun poste</source>
+        <translation>a block could not be received from any device</translation>
+    </message>
+    <message>
+        <source>impossible de garder la version en conflit</source>
+        <translation>cannot keep the conflicting version</translation>
+    </message>
+    <message>
+        <source>impossible de mettre le fichier à sa place</source>
+        <translation>cannot put the file in place</translation>
+    </message>
+</context>
+<context>
     <name>GroupNode</name>
     <message>
         <source>pas de conversation, ou réseau pas encore prêt</source>
@@ -2135,6 +2598,34 @@ Only accept it if you just clicked “Pair” in your browser.</translation>
     <message>
         <source>quelqu&apos;un d&apos;inconnu</source>
         <translation>someone unknown</translation>
+    </message>
+    <message>
+        <source>Dossier proposé</source>
+        <translation>Folder offered</translation>
+    </message>
+    <message>
+        <source>Un autre de vos postes vous propose de synchroniser le dossier « %1 ».
+
+Pour l&apos;accepter : ⋮ → Mes postes → Dossiers synchronisés…</source>
+        <translation>Another of your devices offers to synchronize the folder “%1”.
+
+To accept it: ⋮ → My devices → Synchronized folders…</translation>
+    </message>
+    <message>
+        <source>Dossiers synchronisés</source>
+        <translation>Synchronized folders</translation>
+    </message>
+    <message>
+        <source>Ce poste n&apos;a pas encore d&apos;adresse : attendez que Tor ait démarré.</source>
+        <translation>This device has no address yet: wait for Tor to start.</translation>
+    </message>
+    <message>
+        <source>Poste %1…</source>
+        <translation>Device %1…</translation>
+    </message>
+    <message>
+        <source>Dossiers synchronisés…</source>
+        <translation>Synchronized folders…</translation>
     </message>
 </context>
 <context>

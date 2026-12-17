@@ -266,6 +266,10 @@ QMenu *MainWindow::buildMainMenu(QWidget *parent)
     devices->addAction(tr("Lier un autre poste…"), this, &MainWindow::linkAnotherDevice);
     // Toujours cliquable : si ce poste ne peut plus être lié, linkThisDevice explique pourquoi
     devices->addAction(tr("Lier ce poste à mon compte…"), this, &MainWindow::linkThisDevice);
+#ifndef Q_OS_ANDROID
+    devices->addSeparator();
+    devices->addAction(tr("Dossiers synchronisés…"), this, &MainWindow::showFolders);
+#endif
     menu->addAction(tr("Mots de passe…"), this, &MainWindow::showPasswords);
     QAction *renameAct = menu->addAction(tr("Renommer la conversation…"), this, &MainWindow::renameConversation);
     QAction *convAvatarAct =

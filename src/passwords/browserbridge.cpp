@@ -77,9 +77,14 @@ void BrowserBridge::onConnection()
 {
     while (QLocalSocket *socket = m_server->nextPendingConnection()) {
         connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
-        connect(socket, &QObject::destroyed, this, [this, socket] { m_origins.remove(socket); });
+        connect(socket, &QObject::destroyed, this, [this, socket] {
+            m_origins.remove(socket);
+            m_unsent.remove(socket);
+        });
+        connect(socket, &QLocalSocket::bytesWritten, this, [this, socket](qint64 n) { m_unsent[socket] -= n; });
         connect(socket, &QLocalSocket::readyRead, this, [this, socket] {
-            while (socket->canReadLine()) {
+            // Coupé en route (cf. reply) : le reste n'est pas traité
+            while (socket->state() == QLocalSocket::ConnectedState && socket->canReadLine()) {
                 const QJsonObject request = QJsonDocument::fromJson(socket->readLine()).object();
                 if (!request.isEmpty())
                     onLine(socket, request);
@@ -109,8 +114,12 @@ void BrowserBridge::reply(QLocalSocket *socket, const QJsonObject &request, QJso
 {
     if (request.contains("id"))
         answer.insert("id", request.value("id"));
-    socket->write(QJsonDocument(answer).toJson(QJsonDocument::Compact) + '\n');
-    if (socket->bytesToWrite() > MaxUnread)
+    const QByteArray line = QJsonDocument(answer).toJson(QJsonDocument::Compact) + '\n';
+    socket->write(line);
+    // Compté par nous : sous Windows (tubes nommés), bytesToWrite ne grossit pas quand le client ne lit plus
+    qint64 &unsent = m_unsent[socket];
+    unsent += line.size();
+    if (qMax(unsent, socket->bytesToWrite()) > MaxUnread)
         socket->abort();
 }
 

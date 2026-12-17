@@ -6,8 +6,13 @@ CONFIG += c++17
 # Sources en UTF-8 : sans cette option, MSVC les lit en Windows-1252 et abîme les littéraux larges
 # (QStringLiteral, u"…") qui contiennent des accents ou des émojis
 win32-msvc*: QMAKE_CXXFLAGS += /utf-8
+# Pile du fil principal : 8 Mo, comme sous Linux et macOS (1 Mo par défaut sous Windows). Qt 5 borne les appels
+# JavaScript par leur nombre, pas par la place restant sur la pile : un jeu hostile (un tableau très imbriqué changé
+# en texte) la dépassait avant d'atteindre la borne, et l'application plantait
+win32-msvc*: QMAKE_LFLAGS += /STACK:8388608
+else: win32: QMAKE_LFLAGS += -Wl,--stack,8388608
 # Un dossier par fonctionnalité (cf. DEVELOPMENT.md, « Source layout ») ; les #include restent sans chemin
-CORE_DIRS = crypto files apps group messages network notifications passwords text app
+CORE_DIRS = crypto files foldersync apps group messages network notifications passwords text app
 for(dir, CORE_DIRS) {
     INCLUDEPATH += $$PWD/$$dir
     DEPENDPATH += $$PWD/$$dir
@@ -23,6 +28,18 @@ SOURCES += \
     $$PWD/crypto/crypto.cpp \
     $$PWD/messages/edits.cpp \
     $$PWD/files/filestore.cpp \
+    $$PWD/foldersync/folderconfig.cpp \
+    $$PWD/foldersync/folderfiles.cpp \
+    $$PWD/foldersync/folderindex.cpp \
+    $$PWD/foldersync/folderpull.cpp \
+    $$PWD/foldersync/folderscanner.cpp \
+    $$PWD/foldersync/ignorerules.cpp \
+    $$PWD/foldersync/nodetransport.cpp \
+    $$PWD/foldersync/syncengine.cpp \
+    $$PWD/foldersync/syncengine_pull.cpp \
+    $$PWD/foldersync/syncengine_scan.cpp \
+    $$PWD/foldersync/syncpath.cpp \
+    $$PWD/foldersync/versionvector.cpp \
     $$PWD/apps/dailyboard.cpp \
     $$PWD/apps/appevent.cpp \
     $$PWD/apps/gamerecord.cpp \
@@ -71,6 +88,16 @@ HEADERS += \
     $$PWD/crypto/crypto.h \
     $$PWD/messages/edits.h \
     $$PWD/files/filestore.h \
+    $$PWD/foldersync/folderconfig.h \
+    $$PWD/foldersync/folderfiles.h \
+    $$PWD/foldersync/folderindex.h \
+    $$PWD/foldersync/folderpull.h \
+    $$PWD/foldersync/folderscanner.h \
+    $$PWD/foldersync/ignorerules.h \
+    $$PWD/foldersync/nodetransport.h \
+    $$PWD/foldersync/syncengine.h \
+    $$PWD/foldersync/syncpath.h \
+    $$PWD/foldersync/versionvector.h \
     $$PWD/apps/dailyboard.h \
     $$PWD/apps/breaker.h \
     $$PWD/apps/appevent.h \

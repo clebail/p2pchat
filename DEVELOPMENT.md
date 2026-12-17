@@ -108,6 +108,24 @@ They cover:
   application, features removed from the sandbox, the source check, the breaker). `P2P_PROBE='<body of a function>'
   tst_hostileapp probe` runs any code in the sandbox and prints its time, memory and result;
 - linked devices (`tst_person`, `tst_devicelink`);
+- synchronized folders (`tst_folderindex`: paths refused, version vectors, ignore rules, the index, its sealed file
+  and hostile entries; `tst_folderscanner`: a real folder scanned, only changes read, nothing deleted when the folder
+  is unmounted, the scan cancelled or a subfolder unreadable, ignored files, case twins, unsafe names, links not
+  followed; `tst_foldersync`, on a fake network between three devices: an offer accepted, the index then only its
+  changes, kept across restarts, taken again whole after a recreated index, in batches; hash lists over several frames
+  and blocks fetched; requests refused (wrong hash, outside the file, climbing path, file changed since, folder
+  replaced by a link, a device the folder is not shared with), devices introduced, receive only, forged answers and
+  hostile index entries rejected, folders kept sealed; then what is applied on disk: the plan (newer, older, conflicts
+  won or lost, same content, deletions), conflict copy names, kept versions and their 30-day cleanup, parent folders
+  never created through a link, files fetched with their date and nothing fetched again after a restart, changes and
+  deletions both ways with the old version kept, a conflict keeping both versions without spreading further, a
+  modification winning over a deletion, a local change not yet scanned never overwritten, unchanged blocks reused,
+  send only and receive only, ignored files and an unmounted folder left alone, a file where the other has a folder,
+  a folder replaced by a link, a refused block retried later; in the background with watching: a change seen without
+  being asked for, a new subfolder watched, a folder removed or the engine destroyed during a scan); `tst_groupnode` (`foldersSyncBetweenMyDevices`): two
+  linked devices over real connections, both ways, another member of the group left out; `tst_folderdialog`: the window
+  on a real engine (adding, offers accepted or declined, state while scanning, conflict copies, details, pause,
+  settings, stop synchronizing);
 - password vaults (`tst_passwords`: master password, entries, nothing stored in clear, devices sharing the
   personal vault, locked or not, keys created on two devices at once, the most recent change winning, deletions,
   forged records refused, a forgotten master password, imports in one batch, the generator, CSV exports read, a
@@ -143,7 +161,9 @@ They cover:
 Everything that reads data from elsewhere (another member, a pasted code, a chosen file, the browser) must survive any
 bytes. The targets are in `tests/fuzz/fuzztargets.cpp`: an authenticated hostile member sending distorted messages to a
 real conversation (`membre`), frames and handshake (`trames`), invitation codes (`codes`), `.p2papp` archives
-(`paquet`), CSV imports, text, images, history files and browser messages. `tst_fuzz` replays the examples and a fixed
+(`paquet`), CSV imports, text, images, history files, browser messages, and a hostile device of a synchronized folder
+(`dossiers`: hello, index batches, requests and forged answers, and what the victim then applies to its folder:
+nothing may be written outside it). `tst_fuzz` replays the examples and a fixed
 set of variants with the other tests. To search for new cases (Linux, clang with libFuzzer):
 
 ```bash
@@ -322,6 +342,24 @@ Sources live in `src/`, one folder per feature. `#include`s have no path: every 
 |---|---|
 | `filestore.*` | Attached files: splitting into pieces, hashes, storage (sealed piece by piece when the vault is open; older plain files sealed in the background), resuming, 30-day cleanup; private directories (`makePrivateDir`) and the « downloaded from the Internet » mark (`markFromInternet`) |
 
+**`src/foldersync/`**: folders synchronized between devices, in the manner of Syncthing
+
+| File | Role |
+|---|---|
+| `syncpath.*` | Paths of a synchronized folder: canonical form (NFC, `/`), and refusal of whatever could leave the folder or would not be valid on every system (`..`, absolute, control or bidirectional characters, names forbidden by Windows, `.p2pchat-*` reserved); case-folded key |
+| `versionvector.*` | Version vectors (one counter per device, at least the clock in seconds): newer, older or concurrent (a conflict) |
+| `ignorerules.*` | Files left aside: `.p2pchat-ignore` at the folder's root (like `.gitignore`), then defaults (`.DS_Store`, `Thumbs.db`, Office and LibreOffice lock files…) |
+| `folderindex.*` | A folder's index as one device sees it: per file its size, date, block hashes (160 KB blocks) and version; deletions kept; a sequence number per change (`since`); saved sealed with the at-rest key, bound to the folder |
+| `folderconfig.*` | A synchronized folder as this device keeps it: id (the same everywhere), name, local root, type (send and receive, send only, receive only), devices it is shared with |
+| `syncengine.*` | What devices exchange (protocol 22, `self-fs-…`): offers in the hello, each device's own index by batches after the sequence the other knows (an epoch per index: a recreated index is taken again whole), block hash lists and blocks on request in binary frames, each checked (list against its hash, block against its hash); answers only to devices the folder is shared with and that announced it, reads only inside the folder, never through a link; devices introduced by another device of the folder when the transport allows it; folders and indexes saved sealed |
+| `syncengine_pull.cpp` | Applying the other devices' changes: a pass after a scan (a local change is never overwritten unseen; nothing in an unmounted or send-only folder), then the plan in order: versions adopted, deletions (file kept aside), files fetched block by block (blocks the old version has are read from disk; up to 8 requests in flight, spread over the sources), written in `.p2pchat-tmp` then put in place if our file did not change meanwhile, the loser of a conflict kept as a conflict copy; failures reported (`pullState`) and retried after a minute, at once when a device connects |
+| `syncengine_scan.cpp` | Scans: in a thread pool in the application (`setBackgroundScans`), on a copy of the index, never during an applying pass (nothing stale gets recorded); a folder removed or the engine destroyed during a scan cancels it (the engine waits for it). Watching (`setWatching`, not on Windows, where a watched folder could not be deleted or renamed): every scanned folder, up to 2000 per synchronized folder, a change scanned 2 s later; periodic scans every 10 minutes for a fully watched folder, every minute otherwise |
+| `folderpull.*` | The plan, from our index and the other devices': global version per path, conflict rule (a modification beats a deletion, then the latest date, then the larger hash: the same on every device), applied version merged with ours so the conflict does not come back |
+| `folderfiles.*` | What is done on disk: parent folders created, never through a link, a file or a case twin; `.p2pchat-versions` (replaced or deleted files, `name~date.ext`, removed after 30 days); conflict copies (`name.sync-conflict-date-device.ext`); empty folders removed after a deletion; `.p2pchat-tmp` cleared at start |
+| `folderdialog.*` | The window (⋮ → My devices → Synchronized folders…, `MainWindow::showFolders`): offers accepted (where, which type) or declined, folders with their state and details (not applied, left aside), add, settings (type, more devices), open, scan, pause, stop synchronizing; names from another device shown as plain text |
+| `nodetransport.*` | The transport between our linked devices: the hidden group (`GroupNode::selfMessage`, `selfBinary`, `sendBinaryTo`), our devices only, protocol 22 at least |
+| `folderscanner.*` | What changed in a folder since its index: only changed files are read again; nothing announced deleted unless the whole folder was walked and still carries its marker (`.p2pchat-folder`: an unmounted disk does not look emptied); links, special files, unsafe names and case twins refused and reported |
+
 **`src/apps/`**: the app platform (cf. `APP_PLATFORM.md`); not to be confused with `src/app/`, the
 application itself (start-up, main window)
 
@@ -352,7 +390,7 @@ application itself (start-up, main window)
 | `passwordstore.*` | Password vaults (`Passwords::Store`): entries sealed with a random key per vault, so that they travel and are kept unreadable; a kept X25519 key per device, its private half sealed by the device's master password (scrypt); a vault's key handed to each device allowed to read it in an envelope sealed for that device, by any unlocked device holding it (the reference key: highest generation, then oldest; entries sealed with another one re-sealed; a new generation when a device holding it is no longer allowed); device keys, envelopes and entries signed by the device that writes them; synchronized by state, with no date limit (inventories, then what the other lacks; the most recent version of each item wins, deletions kept as empty records); who may read what given by the application (`Passwords::Directory`) |
 | `passwordsync.*` | Vaults exchanged by a group (`Passwords::Sync`): all of ours between our linked devices (`self-pw-have` and `self-pw` in their hidden group, cf. `devicesync.h`), a conversation's shared vault between its members (`pw-have` and `pw-batch`, `GroupNode::passwordMessage`); each peer only receives what it may read (`Store::visibleTo`) |
 | `passwordtools.*` | The password generator (unbiased, every kind of character), CSV exports of other managers read (RoboForm, Bitwarden, Chrome, Firefox: columns found by their header, quotes, UTF-8 or UTF-16), and the rights on the vaults (`Passwords::DeviceDirectory`): the personal one from the linked devices' certificates, a conversation's one from its members |
-| `browserbridge.*` | What P2P Chat answers the browser extension (`Passwords::BrowserBridge`): a local socket for the user only, one JSON object per line; pairing confirmed in P2P Chat for our extension only (`BrowserHost::ExtensionId`), one request at a time (a token, kept as a hash in `passwords/browser`), a client that stops reading cut past 16 MB of answers, logins of a site (`siteMatches`: same site or a subdomain, `www.` widening nothing, never an https entry for an http page), a password only for its site unless the user picked the entry, a site saved to the personal vault; its use postpones the idle lock |
+| `browserbridge.*` | What P2P Chat answers the browser extension (`Passwords::BrowserBridge`): a local socket for the user only, one JSON object per line; pairing confirmed in P2P Chat for our extension only (`BrowserHost::ExtensionId`), one request at a time (a token, kept as a hash in `passwords/browser`), a client that stops reading cut past 16 MB of answers (on Windows, unread answers still leave the bridge, apparently kept by the named pipe: the test logs measurements and skips), logins of a site (`siteMatches`: same site or a subdomain, `www.` widening nothing, never an https entry for an http page), a password only for its site unless the user picked the entry, a site saved to the personal vault; its use postpones the idle lock |
 | `browserhost.*` | The go-between the browser launches (`p2pchat chrome-extension://…/`, native messaging, cf. `main.cpp`): browser messages relayed to the open P2P Chat and back, P2P Chat opened on request; its declaration to Chrome, Chromium, Brave and Edge (`NativeMessagingHosts` files, Windows registry), refreshed at each start once installed; the extension (`resources/browser-extension`, embedded) put in a folder. The extension's id is fixed by the `key` of its `manifest.json` |
 | `passworddialog.*` | The password manager window (`Passwords::PasswordDialog`, ⋮ → *Passwords…*, opened by `MainWindow::showPasswords`): master password created, vault unlocked, entries searched, shown, copied (marked secret, cleared after 30 s), added, edited, deleted, imported, moved to another vault; a conversation's shared vault created; locked after 5 minutes without activity, and by the main window 5 minutes after it is closed. The device's onion address is kept (`passwords/device`) so that the vault opens before Tor is ready |
 

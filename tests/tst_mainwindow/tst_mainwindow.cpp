@@ -178,6 +178,7 @@ private slots:
         emit devices->aboutToShow();
         QVERIFY(action(devices, "Lier un autre poste…")->isEnabled());
         QVERIFY(action(devices, "Lier ce poste à mon compte…")->isEnabled());
+        QVERIFY(action(devices, "Dossiers synchronisés…")->isEnabled());
         QSettings().setValue("identity/personAnnounced", true);
         emit devices->aboutToShow();
         QVERIFY(action(devices, "Lier ce poste à mon compte…")->isEnabled()); // explique pourquoi c'est impossible

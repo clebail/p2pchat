@@ -7,6 +7,7 @@
 #include "conversation.h"
 #include "crypto.h"
 #include "devicelink.h"
+#include "folderindex.h"
 #include "governance.h"
 #include "history.h"
 #include "invitation.h"
@@ -19,11 +20,14 @@
 #include "passwordtools.h"
 #include "peerconnection.h"
 #include "protocol.h"
+#include "syncengine.h"
+#include "syncpath.h"
 #include "terminalsession.h"
 
 #include <QApplication>
 #include <QBuffer>
 #include <QChildEvent>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
 #include <QElapsedTimer>
@@ -647,6 +651,141 @@ void runFrames(const QByteArray &data)
     QCoreApplication::processEvents();
 }
 
+// ---------------------------------------------------------------- Dossiers synchronisés : un poste hostile
+
+// La victime (V) partage un dossier avec un poste hostile (M), qui lui envoie n'importe quoi : une ligne JSON par
+// message, ou {"bin": type, "d": base64} pour une trame binaire, ou {"pull": true} pour que V applique tout de suite
+// ce que M annonce (ses demandes suivent : 3, 4…). Avant, V lui a demandé une liste d'empreintes (demande 1) et un
+// morceau (demande 2) : les réponses forgées ont de quoi viser. Rien ne doit être écrit hors du dossier
+struct FolderVictim : FolderSync::Transport
+{
+    static inline const QString FolderId = QString(32, QLatin1Char('f'));
+    static inline const QString Epoch = QString(16, QLatin1Char('e'));
+
+    QTemporaryDir dir;
+    std::unique_ptr<FolderSync::Engine> engine;
+    int runs = 0;
+
+    static void put(const QString &path, const QByteArray &content)
+    {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile f(path);
+        if (f.open(QIODevice::WriteOnly))
+            f.write(content);
+    }
+
+    FolderVictim() { put(dir.filePath("dehors/garde.txt"), "garde"); }
+
+    QString ownDevice() const override { return QStringLiteral("V"); }
+    void send(const QString &, const QJsonObject &) override {}
+    void sendBinary(const QString &, quint8, const QByteArray &) override {}
+    qint64 pendingBytes(const QString &) const override { return 0; }
+    bool mayIntroduce(const QString &device) const override { return device == QLatin1String("N"); }
+
+    static QJsonObject hello()
+    {
+        return {{"t", "self-fs-hello"},
+                {"f", QJsonArray{QJsonObject{{"id", FolderId}, {"n", "Partage"}, {"e", Epoch}, {"k", "0"},
+                                             {"ke", QString(16, QLatin1Char('0'))}, {"ds", QJsonArray{"N"}}}}}};
+    }
+
+    QList<QByteArray> examples() const
+    {
+        const QByteArray h = QByteArray(32, 'h').toBase64();
+        const QByteArray abc = QCryptographicHash::hash("abc", QCryptographicHash::Sha256);
+        const QJsonObject fetched{{"p", "d/c.txt"}, {"v", QJsonObject{{"M", "5"}}}, {"q", "3"}, {"s", "3"},
+                                  {"m", "1000"}, {"h", QString::fromLatin1(FolderSync::FileEntry::hashOf({abc}).toBase64())}};
+        const QJsonObject gone{{"p", "a.txt"}, {"v", QJsonObject{{"M", "6"}, {"V", "99999999999"}}}, {"q", "4"},
+                               {"d", true}};
+        QByteArray list(12, '\0'), data(4, '\0');
+        qToBigEndian<quint32>(3, list.data());
+        qToBigEndian<quint32>(1, list.data() + 8);
+        list += abc;
+        qToBigEndian<quint32>(4, data.data());
+        data += "abc";
+        const QJsonObject entry{{"p", "c.txt"}, {"v", QJsonObject{{"M", "5"}}}, {"q", "1"}, {"s", "3"}, {"m", "1000"},
+                                {"h", QString::fromLatin1(h)}};
+        const QJsonObject removed{{"p", "a.txt"}, {"v", QJsonObject{{"M", "6"}, {"V", "9"}}}, {"q", "2"}, {"d", true}};
+        QByteArray hashes(12, '\0');
+        qToBigEndian<quint32>(1, hashes.data());
+        qToBigEndian<quint32>(2, hashes.data() + 8);
+        hashes += QByteArray(64, 'h');
+        QByteArray block(4, '\0');
+        qToBigEndian<quint32>(2, block.data());
+        block += QByteArray(100, 'b');
+        return {compact(hello()) + "\n" + compact({{"t", "self-fs-index"}, {"f", FolderId}, {"e", Epoch},
+                                                     {"x", QJsonArray{entry, removed}}}),
+                compact({{"t", "self-fs-hreq"}, {"f", FolderId}, {"p", "sous/b.bin"}, {"h", QString::fromLatin1(h)},
+                         {"at", 0}, {"r", 7}}) + "\n" +
+                    compact({{"t", "self-fs-breq"}, {"f", FolderId}, {"p", "sous/b.bin"}, {"i", 1},
+                             {"b", QString::fromLatin1(h)}, {"r", 8}}),
+                compact({{"bin", Protocol::FolderHashesFrame}, {"d", QString::fromLatin1(hashes.toBase64())}}) + "\n" +
+                    compact({{"bin", Protocol::FolderBlockFrame}, {"d", QString::fromLatin1(block.toBase64())}}) +
+                    "\n" + compact({{"t", "self-fs-no"}, {"r", 1}}),
+                compact(hello()) + "\n" +
+                    compact({{"t", "self-fs-index"}, {"f", FolderId}, {"e", Epoch}, {"x", QJsonArray{fetched, gone}}}) +
+                    "\n" + compact({{"pull", true}}) + "\n" +
+                    compact({{"bin", Protocol::FolderHashesFrame}, {"d", QString::fromLatin1(list.toBase64())}}) +
+                    "\n" + compact({{"bin", Protocol::FolderBlockFrame}, {"d", QString::fromLatin1(data.toBase64())}})};
+    }
+
+    void run(const QByteArray &data)
+    {
+        // Tout neuf à chaque fois : les mêmes données donnent la même chose
+        const QString state = dir.filePath(QStringLiteral("etat-%1").arg(++runs));
+        const QString shared = dir.filePath(QStringLiteral("partage-%1").arg(runs));
+        put(shared + "/a.txt", "a");
+        put(shared + "/sous/b.bin", QByteArray(FolderSync::BlockBytes + 5, 'b'));
+        engine = std::make_unique<FolderSync::Engine>(state, QByteArray(32, 'k'), *this);
+        engine->onConnected("M");
+        engine->onMessage("M", hello());
+        if (!engine->acceptOffer("M", FolderId, shared, FolderSync::FolderType::SendReceive))
+            qFatal("dossiers : offre refusée");
+        engine->requestHashes("M", FolderId, "c.txt", QByteArray(32, 'h'), 2, [](bool, const QList<QByteArray> &) {});
+        engine->requestBlock("M", FolderId, "c.txt", 0, QByteArray(32, 'h'), [](bool, const QByteArray &) {});
+        for (const QByteArray &line : data.split('\n')) {
+            const QJsonObject o = QJsonDocument::fromJson(line).object();
+            if (o.value("pull").toBool())
+                engine->pullNow(FolderId);
+            else if (o.contains("bin"))
+                engine->onBinary("M", quint8(o.value("bin").toInt()), QByteArray::fromBase64(o.value("d").toString().toLatin1()));
+            else
+                engine->onMessage("M", o);
+        }
+        // Ce qui a été pris de M est bien formé
+        if (const FolderSync::Index *r = engine->remoteIndex(FolderId, "M"))
+            for (const FolderSync::FileEntry &e : r->entries())
+                if (FolderSync::checkPath(e.path) != e.path || !e.blocks.isEmpty())
+                    qFatal("dossiers : entrée mal formée prise");
+        const QStringList devices = engine->folder(FolderId)->devices; // pas le membre d'un temporaire
+        for (const QString &d : devices)
+            if (d != QLatin1String("M") && d != QLatin1String("N"))
+                qFatal("dossiers : poste ajouté sans présentation acceptée");
+        engine->onDisconnected("M");
+        engine.reset();
+        // Rien hors du dossier : pas d'autre entrée à côté, et le fichier d'à côté intact
+        const QStringList beside = QDir(dir.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
+        for (const QString &name : beside)
+            if (name != QLatin1String("dehors") && !name.startsWith(QLatin1String("etat-")) &&
+                !name.startsWith(QLatin1String("partage-")))
+                qFatal("dossiers : écrit hors du dossier");
+        QFile kept(dir.filePath("dehors/garde.txt"));
+        if (!kept.open(QIODevice::ReadOnly) || kept.readAll() != "garde" ||
+            QDir(dir.filePath("dehors")).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).size() != 1)
+            qFatal("dossiers : écrit hors du dossier");
+        QDir(state).removeRecursively();
+        QDir(shared).removeRecursively();
+    }
+};
+
+std::unique_ptr<FolderVictim> g_folders;
+FolderVictim &folders()
+{
+    if (!g_folders)
+        g_folders = std::make_unique<FolderVictim>();
+    return *g_folders;
+}
+
 // ---------------------------------------------------------------- Table des cibles
 
 struct Target
@@ -785,6 +924,7 @@ const std::map<QString, Target> &table()
               History::inventory(store, 0);
               History::batches(store.values(), 0);
           }, true}},
+        {"dossiers", {[] { return folders().examples(); }, [](const QByteArray &d) { folders().run(d); }, true}},
         {"navigateur",
          {[]() -> QList<QByteArray> {
               return {Passwords::BrowserHost::frame({{"t", "status"}, {"id", 1}})
@@ -990,4 +1130,5 @@ void Fuzz::cleanup()
 {
     g_member.reset();
     g_server.reset();
+    g_folders.reset();
 }
