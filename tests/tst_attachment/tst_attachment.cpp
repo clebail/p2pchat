@@ -1,12 +1,34 @@
 #include "attachment.h"
+#include "avatar.h"
 
 #include <QBuffer>
 #include <QGuiApplication>
 #include <QFile>
+#include <QImageIOPlugin>
 #include <QImageReader>
 #include <QRandomGenerator>
 #include <QTemporaryDir>
+#include <QtPlugin>
 #include <QtTest>
+
+// Décodeur d'images espion : retient qu'on lui a fait examiner des données pour en deviner le format. Avec un format
+// annoncé, qui n'est pas le sien, un décodeur répond sans les lire
+class SpyPlugin : public QImageIOPlugin
+{
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID QImageIOHandlerFactoryInterface_iid FILE "spy.json")
+
+public:
+    static int asked;
+    Capabilities capabilities(QIODevice *device, const QByteArray &format) const override
+    {
+        asked += device && format.isEmpty() ? 1 : 0;
+        return {};
+    }
+    QImageIOHandler *create(QIODevice *, const QByteArray &) const override { return nullptr; }
+};
+int SpyPlugin::asked = 0;
+Q_IMPORT_PLUGIN(SpyPlugin)
 
 namespace {
 
@@ -87,6 +109,32 @@ private:
     QTemporaryDir m_dir;
 
 private slots:
+    // Une image reçue ne passe que par le décodeur de son format (JPEG, PNG, GIF), jamais par les autres installés
+    void receivedImagesReachOneDecoderOnly()
+    {
+        QImage small(8, 8, QImage::Format_RGB32);
+        small.fill(Qt::red);
+        const QByteArray svg = "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>";
+        SpyPlugin::asked = 0;
+        {
+            QBuffer buffer; // l'espion fonctionne : Qt, seul, le consulte
+            buffer.setData("format inconnu");
+            buffer.open(QIODevice::ReadOnly);
+            QImageReader(&buffer).format();
+        }
+        QVERIFY(SpyPlugin::asked > 0);
+        SpyPlugin::asked = 0;
+        QVERIFY(!Attachment::decode(encoded(small, "jpeg")).isNull());
+        QVERIFY(!Attachment::decode(encoded(small, "png")).isNull());
+        QVERIFY(!Attachment::decode(gif(2)).isNull());
+        for (const QByteArray &bytes : {svg, encoded(small, "bmp"), QByteArray("8BPS\0\1", 6), QByteArray("\xff\xd8\xff"),
+                                        QByteArray("GIF89a"), QByteArray("\x89PNG\r\n\x1a\n"), encoded(small, "png").left(20)}) {
+            QVERIFY(Attachment::decode(bytes).isNull());
+            QVERIFY(Avatar::decode(bytes).isNull());
+        }
+        QCOMPARE(SpyPlugin::asked, 0);
+    }
+
     void encodeFitsInBudget()
     {
         const QByteArray jpeg = Attachment::encode(noise(3000, 2000));

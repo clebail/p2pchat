@@ -84,6 +84,19 @@ GifInfo gifInfo(const QByteArray &d)
     return info;
 }
 
+// Format d'une image reçue, d'après ses premiers octets. Sans lui, QImageReader la présenterait à tous les décodeurs
+// installés sur ce poste (SVG, TIFF, PSD, RAW…) pour le deviner : autant de failles possibles offertes à un membre.
+QByteArray receivedFormat(const QByteArray &bytes)
+{
+    if (bytes.startsWith("\xff\xd8\xff"))
+        return "jpeg";
+    if (bytes.startsWith("\x89PNG\r\n\x1a\n"))
+        return "png";
+    if (bytes.startsWith("GIF87a") || bytes.startsWith("GIF89a"))
+        return "gif";
+    return {};
+}
+
 bool gifAcceptable(const GifInfo &g)
 {
     return g.valid && g.width > 0 && g.height > 0 && g.width <= 2 * Attachment::MaxDimension
@@ -157,19 +170,21 @@ QImage Attachment::decode(const QByteArray &bytes)
 {
     if (bytes.isEmpty() || bytes.size() > MaxBytes * 2)
         return {};
+    const QByteArray format = receivedFormat(bytes);
+    if (format.isEmpty())
+        return {};
     QBuffer buffer;
     buffer.setData(bytes);
     buffer.open(QIODevice::ReadOnly);
-    QImageReader reader(&buffer);
+    QImageReader reader(&buffer, format);
+    reader.setAutoDetectImageFormat(false);
     // Nous n'envoyons pas plus de MaxDimension : un PNG de quelques Ko peut sinon décompresser en Go
-    const QByteArray format = reader.format();
     if (format == "gif") {
         if (!gifAcceptable(gifInfo(bytes))) // structure lue par nous : cf. gifInfo
             return {};
     } else {
         const QSize size = reader.size();
-        if ((format != "jpeg" && format != "png") || !size.isValid() || size.width() > 2 * MaxDimension
-            || size.height() > 2 * MaxDimension)
+        if (!size.isValid() || size.width() > 2 * MaxDimension || size.height() > 2 * MaxDimension)
             return {};
     }
     return reader.read();

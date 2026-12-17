@@ -135,6 +135,26 @@ They cover:
   (`tst_conversation`);
 - the language, spell checking and avatars.
 
+### Fuzzing
+
+Everything that reads data from elsewhere (another member, a pasted code, a chosen file, the browser) must survive any
+bytes. The targets are in `tests/fuzz/fuzztargets.cpp`: an authenticated hostile member sending distorted messages to a
+real conversation (`membre`), frames and handshake (`trames`), invitation codes (`codes`), `.p2papp` archives
+(`paquet`), CSV imports, text, images, history files and browser messages. `tst_fuzz` replays the examples and a fixed
+set of variants with the other tests. To search for new cases (Linux, clang with libFuzzer):
+
+```bash
+mkdir build-fuzz && cd build-fuzz && qmake -spec linux-clang ../tests/fuzz/fuzz.pro && make -j
+export ASAN_OPTIONS=detect_leaks=0
+P2P_FUZZ=membre P2P_FUZZ_STATE=$PWD/state P2P_FUZZ_EXAMPLES=1 \
+    ./fuzz corpus-membre -print_funcs=0 -max_len=60000 -timeout=10 -max_total_time=600
+```
+
+A failing input is written to `crash-*`; `./fuzz crash-…` replays it (same variables). With `membre`, the messages before it
+matter too: replay `state/suite-<pid>` instead, which keeps everything the attacked member received since its last reset. Fix the code, and add the input to
+the examples of its target. On Linux, badly signed or encrypted data is accepted by these two programs only (linker
+`--wrap`, cf. `fuzz.pri`): a hostile member can sign anything.
+
 ### Game packages
 
 A game (an app, in general) is a folder with `manifest.json`, `app.js` and optional `assets/`: how to write one is

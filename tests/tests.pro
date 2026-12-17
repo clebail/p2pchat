@@ -40,7 +40,8 @@ TESTS = \
     tst_chatmodel \
     tst_conversation \
     tst_mainwindow \
-    tst_terminalsharing
+    tst_terminalsharing \
+    tst_fuzz
 
 # Console partagée de bout en bout (vrai shell, faux terminal) : Linux
 linux: TESTS += tst_terminalsession

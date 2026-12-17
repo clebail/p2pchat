@@ -1,5 +1,6 @@
 #include "chatview.h"
 
+#include "attachment.h"
 #include "chatstyle.h"
 #include "hoverbar.h"
 #include "reactions.h"
@@ -616,7 +617,7 @@ void ChatView::contextMenuEvent(QContextMenuEvent *event)
         menu.addAction(tr("Enregistrer l'image…"), this, [this, row] { saveImage(row); });
         menu.addAction(tr("Copier l'image"), this, [this, row] {
             const ChatEntry &entry = m_model->entry(row);
-            const QImage full = QImage::fromData(entry.imageData);
+            const QImage full = Attachment::decode(entry.imageData);
             QGuiApplication::clipboard()->setImage(full.isNull() ? entry.image : full);
         });
     }
@@ -634,7 +635,7 @@ void ChatView::openImage(int row)
     if (row < 0 || row >= m_model->rowCount() || m_model->entry(row).image.isNull())
         return;
     const ChatEntry &e = m_model->entry(row);
-    QImage full = QImage::fromData(e.imageData);
+    QImage full = Attachment::decode(e.imageData);
     if (full.isNull())
         full = e.image;
 

@@ -64,12 +64,14 @@ QByteArray Avatar::fromImage(const QImage &source)
 
 QImage Avatar::decode(const QByteArray &jpeg)
 {
-    if (jpeg.isEmpty() || jpeg.size() > MaxBytes)
+    // Premiers octets vérifiés ici : sinon, Qt la présenterait aux autres décodeurs (cf. Attachment::decode)
+    if (!jpeg.startsWith("\xff\xd8\xff") || jpeg.size() > MaxBytes)
         return {};
     QBuffer buffer;
     buffer.setData(jpeg);
     buffer.open(QIODevice::ReadOnly);
     QImageReader reader(&buffer, "jpeg");
+    reader.setAutoDetectImageFormat(false);
     // Taille lue dans l'en-tête avant de décoder : nous n'envoyons que Side × Side
     const QSize size = reader.size();
     if (reader.format() != "jpeg" || !size.isValid() || size.width() > 2 * Side || size.height() > 2 * Side)

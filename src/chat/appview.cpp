@@ -138,6 +138,7 @@ QImage AppView::image(const QString &name) const
         QBuffer buffer;
         buffer.setData(bytes);
         QImageReader reader(&buffer, "png");
+        reader.setAutoDetectImageFormat(false); // aucun autre décodeur (cf. Attachment::decode)
         reader.setDecideFormatFromContent(false);
         const QSize size = reader.size(); // lue dans l'en-tête, avant de décoder
         if (size.isValid() && size.width() <= MaxImageSide && size.height() <= MaxImageSide)
