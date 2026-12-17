@@ -2333,6 +2333,10 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&view));
         QSignalSpy clicked(&view, &AppView::itemClicked), flagged(&view, &AppView::itemFlagged);
         auto *finger = QTest::createTouchDevice(); // QPointingDevice (Qt 6), QTouchDevice (Qt 5)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        // Qt 6 ne le libère jamais (Qt 5 libère lui-même ses appareils à la sortie) ; détruit, il se désinscrit
+        const std::unique_ptr<QPointingDevice> ownedFinger(finger);
+#endif
 
         // Un doigt : un clic
         QTest::touchEvent(&view, finger).press(0, QPoint(300, 100), &view);
