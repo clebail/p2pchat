@@ -82,13 +82,12 @@ void MainWindow::setupBrowserBridge()
 {
 #ifndef Q_OS_ANDROID
     Passwords::BrowserBridge::Hooks hooks;
-    hooks.approve = [this](const QString &origin, std::function<void(bool)> done) {
+    hooks.approve = [this](const QString &, std::function<void(bool)> done) { // toujours la nôtre (cf. BrowserBridge)
         showAndRaise();
         auto *box = new QMessageBox(QMessageBox::Question, tr("Mots de passe"),
-                                    tr("Une extension de navigateur demande à remplir vos mots de passe :\n%1\n\n"
-                                       "Ne l'acceptez que si vous venez de cliquer sur « Associer » dans votre "
-                                       "navigateur.")
-                                        .arg(origin),
+                                    tr("L'extension P2P Chat de votre navigateur demande à remplir vos mots de "
+                                       "passe.\n\nNe l'acceptez que si vous venez de cliquer sur « Associer » dans "
+                                       "votre navigateur."),
                                     QMessageBox::Yes | QMessageBox::No, this);
         box->button(QMessageBox::Yes)->setText(tr("Accepter"));
         box->button(QMessageBox::No)->setText(tr("Refuser"));

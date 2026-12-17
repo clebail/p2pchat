@@ -537,6 +537,10 @@ conversation and in the members' status).
 > - the encryption key lives in the system keychain: if it is deleted from there, or the configuration is copied
 >   to another computer, the identity and the conversations of that configuration cannot be read any more. A
 >   program running under your account can also ask the keychain for it;
+> - tor's SOCKS port listens on `127.0.0.1`: the other accounts of the computer can send their own traffic
+>   through it (they see nothing of yours: its control port needs a cookie readable by you only);
+> - a program running under your account can talk to the local socket of the browser extension as if it were the
+>   extension: only P2P Chat's extension can ask to be paired, one request at a time, and you must accept it;
 > - the configuration still shows, unencrypted, dates and settings (the onion addresses that name some of its
 >   entries are replaced by names derived from the key);
 > - **shared console**: the guest sees everything displayed in the console and, with control, runs commands with

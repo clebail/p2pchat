@@ -795,6 +795,14 @@
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Applications</source>
+        <translation>Apps</translation>
+    </message>
+    <message>
+        <source>P2P Chat s&apos;est arrêté brutalement pendant un calcul de : %1. Elle est désactivée ; si vous lui faites confiance, réinstallez-la.</source>
+        <translation>P2P Chat stopped abruptly during a computation of: %1. It is disabled; if you trust it, install it again.</translation>
+    </message>
+    <message>
         <source>P2P Chat</source>
         <translation>P2P Chat</translation>
     </message>
@@ -2061,12 +2069,10 @@ with the invited person</translation>
         <translation>Passwords</translation>
     </message>
     <message>
-        <source>Une extension de navigateur demande à remplir vos mots de passe :
-%1
+        <source>L&apos;extension P2P Chat de votre navigateur demande à remplir vos mots de passe.
 
 Ne l&apos;acceptez que si vous venez de cliquer sur « Associer » dans votre navigateur.</source>
-        <translation>A browser extension asks to fill your passwords:
-%1
+        <translation>P2P Chat&apos;s extension in your browser asks to fill your passwords.
 
 Only accept it if you just clicked “Pair” in your browser.</translation>
     </message>

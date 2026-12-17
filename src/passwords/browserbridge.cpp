@@ -1,5 +1,7 @@
 #include "browserbridge.h"
 
+#include "browserhost.h"
+
 #include "crypto.h"
 #include "groupstore.h"
 #include "passwordstore.h"
@@ -21,6 +23,17 @@ namespace {
 
 const QString TokensKey = QStringLiteral("passwords/browser"); // empreinte du jeton -> extension
 constexpr qint64 MaxLine = 1024 * 1024;                         // une requête, au plus
+// Réponses en attente d'un client qui ne lit pas : au-delà, coupé (un client qui enverrait des requêtes sans fin,
+// sans lire, nous ferait grossir sans limite)
+constexpr qint64 MaxUnread = 16 * 1024 * 1024;
+
+// La seule extension qu'on associe : la nôtre (son identifiant est fixé par la clé de son manifest.json). L'origine
+// vient de l'intermédiaire, mais n'importe quel programme de l'utilisateur peut l'annoncer : un texte libre se
+// serait glissé dans la question posée (retours à la ligne, « P2P Chat a vérifié cette extension »…)
+bool isOurExtension(const QString &origin)
+{
+    return origin == QStringLiteral("chrome-extension://%1/").arg(QLatin1String(BrowserHost::ExtensionId));
+}
 
 QString digest(const QString &token)
 {
@@ -97,6 +110,8 @@ void BrowserBridge::reply(QLocalSocket *socket, const QJsonObject &request, QJso
     if (request.contains("id"))
         answer.insert("id", request.value("id"));
     socket->write(QJsonDocument(answer).toJson(QJsonDocument::Compact) + '\n');
+    if (socket->bytesToWrite() > MaxUnread)
+        socket->abort();
 }
 
 void BrowserBridge::onLine(QLocalSocket *socket, const QJsonObject &request)
@@ -114,12 +129,15 @@ void BrowserBridge::onLine(QLocalSocket *socket, const QJsonObject &request)
         return;
     }
     if (type == "pair") {
-        if (origin.isEmpty() || !m_hooks.approve) {
+        // Une question à la fois : des demandes en rafale ouvriraient autant de fenêtres
+        if (!isOurExtension(origin) || !m_hooks.approve || m_asking) {
             reply(socket, request, {{"error", "refused"}});
             return;
         }
+        m_asking = true;
         QPointer<QLocalSocket> guard(socket);
         m_hooks.approve(origin, [this, guard, request, origin](bool accepted) {
+            m_asking = false;
             if (!guard)
                 return;
             if (!accepted) {

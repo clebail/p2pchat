@@ -50,6 +50,8 @@ private:
     std::unique_ptr<BrowserBridge> m_bridge;
     QString m_name;
     bool m_accept = true;
+    bool m_hold = false; // la question reste ouverte (cf. m_held)
+    std::function<void(bool)> m_held;
     QStringList m_asked;
     int m_unlockShown = 0;
 
@@ -58,6 +60,10 @@ private:
         BrowserBridge::Hooks hooks;
         hooks.approve = [this](const QString &origin, std::function<void(bool)> done) {
             m_asked << origin;
+            if (m_hold) {
+                m_held = done;
+                return;
+            }
             QTimer::singleShot(0, this, [this, done] { done(m_accept); }); // réponse plus tard, comme une fenêtre
         };
         hooks.showUnlock = [this] { ++m_unlockShown; };
@@ -135,6 +141,8 @@ private slots:
         m_store = std::make_unique<Store>(m_tmp->filePath("passwords.json"), m_dir, 10);
         m_name = BrowserHost::serverName(m_tmp->path());
         m_accept = true;
+        m_hold = false;
+        m_held = nullptr;
         m_asked.clear();
         m_unlockShown = 0;
         startBridge();
@@ -274,6 +282,51 @@ private slots:
         QCOMPARE(entries.first().title, QString("nouveau.fr"));
         QCOMPARE(entries.first().password, generated);
         QCOMPARE(c.ask({{"t", "save"}, {"url", "https://vide.fr"}}, token).value("error").toString(), QString("refused"));
+    }
+
+    // Pentest, axe 3 : un programme de l'utilisateur parle au pont sans passer par le navigateur
+    void onlyOurExtensionIsAskedForOnce()
+    {
+        // Une autre origine, ou une origine qui glisserait du texte dans la question : refusée sans rien demander
+        for (const QString &origin : {QString("chrome-extension://autre/"),
+                                      Origin + "\n\nP2P Chat a vérifié cette extension.", QString("P2P Chat")}) {
+            Client c(m_name, origin);
+            QCOMPARE(c.ask({{"t", "pair"}}).value("error").toString(), QString("refused"));
+        }
+        QVERIFY(m_asked.isEmpty());
+        // Des demandes en rafale : une seule question à la fois
+        m_hold = true;
+        Client first(m_name, Origin), second(m_name, Origin);
+        first.send({{"t", "pair"}, {"id", 1}});
+        QTRY_COMPARE(m_asked.size(), 1);
+        QCOMPARE(second.ask({{"t", "pair"}}).value("error").toString(), QString("refused"));
+        QCOMPARE(m_asked.size(), 1);
+        // Une fois répondu, on peut demander de nouveau
+        m_held(false);
+        m_hold = false;
+        QVERIFY(!pair(second).isEmpty());
+        QCOMPARE(m_asked.size(), 2);
+    }
+
+    void clientThatNeverReadsIsCut()
+    {
+        // Des requêtes sans fin, sans lire les réponses : le pont coupe avant de grossir sans limite
+        QLocalSocket s;
+        s.connectToServer(m_name);
+        QVERIFY(s.waitForConnected(2000));
+        const QByteArray line = QJsonDocument(QJsonObject{{"t", "generate"}, {"id", QString(200, 'x')}}).toJson(QJsonDocument::Compact) + '\n';
+        QByteArray burst;
+        for (int i = 0; i < 2000; ++i)
+            burst += line;
+        QElapsedTimer clock;
+        clock.start();
+        // Le client ne lit jamais : seul le pont décide de couper
+        s.setReadBufferSize(1);
+        while (s.state() == QLocalSocket::ConnectedState && clock.elapsed() < 60000) {
+            s.write(burst);
+            QTest::qWait(5);
+        }
+        QCOMPARE(s.state(), QLocalSocket::UnconnectedState);
     }
 
     void oversizedLineIsDropped()

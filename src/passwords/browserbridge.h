@@ -21,7 +21,8 @@ struct Entry;
 // Requêtes (« id » renvoyé tel quel dans la réponse ; « token » : celui reçu à l'association) :
 //   {"t":"hello", "origin"}                 de l'intermédiaire, d'abord : l'extension qui l'a lancé
 //   {"t":"status"}                          -> {"paired", "unlocked"}
-//   {"t":"pair"}                            -> {"token"} une fois accepté dans P2P Chat, sinon {"error":"refused"}
+//   {"t":"pair"}                            -> {"token"} une fois accepté dans P2P Chat, sinon {"error":"refused"} ;
+//                                              seulement pour notre extension, une demande à la fois
 //   {"t":"find", "url"}                     -> {"entries": [{vault, vaultName, entry, title, login, url}]}
 //   {"t":"search", "q"}                     -> idem, dans tous les coffres lisibles
 //   {"t":"fill", "vault", "entry", "url", "anywhere"}  -> {"login", "password"} ; pour un autre site que la page
@@ -66,6 +67,7 @@ private:
     Hooks m_hooks;
     QLocalServer *m_server;
     QHash<QLocalSocket *, QString> m_origins; // annoncées par l'intermédiaire
+    bool m_asking = false;                     // une demande d'association attend sa réponse
 };
 
 } // namespace Passwords
