@@ -1,4 +1,5 @@
 #include "package.h"
+#include "script.h"
 
 #include "crypto.h"
 
@@ -89,6 +90,8 @@ std::optional<Package> Package::fromFiles(const QMap<QString, QByteArray> &files
     if (!files.contains(QStringLiteral("app.js")))
         return fail(error, QStringLiteral("app.js introuvable"));
     p.source = QString::fromUtf8(files.value(QStringLiteral("app.js")));
+    if (QString why; !Script::checkSource(p.source, &why)) // refusé dès l'installation, plutôt qu'à chaque ouverture
+        return fail(error, QStringLiteral("app.js : ") + why);
     for (auto it = files.begin(); it != files.end(); ++it)
         if (it.key().startsWith(QLatin1String("assets/")))
             p.assets.insert(it.key().mid(7), it.value());

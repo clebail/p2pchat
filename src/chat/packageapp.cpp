@@ -25,7 +25,7 @@ PackageApp::PackageApp(Apps::Table &table, Apps::Package package, Hooks hooks, Q
       m_script(std::make_unique<Apps::Script>())
 {
     m_prefix = m_package.recordPrefix();
-    if (!m_script->load(m_package.source)) {
+    if (!m_script->load(m_package)) {
         qWarning().noquote() << "[jeux]" << m_package.id << ":" << m_script->error();
         m_script.reset(); // la fenêtre ne s'ouvre pas (cf. loaded)
     }

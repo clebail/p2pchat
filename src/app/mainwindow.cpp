@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 
+#include "breaker.h"
 #include "library.h"
 
 #include "appsharing.h"
@@ -27,6 +28,8 @@
 #include "torservice.h"
 #include "phone.h"
 #include "plainbox.h"
+
+#include <QTimer>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -104,6 +107,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_phone(Phone::en
 {
     GroupStore(m_settings).ensureIdentity();
     m_library = new Apps::Library(dataDir() + QStringLiteral("/apps"), this);
+    // Une app installée a fait planter P2P Chat pendant un calcul : désactivée (cf. breaker.h), et on le dit
+    const QStringList crashed = Apps::Breaker::start(dataDir() + QStringLiteral("/apps"));
+    if (!crashed.isEmpty())
+        QTimer::singleShot(0, this, [this, crashed] {
+            PlainBox::warning(this, tr("Applications"),
+                              tr("P2P Chat s'est arrêté brutalement pendant un calcul de : %1. Elle est désactivée ; "
+                                 "si vous lui faites confiance, réinstallez-la.").arg(crashed.join(QStringLiteral(", "))));
+        });
     connect(m_library, &Apps::Library::changed, this, [this] { // installé, remplacé, désinstallé : partout
         for (const auto &c : m_convs)
             c->setInstalledApps(m_library->installed());

@@ -793,6 +793,9 @@ void Conversation::prepareDaily(const QString &game)
         prepareDaily(game); // ce qui a pu s'ajouter entre-temps, puis les annonces
         emit dailyChanged(game);
     });
+    // Pile de 8 Mo partout (par défaut : 512 Ko sous macOS, 1 Mo sous Windows) : le moteur JavaScript s'en sert pour
+    // ses récursions natives, que seul l'espace restant arrête proprement (cf. APP_PLATFORM.md, « The sandbox »)
+    d.worker->setStackSize(8u << 20);
     d.worker->start(QThread::LowPriority);
 }
 

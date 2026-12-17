@@ -25,7 +25,7 @@ QJsonValue ScriptRules::compute(const QDate &dayUtc, Stop *stop, QString *error)
     Script script; // ce fil-ci : un moteur à lui
     script.setStop(stop);
     std::optional<QJsonValue> data;
-    if (script.load(m_package.source)) {
+    if (script.load(m_package)) {
         prepare(script);
         data = script.call(QStringLiteral("day"), {Daily::roundOf(dayUtc)}, DayBudgetMs);
     }
@@ -47,7 +47,7 @@ Script *ScriptRules::script()
 {
     if (!m_script) {
         m_script = std::make_unique<Script>();
-        m_broken = !m_script->load(m_package.source);
+        m_broken = !m_script->load(m_package);
         if (m_broken)
             m_error = m_script->error();
         else

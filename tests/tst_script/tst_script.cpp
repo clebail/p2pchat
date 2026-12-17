@@ -397,8 +397,9 @@ private slots:
         QCOMPARE(eval(s, "new Uint8Array({byteLength: 1 << 30, length: 2}).length").toInt(), 2);
     }
 
-    // Rien du jeu ne s'exécute hors budget : un source qui referme son enveloppe, un accesseur ou un Proxy dans
-    // « app », des setters posés sur les prototypes (le contexte et les arguments n'y passent pas)
+    // Rien du jeu ne s'exécute hors budget : un source qui referme son enveloppe, un accesseur dans « app », des
+    // setters posés sur les prototypes (le contexte et les arguments n'y passent pas). Proxy n'existe plus (cf.
+    // tst_hostileapp)
     void nothingRunsOutsideTheBudget()
     {
         QElapsedTimer timer;
@@ -411,8 +412,8 @@ private slots:
         QVERIFY2(getter.error().contains("trop long"), qPrintable(getter.error()));
         Script proxy;
         QVERIFY(!proxy.load("const app = new Proxy({}, { ownKeys() { for (;;) {} } });"));
-        QVERIFY2(proxy.error().contains("trop long"), qPrintable(proxy.error()));
-        QVERIFY(timer.elapsed() < 3 * Script::DefaultBudgetMs + 2000);
+        QVERIFY2(proxy.error().contains("Proxy"), qPrintable(proxy.error()));
+        QVERIFY(timer.elapsed() < 2 * Script::DefaultBudgetMs + 2000);
 
         // Pièges sur les prototypes : jamais déclenchés par l'application
         Script traps;

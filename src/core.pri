@@ -27,6 +27,7 @@ SOURCES += \
     $$PWD/apps/appevent.cpp \
     $$PWD/apps/gamerecord.cpp \
     $$PWD/apps/apptable.cpp \
+    $$PWD/apps/breaker.cpp \
     $$PWD/apps/library.cpp \
     $$PWD/apps/package.cpp \
     $$PWD/apps/packagetool.cpp \
@@ -71,6 +72,7 @@ HEADERS += \
     $$PWD/messages/edits.h \
     $$PWD/files/filestore.h \
     $$PWD/apps/dailyboard.h \
+    $$PWD/apps/breaker.h \
     $$PWD/apps/appevent.h \
     $$PWD/apps/gamerecord.h \
     $$PWD/apps/apptable.h \

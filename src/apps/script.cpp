@@ -1,5 +1,8 @@
 #include "script.h"
 
+#include "breaker.h"
+#include "package.h"
+
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QLocale>
@@ -196,12 +199,16 @@ private:
 // d'un coup (maxBytes : Script::MaxAllocationBytes), et fournit les fonctions dont l'application a besoin (appel
 // protégé, fabrique du contexte). Fonction non stricte : « this » est l'objet global.
 const char Prelude[] = R"JS(
-(function (maxBytes) {
+(function (maxBytes, maxGroups) {
     var g = this;
     var min = Math.min, slice = Array.prototype.slice, freeze = Object.freeze;
     // Pris avant le jeu, qui pourrait les remplacer : ce que l'application appelle n'en dépend jamais
     var apply = Function.prototype.apply, create = Object.create, defineProperty = Object.defineProperty,
         keys = Object.keys;
+    // applyOf(f, self, args) : f.apply(self, args), sans chercher « apply » ni « call » au moment de l'appel (le jeu
+    // peut les remplacer)
+    var applyOf = Function.prototype.bind.call(Function.prototype.call, apply);
+    var toText = String, getPrototypeOfObject = Object.getPrototypeOf;
     // Un descripteur sans prototype : rien d'hérité (get, set…) n'est lu en le passant à defineProperty
     function constant(value) {
         var d = create(null);
@@ -354,17 +361,149 @@ const char Prelude[] = R"JS(
         }
     });
 
+    // Récursions natives : le moteur ne surveille sa pile (C++) qu'à l'entrée d'une fonction JavaScript. Une chaîne
+    // d'appels natifs (un Proxy dans un Proxy, un accesseur natif qui se relit, join qui rappelle toString…) déborde
+    // sans qu'il le voie, et toute l'application plante. Ce qui suit les borne ; ce qui reste, le disjoncteur le
+    // désactive (cf. breaker.h)
+    var evaluate = g.eval;
+    // Source fabriqué à l'exécution : il échapperait à la vérification du source (cf. Script::checkSource)
+    var constructors = [g.Function];
+    ["(function* () {})", "(async function () {})", "(async function* () {})"].forEach(function (source) {
+        try {
+            constructors.push(getPrototypeOfObject(evaluate(source)).constructor);
+        } catch (e) {
+            // syntaxe inconnue de ce moteur (Qt 5)
+        }
+    });
+    constructors.forEach(function (C) {
+        var refuse = function () {
+            throw new EvalError("pas de code fabriqué à l'exécution (eval, Function)");
+        };
+        refuse.prototype = C.prototype;
+        defineProperty(C.prototype, "constructor", { writable: true, configurable: true, enumerable: false, value: refuse });
+        if (C === g.Function) {
+            delete g.Function;
+            g.Function = refuse;
+            if (g.Function !== refuse)
+                throw new Error("Function ne peut pas être remplacé");
+        }
+    });
+    // Proxy et Reflect font des chaînes natives sans fond ; aucun jeu n'en a besoin
+    var reflectApply = g.Reflect.apply;
+    ["Proxy", "Reflect"].forEach(function (name) {
+        delete g[name];
+        if (typeof g[name] !== "undefined")
+            throw new Error(name + " ne peut pas être retiré");
+    });
+    // flat : une récursion interne, un niveau par niveau d'imbrication
+    var isArray = Array.isArray, nativeFlat = Array.prototype.flat, MaxFlat = 100;
+    if (typeof nativeFlat === "function")
+        defineProperty(Array.prototype, "flat", { writable: true, configurable: true, value: function flat(depth) {
+            var d = depth === undefined ? 1 : Number(depth);
+            if (!(d > MaxFlat))
+                return applyOf(nativeFlat, this, [d]);
+            var out = applyOf(nativeFlat, this, [MaxFlat]);
+            for (var i = 0; i < out.length; ++i)
+                if (isArray(out[i]))
+                    throw new RangeError("flat : tableau trop imbriqué (plus de " + MaxFlat + " niveaux)");
+            return out;
+        } });
+    // Expressions régulières : l'analyse de leur source est récursive, un niveau par groupe imbriqué. Celles du source
+    // sont vérifiées avant son évaluation (cf. Script::checkSource) ; celles faites d'un texte, ici
+    var OriginalRegExp = g.RegExp, indexOf = String.prototype.indexOf;
+    var sourceOf = Object.getOwnPropertyDescriptor(OriginalRegExp.prototype, "source").get;
+    function isRegExp(v) { // une vraie expression régulière, déjà vérifiée
+        try {
+            applyOf(sourceOf, v, []);
+            return v !== OriginalRegExp.prototype;
+        } catch (e) {
+            return false;
+        }
+    }
+    function checkPattern(p) {
+        for (var n = 0, at = applyOf(indexOf, p, ["("]); at >= 0; at = applyOf(indexOf, p, ["(", at + 1]))
+            if (++n > maxGroups)
+                throw new SyntaxError("expression régulière trop imbriquée (plus de " + maxGroups + " parenthèses)");
+        return p;
+    }
+    var RegExpWrapper = function RegExp(pattern, flags) {
+        if (isRegExp(pattern))
+            return new OriginalRegExp(pattern, flags);
+        return new OriginalRegExp(checkPattern(pattern === undefined ? "" : toText(pattern)), flags);
+    };
+    setPrototypeOf(RegExpWrapper, OriginalRegExp); // Symbol.species…
+    replaceConstructor("RegExp", RegExpWrapper, OriginalRegExp);
+    delete OriginalRegExp.prototype.compile;
+    // match, matchAll et search font une expression régulière d'un texte
+    [["match", Symbol.match], ["matchAll", Symbol.matchAll], ["search", Symbol.search]].forEach(function (m) {
+        var original = String.prototype[m[0]];
+        if (typeof original !== "function")
+            return;
+        patchString(m[0], function (r) {
+            if (!isRegExp(r) && (r === undefined || r === null || r[m[1]] === undefined || r[m[1]] === null))
+                checkPattern(r === undefined ? "" : toText(r));
+            return applyOf(original, this, [r]);
+        });
+    });
+
+    // Fonctions natives qui se rappellent l'une l'autre (un tableau dans un tableau, join posé en accesseur, un
+    // toString qui relit son étiquette, des fonctions liées en chaîne) : par une fonction JavaScript, donc par la
+    // vérification de la pile. Pas toutes : chaque appel coûterait (Qt 6.11 alloue « arguments » à chaque fois)
+    var concat = Array.prototype.concat;
+    var callOf = Function.prototype.bind.call(Function.prototype.call, Function.prototype.call);
+    var wrappers = (function () {
+        "use strict"; // « this » tel quel, jamais converti en objet
+        return {
+            none: function (f) {
+                return function () {
+                    return callOf(f, this);
+                };
+            },
+            one: function (f) { // un paramètre au plus, absent comme undefined
+                return function (a) {
+                    return callOf(f, this, a);
+                };
+            },
+            bind: function bind(self) {
+                var target = this;
+                if (typeof target !== "function")
+                    throw new TypeError("bind : pas une fonction");
+                var bound = applyOf(slice, arguments, [1]);
+                return function () {
+                    return reflectApply(target, self, applyOf(concat, bound, [applyOf(slice, arguments, [])]));
+                };
+            }
+        };
+    })();
+    [[Array.prototype, "toString", wrappers.none], [Object.prototype, "toString", wrappers.none],
+     [Array.prototype, "join", wrappers.one]].forEach(function (w) {
+        var original = w[0][w[1]], shim = w[2](original);
+        defineProperty(shim, "name", { configurable: true, value: w[1] });
+        defineProperty(w[0], w[1], { writable: true, configurable: true, value: shim });
+    });
+    defineProperty(Function.prototype, "bind", { writable: true, configurable: true, value: wrappers.bind });
+    delete g.eval;
+    if (typeof g.eval !== "undefined")
+        throw new Error("eval ne peut pas être retiré");
+
     return {
         // Appel protégé : une exception devient un résultat (avec sa ligne), en Qt 5 comme en Qt 6. Les arguments
         // suivent f et self : aucun tableau n'est rempli par l'application (un setter posé par le jeu sur
         // Array.prototype ne serait pas surveillé)
         invoke: function (f, self) {
-            var args = slice.call(arguments, 2);
+            var args = applyOf(slice, arguments, [2]);
             try {
-                return { ok: true, value: apply.call(f, self, args) };
+                return { ok: true, value: applyOf(f, self, args) };
             } catch (e) {
-                var line = e && e.lineNumber ? " (ligne " + e.lineNumber + ")" : "";
-                return { ok: false, error: String(e) + line };
+                // L'exception elle-même peut lever (un tableau trop imbriqué pour devenir un texte…)
+                var text = "exception illisible", line = "";
+                try {
+                    text = toText(e);
+                    line = e && e.lineNumber ? " (ligne " + e.lineNumber + ")" : "";
+                } catch (x) {
+                    // le texte par défaut
+                }
+                return { ok: false, error: text + line };
             }
         },
         // defineProperty et non une affectation : un setter posé par le jeu sur Object.prototype n'est pas appelé
@@ -391,11 +530,23 @@ const char Prelude[] = R"JS(
 
 } // namespace
 
-Script::Script() : m_engine(std::make_unique<QJSEngine>()), m_host(new ScriptHost(m_engine.get()))
+// Avant le premier moteur : la pile de marquage du ramasse-miettes (Qt 6.4) s'arrête net (qFatal) sur une longue
+// chaîne de fermetures. 32 Mo couvrent ce qu'un jeu peut construire sous MaxMemoryBytes (16 Mo : 200 000 fermetures)
+static std::unique_ptr<QJSEngine> newEngine()
+{
+    static std::once_flag once;
+    std::call_once(once, [] {
+        if (!qEnvironmentVariableIsSet("QV4_GC_MAX_STACK_SIZE"))
+            qputenv("QV4_GC_MAX_STACK_SIZE", QByteArray::number(32 << 20));
+    });
+    return std::make_unique<QJSEngine>();
+}
+
+Script::Script() : m_engine(newEngine()), m_host(new ScriptHost(m_engine.get()))
 {
     // Avant tout code du jeu : il ne peut ni les remplacer ni les voir
-    const QJSValue tools = m_engine->evaluate(QString::fromLatin1(Prelude), QStringLiteral("prelude.js"))
-                               .callWithInstance(m_engine->globalObject(), {MaxAllocationBytes});
+    const QJSValue tools = m_engine->evaluate(QString::fromUtf8(Prelude), QStringLiteral("prelude.js"))
+                               .callWithInstance(m_engine->globalObject(), {MaxAllocationBytes, MaxGroups});
     m_invoke = tools.property(QStringLiteral("invoke"));
     m_snapshot = tools.property(QStringLiteral("snapshot"));
     m_makeContext = tools.property(QStringLiteral("makeContext"));
@@ -461,7 +612,10 @@ bool Script::watched(int budgetMs, const std::function<void()> &run)
     const qint64 base = before < 0 ? -1 : before - m_retained;
     Watchdog &watchdog = Watchdog::instance();
     const quint64 id = watchdog.arm(m_engine.get(), budgetMs, base);
-    run();
+    {
+        const Breaker::Scope witness(m_owner, m_ownerName); // un plantage ici désactivera ce paquet (cf. breaker.h)
+        run();
+    }
     watchdog.disarm(id);
     if (m_stop)
         m_stop->detach();
@@ -500,10 +654,43 @@ std::optional<QJSValue> Script::guarded(const QJSValue &function, const QJSValue
     return r.property(QStringLiteral("value"));
 }
 
+bool Script::checkSource(const QString &source, QString *error)
+{
+    // Une expression régulière littérale tient sur une ligne : elle n'a pas plus de groupes imbriqués que la ligne n'a
+    // de parenthèses ouvrantes
+    int line = 1, groups = 0;
+    for (const QChar c : source) {
+        if (c == QLatin1Char('\n')) {
+            ++line;
+            groups = 0;
+        } else if (c == QLatin1Char('(') && ++groups > MaxGroups) {
+            if (error)
+                *error = QStringLiteral("ligne %1 : plus de %2 parenthèses ouvrantes").arg(line).arg(MaxGroups);
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Script::load(const Package &package)
+{
+    m_owner.clear();
+    if (!package.fingerprint.isEmpty() && Breaker::isDisabled(package.fingerprint)) {
+        m_error = QStringLiteral("désactivé : P2P Chat s'est arrêté brutalement pendant un de ses calculs (réinstallez-le "
+                                 "pour lui refaire confiance)");
+        return false;
+    }
+    m_owner = package.fingerprint;
+    m_ownerName = Package::displayText(package.name, 64);
+    return load(package.source);
+}
+
 bool Script::load(const QString &source, const QString &fileName)
 {
     m_error.clear();
     m_game = QJSValue();
+    if (!checkSource(source, &m_error))
+        return false;
     // Le source dans une fonction : ses déclarations (const app…) restent à lui. L'en-tête tient sur sa première
     // ligne : les numéros de ligne des erreurs sont les siens sans décalage (Qt 6.12 ne compte plus un numéro de
     // départ négatif comme avant)

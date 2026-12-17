@@ -104,6 +104,9 @@ They cover:
   source with a damaged file…);
 - a hostile member (`tst_hostilepeer`: forged or malformed frames sent to real nodes; each test states what must hold
   despite the attack). The members and their local network are shared with `tst_groupnode` (`tests/groupharness.h`);
+- a hostile app package (`tst_hostileapp`: native recursions of the JavaScript engine that would crash the whole
+  application, features removed from the sandbox, the source check, the breaker). `P2P_PROBE='<body of a function>'
+  tst_hostileapp probe` runs any code in the sandbox and prints its time, memory and result;
 - linked devices (`tst_person`, `tst_devicelink`);
 - password vaults (`tst_passwords`: master password, entries, nothing stored in clear, devices sharing the
   personal vault, locked or not, keys created on two devices at once, the most recent change winning, deletions,

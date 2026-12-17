@@ -33,6 +33,7 @@ TESTS = \
     tst_script \
     tst_groupnode \
     tst_hostilepeer \
+    tst_hostileapp \
     tst_groupstore \
     tst_history \
     tst_connectionpolicy \

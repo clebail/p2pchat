@@ -1,5 +1,7 @@
 #include "library.h"
 
+#include "breaker.h"
+
 #include <QDir>
 #include <QFile>
 #include <QSaveFile>
@@ -77,6 +79,7 @@ std::optional<Package> Library::install(const QByteArray &archive, QString *erro
             *error = tr("écriture impossible dans %1").arg(m_dir);
         return std::nullopt;
     }
+    Breaker::enable(p->fingerprint); // installé à nouveau, en connaissance de cause (cf. breaker.h)
     load();
     emit changed();
     return p;

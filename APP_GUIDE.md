@@ -50,7 +50,10 @@ by the code (`ctx.lang`, below).
 
 `app.js` runs in a bare JavaScript engine: no network, no files, no timers, nothing of the application except the
 `ctx` it is given. It cannot publish anything by itself: a record is published only when a member acts in its
-window.
+window. `eval`, `Function` (and `new Function`, the constructors of generators and async functions), `Proxy` and
+`Reflect` do not exist: code is only what `app.js` says, and a line of it has at most 500 opening parentheses (a
+longer one is refused at install). A regular expression built from a text (`new RegExp(text)`, `match`, `search`,
+`matchAll`) has at most 500 too. `bind` gives a plain function (not usable with `new`).
 
 Every member must compute the same thing from the same records, on Linux, macOS and Windows, with Qt 5 or Qt 6. So
 the engine removes what would differ:
@@ -70,7 +73,8 @@ Also keep in mind:
   application grow by more than 256 MB (counting what it keeps between calls) is stopped for good, and `repeat`,
   `padStart`, `padEnd`, `ArrayBuffer` and typed arrays refuse more than 16 MB at once (`SharedArrayBuffer` and
   `Atomics` do not exist). A member's records for one app beyond 5000 over 30 days are refused by the others. The members of `app` are read once, after
-  loading: a getter or a `Proxy` there runs then, not at each call. An app that fails shows its error in its window: under the page for what runs outside it (`rebuild`,
+  loading: a getter there runs then, not at each call. An app during whose call P2P Chat crashes is disabled at the
+  next start, until it is installed again. An app that fails shows its error in its window: under the page for what runs outside it (`rebuild`,
   `announce`, `menu`, `action`, until the same function succeeds again), instead of the game for a `daily` app whose
   `day` fails. It never blocks the conversation.
 - **Plain text**: every text, in pages or scenes, is shown as is, never as HTML.

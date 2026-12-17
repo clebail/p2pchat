@@ -16,7 +16,7 @@ AppSession::~AppSession() = default;
 
 bool AppSession::load(const Apps::Package *package)
 {
-    m_loaded = package && m_script->load(package->source);
+    m_loaded = package && m_script->load(*package);
     if (!m_loaded) {
         m_error = package ? m_script->error()
                           : QCoreApplication::translate("AppSession", "paquet introuvable");
